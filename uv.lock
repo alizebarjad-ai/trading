@@ -8,8 +8,11 @@ members = [
     "aat-core",
     "aat-crypto",
     "aat-data",
+    "aat-equities",
+    "aat-forex",
     "aat-intel",
     "aat-workspace",
+    "aat-yahoo",
 ]
 
 [[package]]
@@ -83,6 +86,40 @@ requires-dist = [
 ]
 
 [[package]]
+name = "aat-equities"
+version = "0.1.0"
+source = { editable = "libs/markets/equities" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "aat-yahoo" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "aat-yahoo", editable = "libs/markets/yahoo" },
+]
+
+[[package]]
+name = "aat-forex"
+version = "0.1.0"
+source = { editable = "libs/markets/forex" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "aat-yahoo" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "aat-yahoo", editable = "libs/markets/yahoo" },
+]
+
+[[package]]
 name = "aat-intel"
 version = "0.1.0"
 source = { editable = "libs/intelligence" }
@@ -126,6 +163,23 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-asyncio", specifier = ">=0.24" },
     { name = "ruff", specifier = ">=0.6" },
+]
+
+[[package]]
+name = "aat-yahoo"
+version = "0.1.0"
+source = { editable = "libs/markets/yahoo" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "httpx", specifier = ">=0.27" },
 ]
 
 [[package]]

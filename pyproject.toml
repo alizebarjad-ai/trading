@@ -18,7 +18,16 @@ dev = [
 ]
 
 [tool.uv.workspace]
-members = ["libs/core", "libs/data", "libs/markets/crypto", "libs/intelligence", "apps/api"]
+members = [
+  "libs/core",
+  "libs/data",
+  "libs/markets/crypto",
+  "libs/markets/yahoo",
+  "libs/markets/forex",
+  "libs/markets/equities",
+  "libs/intelligence",
+  "apps/api",
+]
 
 [tool.uv]
 default-groups = ["dev"]
@@ -61,6 +70,9 @@ root_packages = [
   "aat_core",
   "aat_data",
   "aat_crypto",
+  "aat_yahoo",
+  "aat_forex",
+  "aat_equities",
   "aat_intel",
   "aat_api",
 ]
@@ -91,12 +103,22 @@ forbidden_modules = ["aat_risk", "aat_exec", "aat_api"]
 name = "data layer does not depend on agents, api, or market engines"
 type = "forbidden"
 source_modules = ["aat_data"]
-forbidden_modules = ["aat_intel", "aat_api", "aat_crypto", "aat_risk", "aat_exec", "langgraph"]
+forbidden_modules = [
+  "aat_intel",
+  "aat_api",
+  "aat_crypto",
+  "aat_yahoo",
+  "aat_forex",
+  "aat_equities",
+  "aat_risk",
+  "aat_exec",
+  "langgraph",
+]
 
 [[tool.importlinter.contracts]]
 name = "market engines do not depend on agents, api, or execution"
 type = "forbidden"
-source_modules = ["aat_crypto"]
+source_modules = ["aat_crypto", "aat_yahoo", "aat_forex", "aat_equities"]
 forbidden_modules = ["aat_intel", "aat_api", "aat_risk", "aat_exec", "langgraph"]
 
 [[tool.importlinter.contracts]]

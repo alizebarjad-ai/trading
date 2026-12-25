@@ -19,7 +19,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Type check
-        run: uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/intelligence/src apps/api/src
+        run: uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/markets/yahoo/src libs/markets/forex/src libs/markets/equities/src libs/intelligence/src apps/api/src
       - name: Architecture contracts (import-linter)
         run: |
           uv run lint-imports
