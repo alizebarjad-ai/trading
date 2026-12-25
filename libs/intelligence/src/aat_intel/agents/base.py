@@ -38,26 +38,37 @@ class AgentCallable(Protocol):
     def __call__(self, ctx: AgentContext) -> AgentMessage: ...
 
 
-def load_bars(ctx: AgentContext, count: int = DEFAULT_LOOKBACK_BARS) -> list[Bar]:
-    """Read the last `count` closed bars visible at `ctx.as_of` (never future bars).
+def load_bars_for(
+    gateway: DataGateway,
+    instrument_id: str,
+    timeframe: str,
+    as_of: datetime,
+    count: int = DEFAULT_LOOKBACK_BARS,
+) -> list[Bar]:
+    """Read the last `count` closed bars visible at `as_of` (never future bars).
 
     The window is widened 2x in calendar time to absorb weekends/holidays for
     equities and FX, then trimmed to the newest `count` bars.
     """
-    if ctx.gateway is None:
-        return []
-    step = TIMEFRAME_SECONDS.get(ctx.timeframe)
+    step = TIMEFRAME_SECONDS.get(timeframe)
     if step is None:
-        raise ValueError(f"unsupported timeframe {ctx.timeframe!r}")
-    start = ctx.as_of - timedelta(seconds=step * count * 2)
-    bars = ctx.gateway.get_bars(
-        instrument_id=str(ctx.instrument_id),
-        timeframe=ctx.timeframe,
-        as_of=ctx.as_of,
+        raise ValueError(f"unsupported timeframe {timeframe!r}")
+    start = as_of - timedelta(seconds=step * count * 2)
+    bars = gateway.get_bars(
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        as_of=as_of,
         start=start,
-        end=ctx.as_of,
+        end=as_of,
     )
     return bars[-count:]
+
+
+def load_bars(ctx: AgentContext, count: int = DEFAULT_LOOKBACK_BARS) -> list[Bar]:
+    """Read the last `count` closed bars for the context instrument at `ctx.as_of`."""
+    if ctx.gateway is None:
+        return []
+    return load_bars_for(ctx.gateway, str(ctx.instrument_id), ctx.timeframe, ctx.as_of, count)
 
 
 def agent_message(

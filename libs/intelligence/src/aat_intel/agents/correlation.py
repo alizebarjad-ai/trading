@@ -1,0 +1,138 @@
+"""Correlation agent (docs/04 §3): cross-instrument correlation matrix.
+
+Runs after the fan-out agents so it can condition on the market regime from
+`market_regime_agent` (through `ctx.upstream`). Reads closed bars of every
+seeded instrument with enough common history at `ctx.as_of`, computes Pearson
+correlation of 1-bar returns over the last `window_bars` common bars, and
+compares a short window with the long window to flag correlation shifts.
+
+The agent has no side effects: the service persists the matrix into
+`feature_store` after the graph run.
+"""
+
+from __future__ import annotations
+
+import statistics
+from itertools import combinations
+from typing import Any
+
+from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import (
+    AgentMessage,
+    ChangeAlert,
+    CorrelationPayload,
+    EvidenceRef,
+    TopPair,
+)
+
+from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
+
+AGENT_VERSION = "1.0.0"
+WINDOW_BARS = 60
+SHORT_WINDOW_BARS = 20
+MIN_RETURNS = 30
+CHANGE_THRESHOLD = 0.4
+TOP_PAIRS = 3
+MIN_INSTRUMENTS = 2
+
+
+def _corr(a: list[float], b: list[float]) -> float:
+    try:
+        value = statistics.correlation(a, b)
+    except statistics.StatisticsError:
+        return 0.0  # a constant series has no defined correlation
+    return round(max(-1.0, min(1.0, value)), 4)
+
+
+class CorrelationAgent:
+    name = AgentName.CORRELATION.value
+    version = AGENT_VERSION
+
+    def __call__(self, ctx: AgentContext) -> AgentMessage:
+        if ctx.gateway is None:
+            return degraded_message(
+                agent=AgentName.CORRELATION, version=AGENT_VERSION, ctx=ctx, reason="no data source"
+            )
+        closes: dict[str, dict[Any, float]] = {}
+        for inst in ctx.gateway.list_instruments():
+            bars = load_bars_for(
+                ctx.gateway, inst.instrument_id, ctx.timeframe, ctx.as_of, count=WINDOW_BARS + 10
+            )
+            if len(bars) >= MIN_RETURNS + 1:
+                closes[inst.symbol] = {b.ts: float(b.close) for b in bars}
+        if len(closes) < MIN_INSTRUMENTS:
+            return degraded_message(
+                agent=AgentName.CORRELATION,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason=f"need {MIN_INSTRUMENTS} instruments with history, got {len(closes)}",
+            )
+        common = sorted(set.intersection(*(set(m) for m in closes.values())))
+        if len(common) < MIN_RETURNS + 1:
+            return degraded_message(
+                agent=AgentName.CORRELATION,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason=f"insufficient common bars: {len(common)}",
+            )
+        common = common[-(WINDOW_BARS + 1) :]
+        symbols = sorted(closes)
+        returns: dict[str, list[float]] = {
+            s: [closes[s][common[i]] / closes[s][common[i - 1]] - 1.0 for i in range(1, len(common))]
+            for s in symbols
+        }
+        matrix: dict[str, dict[str, float]] = {
+            a: {b: 1.0 if a == b else _corr(returns[a], returns[b]) for b in symbols} for a in symbols
+        }
+
+        pairs: list[tuple[float, str, str]] = [(matrix[a][b], a, b) for a, b in combinations(symbols, 2)]
+        pairs.sort(key=lambda p: (-abs(p[0]), p[1], p[2]))
+        top_pairs = [TopPair(a=a, b=b, correlation=c) for c, a, b in pairs[:TOP_PAIRS]]
+
+        alerts: list[ChangeAlert] = []
+        for long_c, a, b in pairs:
+            short_c = _corr(returns[a][-SHORT_WINDOW_BARS:], returns[b][-SHORT_WINDOW_BARS:])
+            delta = round(short_c - long_c, 4)
+            if abs(delta) >= CHANGE_THRESHOLD:
+                alerts.append(
+                    ChangeAlert(a=a, b=b, short_correlation=short_c, long_correlation=long_c, delta=delta)
+                )
+
+        regime_name: str | None = None
+        regime_msg = ctx.upstream.get(AgentName.MARKET_REGIME.value)
+        if regime_msg is not None and regime_msg.status is AgentStatus.OK:
+            regime_name = str(regime_msg.payload.get("regime")) if regime_msg.payload.get("regime") else None
+
+        n_returns = len(common) - 1
+        last_ts = common[-1]
+        matrix_ref = f"corr:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}"
+        payload: dict[str, Any] = CorrelationPayload(
+            matrix_ref=matrix_ref,
+            timeframe=ctx.timeframe,
+            window_bars=n_returns,
+            last_bar_ts=last_ts,
+            instruments=symbols,
+            matrix=matrix,
+            top_pairs=top_pairs,
+            regime_conditioned=regime_name,
+            change_alerts=alerts,
+        ).model_dump(mode="json")
+        return agent_message(
+            agent=AgentName.CORRELATION,
+            version=AGENT_VERSION,
+            ctx=ctx,
+            status=AgentStatus.OK,
+            confidence=round(min(1.0, n_returns / WINDOW_BARS), 4),
+            horizon="days",
+            payload=payload,
+            evidence=[
+                EvidenceRef(
+                    kind="correlation_matrix",
+                    ref=matrix_ref,
+                    published_at=last_ts,
+                    note=f"{len(symbols)} instruments, {n_returns} returns",
+                )
+            ],
+            rationale=f"{len(alerts)} correlation shift alerts",
+            model_ref="correlation_pearson:v1",
+        )

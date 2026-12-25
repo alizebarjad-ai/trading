@@ -47,6 +47,10 @@ class DataGateway:
             )
         if row is None:
             return None
+        return self._to_instrument(row)
+
+    @staticmethod
+    def _to_instrument(row: Any) -> Instrument:
         return Instrument(
             instrument_id=str(row["instrument_id"]),
             symbol=row["symbol"],
@@ -60,6 +64,22 @@ class DataGateway:
             base_ccy=row["base_ccy"],
             quote_ccy=row["quote_ccy"],
         )
+
+    def list_instruments(self) -> list[Instrument]:
+        """All seeded instruments ordered by symbol (used for cross-asset analysis)."""
+        with self._engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT instrument_id, symbol, asset_class, venue, venue_symbol, tick_size, "
+                        "lot_step, contract_size, min_notional, base_ccy, quote_ccy "
+                        "FROM market_data.instruments ORDER BY symbol"
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return [self._to_instrument(r) for r in rows]
 
     def latest_bar_ts(self, *, instrument_id: str, timeframe: str, as_of: datetime) -> datetime | None:
         """Close time of the newest bar visible at `as_of` (same visibility rule as get_bars)."""

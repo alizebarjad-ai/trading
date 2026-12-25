@@ -13,9 +13,15 @@ from decimal import Decimal
 
 import pytest
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import DirectionalProbabilities, MarketRegimePayload, TechnicalPayload
+from aat_core.contracts.agent import (
+    CorrelationPayload,
+    DirectionalProbabilities,
+    MarketRegimePayload,
+    TechnicalPayload,
+)
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
+from aat_data.features import get_features
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
@@ -52,6 +58,13 @@ def engine() -> Iterator[Engine]:
                 "DELETE FROM intel.agent_runs; DELETE FROM intel.graph_runs; "
                 "DELETE FROM checkpoints; DELETE FROM checkpoint_writes; DELETE FROM checkpoint_blobs;"
             )
+        )
+        conn.execute(
+            text(
+                "DELETE FROM feature_store.feature_values WHERE timeframe = :tf AND feature_set_id IN "
+                "(SELECT feature_set_id FROM feature_store.feature_sets WHERE name = 'correlation_v1')"
+            ),
+            {"tf": TF},
         )
     yield eng
     eng.dispose()
@@ -117,9 +130,16 @@ def test_analysis_produces_structured_output_for_each_market(
     )
     assert report.status == AgentStatus.OK.value
     assert report.stale_bars == 0
-    assert set(report.messages) == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}
+    assert set(report.messages) == {
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.CORRELATION.value,
+    }
     tech = TechnicalPayload.model_validate(report.messages[AgentName.TECHNICAL.value].payload)
     regime = MarketRegimePayload.model_validate(report.messages[AgentName.MARKET_REGIME.value].payload)
+    corr = CorrelationPayload.model_validate(report.messages[AgentName.CORRELATION.value].payload)
+    assert corr.regime_conditioned == regime.regime.value
+    assert corr.last_bar_ts == AS_OF
     assert report.chief_message is not None
     chief = report.chief_message
     assert chief.status is AgentStatus.OK
@@ -161,12 +181,41 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert run.stale_bars == 0
     assert run.chief_message["payload"]["direction"] in {"up", "down", "flat"}
     assert [tuple(r) for r in agent_rows] == [
+        (AgentName.CORRELATION.value, "ok"),
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]
     # one checkpoint per super-step: freshness gate, fan-out, chief -> at least 3
     assert checkpoints >= 3
     assert steps >= 3
+
+
+def test_correlation_matrix_is_stored_in_feature_store(engine: Engine, seeded: dict[str, str]) -> None:
+    report = analyze(
+        engine,
+        instrument_id=seeded["BTC-USD"],
+        symbol="BTC-USD",
+        timeframe=TF,
+        as_of=AS_OF + timedelta(minutes=1),
+    )
+    corr = CorrelationPayload.model_validate(report.messages[AgentName.CORRELATION.value].payload)
+    assert report.chief_message is not None
+    assert report.chief_message.payload["correlation"]["matrix_ref"] == corr.matrix_ref
+    for symbol in corr.instruments:
+        rows = get_features(
+            engine,
+            instrument_id=seeded[symbol],
+            timeframe=TF,
+            as_of=AS_OF + timedelta(minutes=5),
+            name="correlation_v1",
+            version=1,
+        )
+        matching = [r for r in rows if r["ts"].astimezone(UTC) == AS_OF]
+        assert len(matching) == 1
+        stored = matching[0]["values"]
+        for other in corr.instruments:
+            if other != symbol:
+                assert stored[f"corr:{other}"] == corr.matrix[symbol][other]
 
 
 def test_freshness_gate_from_real_data(engine: Engine, seeded: dict[str, str]) -> None:

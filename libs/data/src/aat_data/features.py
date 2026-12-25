@@ -25,8 +25,10 @@ DEFINITIONS: dict[str, str] = {
 }
 
 
-def definition_hash() -> str:
-    material = json.dumps(DEFINITIONS, sort_keys=True, separators=(",", ":"))
+def definition_hash(definitions: dict[str, str] | None = None) -> str:
+    material = json.dumps(
+        definitions if definitions is not None else DEFINITIONS, sort_keys=True, separators=(",", ":")
+    )
     return hashlib.sha256(material.encode()).hexdigest()
 
 
@@ -84,6 +86,30 @@ def write_features(
     rows: list[FeatureRow],
     as_of: datetime | None = None,
 ) -> int:
+    """Write technical_v1 rows (see write_feature_rows)."""
+    return write_feature_rows(
+        engine,
+        name=FEATURE_SET_NAME,
+        version=FEATURE_SET_VERSION,
+        definitions=DEFINITIONS,
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        rows=rows,
+        as_of=as_of,
+    )
+
+
+def write_feature_rows(
+    engine: Engine,
+    *,
+    name: str,
+    version: int,
+    definitions: dict[str, str],
+    instrument_id: str,
+    timeframe: str,
+    rows: list[FeatureRow],
+    as_of: datetime | None = None,
+) -> int:
     """Register the feature set if needed and insert feature rows (immutable, insert-only)."""
     if not rows:
         return 0
@@ -99,9 +125,9 @@ def write_features(
             ),
             {
                 "id": str(uuid4()),
-                "name": FEATURE_SET_NAME,
-                "version": FEATURE_SET_VERSION,
-                "hash": definition_hash(),
+                "name": name,
+                "version": version,
+                "hash": definition_hash(definitions),
             },
         ).scalar_one()
         for row in rows:
@@ -132,6 +158,8 @@ def get_features(
     timeframe: str,
     as_of: datetime,
     limit: int | None = None,
+    name: str = FEATURE_SET_NAME,
+    version: int = FEATURE_SET_VERSION,
 ) -> list[dict[str, Any]]:
     """Features visible at `as_of` (ts <= as_of and stored as_of <= as_of), oldest first."""
     sql = (
@@ -143,8 +171,8 @@ def get_features(
     params: dict[str, Any] = {
         "i": instrument_id,
         "tf": timeframe,
-        "name": FEATURE_SET_NAME,
-        "version": FEATURE_SET_VERSION,
+        "name": name,
+        "version": version,
         "as_of": as_of,
     }
     with engine.connect() as conn:

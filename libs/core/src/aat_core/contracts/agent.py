@@ -75,6 +75,56 @@ class MarketRegimePayload(Contract):
         return value
 
 
+class TopPair(Contract):
+    a: str
+    b: str
+    correlation: float = Field(ge=-1, le=1)
+
+
+class ChangeAlert(Contract):
+    a: str
+    b: str
+    short_correlation: float = Field(ge=-1, le=1)
+    long_correlation: float = Field(ge=-1, le=1)
+    delta: float = Field(ge=-2, le=2)
+
+
+class CorrelationPayload(Contract):
+    """Output of correlation_agent (docs/04 §3). Pearson correlation of 1-bar returns."""
+
+    matrix_ref: str
+    timeframe: str
+    window_bars: int = Field(ge=2)
+    last_bar_ts: datetime
+    instruments: list[str] = Field(min_length=2)
+    matrix: dict[str, dict[str, float]]
+    top_pairs: list[TopPair] = Field(default_factory=list)
+    regime_conditioned: str | None = None
+    change_alerts: list[ChangeAlert] = Field(default_factory=list)
+
+    @field_validator("matrix")
+    @classmethod
+    def _matrix_is_square_and_symmetric(
+        cls, value: dict[str, dict[str, float]], info: Any
+    ) -> dict[str, dict[str, float]]:
+        instruments = info.data.get("instruments")
+        if instruments is None:
+            return value
+        if set(value) != set(instruments):
+            raise ValueError("matrix rows must match instruments")
+        for a in instruments:
+            if set(value[a]) != set(instruments):
+                raise ValueError(f"matrix row {a} has wrong columns")
+            for b in instruments:
+                if not -1.0 <= value[a][b] <= 1.0:
+                    raise ValueError("correlation must be in [-1, 1]")
+                if a == b and value[a][b] != 1.0:
+                    raise ValueError("diagonal must be 1.0")
+                if abs(value[a][b] - value[b][a]) > 1e-9:
+                    raise ValueError("matrix must be symmetric")
+        return value
+
+
 class DirectionalProbabilities(Contract):
     """Calibrated probabilities; never a bare up/down claim (architecture §4.1)."""
 

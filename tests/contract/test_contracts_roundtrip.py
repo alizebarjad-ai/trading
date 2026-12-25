@@ -11,10 +11,13 @@ from aat_core import SCHEMA_VERSION
 from aat_core.config.constants import AgentName, AgentStatus, MarketRegime
 from aat_core.contracts.agent import (
     AgentMessage,
+    ChangeAlert,
+    CorrelationPayload,
     EvidenceRef,
     InputRefs,
     MarketRegimePayload,
     TechnicalPayload,
+    TopPair,
 )
 from aat_core.contracts.events import EventEnvelope, Subject
 from pydantic import ValidationError
@@ -97,6 +100,40 @@ def test_regime_payload_probabilities() -> None:
             regime=MarketRegime.BULL,
             regime_probabilities={"bull": 0.7, "bear": 0.4},
             model_ref="hmm:v0",
+        )
+
+
+def test_correlation_payload_roundtrip_and_validation() -> None:
+    payload = CorrelationPayload(
+        matrix_ref="corr:1h:2026-12-24T15:00:00Z:60",
+        timeframe="1h",
+        window_bars=60,
+        last_bar_ts=T0,
+        instruments=["A", "B"],
+        matrix={"A": {"A": 1.0, "B": -0.42}, "B": {"A": -0.42, "B": 1.0}},
+        top_pairs=[TopPair(a="A", b="B", correlation=-0.42)],
+        regime_conditioned="bull",
+        change_alerts=[ChangeAlert(a="A", b="B", short_correlation=0.1, long_correlation=-0.42, delta=0.52)],
+    )
+    again = CorrelationPayload.model_validate_json(payload.model_dump_json())
+    assert again == payload
+    with pytest.raises(ValidationError):  # asymmetric matrix
+        CorrelationPayload(
+            matrix_ref="x",
+            timeframe="1h",
+            window_bars=60,
+            last_bar_ts=T0,
+            instruments=["A", "B"],
+            matrix={"A": {"A": 1.0, "B": 0.5}, "B": {"A": 0.1, "B": 1.0}},
+        )
+    with pytest.raises(ValidationError):  # diagonal must be 1
+        CorrelationPayload(
+            matrix_ref="x",
+            timeframe="1h",
+            window_bars=60,
+            last_bar_ts=T0,
+            instruments=["A", "B"],
+            matrix={"A": {"A": 0.9, "B": 0.1}, "B": {"A": 0.1, "B": 1.0}},
         )
 
 

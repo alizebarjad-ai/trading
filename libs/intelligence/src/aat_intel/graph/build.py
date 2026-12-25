@@ -16,6 +16,7 @@ production runs, in-memory in unit tests).
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Annotated, Any, TypedDict, cast
 from uuid import uuid4
 
@@ -146,23 +147,34 @@ def _chief_message(
 ) -> AgentMessage:
     degraded = sorted(name for name, msg in results.items() if msg.status is not AgentStatus.OK)
     failed = sorted(name for name, msg in results.items() if msg.status is AgentStatus.FAILED)
-    vote = _vote(results) if not degraded and results else None
+    # The vote needs technical + regime. Auxiliary agents (correlation) add context;
+    # if one of them is degraded the chief keeps the vote but flags the run as degraded.
+    vote = _vote(results) if results else None
 
     if vote is not None:
+        payload = {**vote, "degraded_agents": degraded}
+        corr = results.get(AgentName.CORRELATION.value)
+        if corr is not None and corr.status is AgentStatus.OK:
+            payload["correlation"] = {
+                "matrix_ref": corr.payload.get("matrix_ref"),
+                "regime_conditioned": corr.payload.get("regime_conditioned"),
+                "top_pairs": corr.payload.get("top_pairs", [])[:1],
+                "change_alerts": corr.payload.get("change_alerts", []),
+            }
         return AgentMessage(
             message_id=uuid4(),
             graph_run_id=ctx.graph_run_id,
             agent=AgentName.CHIEF_INTELLIGENCE,
             agent_version=CHIEF_AGENT_VERSION,
             as_of=ctx.as_of,
-            status=AgentStatus.OK,
+            status=AgentStatus.OK if not degraded else AgentStatus.DEGRADED,
             input_refs=InputRefs(
                 as_of=ctx.as_of,
                 upstream_message_ids=[m.message_id for m in results.values()],
             ),
             confidence=float(vote["confidence"]),
             horizon="days",
-            payload={**vote, "degraded_agents": degraded},
+            payload=payload,
             rationale=None,
             created_at=utc_now(),
         )
@@ -173,7 +185,7 @@ def _chief_message(
         status = AgentStatus.DEGRADED
     else:
         status = AgentStatus.DEGRADED
-    payload: dict[str, Any] = {"direction": None, "degraded_agents": degraded}
+    degraded_payload: dict[str, Any] = {"direction": None, "degraded_agents": degraded}
     return AgentMessage(
         message_id=uuid4(),
         graph_run_id=ctx.graph_run_id,
@@ -187,7 +199,7 @@ def _chief_message(
         ),
         confidence=0.0,
         horizon="days",
-        payload=payload,
+        payload=degraded_payload,
         rationale=None,
         created_at=utc_now(),
     )
@@ -198,6 +210,7 @@ def build_graph(
     ctx: AgentContext,
     *,
     checkpointer: Any | None = None,
+    correlation_agent: AgentCallable | None = None,
 ) -> AnalysisGraph:
     if not agents:
         raise ValueError("at least one analysis agent is required")
@@ -239,8 +252,21 @@ def build_graph(
         return {"chief_message": msg, "status": msg.status.value}
 
     builder.add_node("chief_intelligence_agent", chief)
-    for target in targets:
-        builder.add_edge(target, "chief_intelligence_agent")
+    if correlation_agent is not None:
+        corr_name = correlation_agent.name
+
+        def corr_node(state: GraphState) -> GraphState:
+            upstream = dict(state.get("messages") or {})
+            msg = correlation_agent(replace(ctx, upstream=upstream))
+            return {"messages": {corr_name: msg}}
+
+        builder.add_node(corr_name, corr_node)
+        for target in targets:
+            builder.add_edge(target, corr_name)
+        builder.add_edge(corr_name, "chief_intelligence_agent")
+    else:
+        for target in targets:
+            builder.add_edge(target, "chief_intelligence_agent")
     builder.add_edge("chief_intelligence_agent", END)
 
     compiled = builder.compile(checkpointer=checkpointer or MemorySaver())
@@ -257,4 +283,6 @@ def default_agents() -> list[AgentCallable]:
 
 def default_analysis_graph(ctx: AgentContext, *, checkpointer: Any | None = None) -> AnalysisGraph:
     """Phase 2 wiring: real agents read stored bars through `ctx.gateway`."""
-    return build_graph(default_agents(), ctx, checkpointer=checkpointer)
+    from aat_intel.agents.correlation import CorrelationAgent
+
+    return build_graph(default_agents(), ctx, checkpointer=checkpointer, correlation_agent=CorrelationAgent())

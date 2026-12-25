@@ -33,7 +33,11 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     )
 
     messages = result["messages"]
-    assert set(messages) == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}
+    assert set(messages) == {
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.CORRELATION.value,
+    }
     assert all(m.status is AgentStatus.DEGRADED for m in messages.values())
     assert all(m.agent_version == "1.0.0" for m in messages.values())
 
@@ -43,7 +47,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     # No direction is emitted while agents are degraded.
     assert chief.payload["direction"] is None
     assert chief.payload["degraded_agents"] == sorted(messages)
-    assert len(chief.input_refs.upstream_message_ids) == 2
+    assert len(chief.input_refs.upstream_message_ids) == 3
 
 
 def test_stale_or_missing_data_fails_run_without_analysis() -> None:

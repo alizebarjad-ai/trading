@@ -14,15 +14,22 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from aat_core.config.constants import TIMEFRAME_SECONDS, AgentStatus
-from aat_core.contracts.agent import AgentMessage
+from aat_core.config.constants import TIMEFRAME_SECONDS, AgentName, AgentStatus
+from aat_core.contracts.agent import AgentMessage, CorrelationPayload
 from aat_core.contracts.common import utc_now
+from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
-from aat_intel.graph.build import AnalysisGraph, GraphState, build_graph, default_agents
+from aat_intel.graph.build import AnalysisGraph, GraphState, default_analysis_graph
 from aat_intel.graph.checkpoint import postgres_checkpointer
+
+CORRELATION_FEATURE_SET = "correlation_v1"
+CORRELATION_FEATURE_VERSION = 1
+CORRELATION_DEFINITIONS = {
+    "corr": "pearson correlation of 1-bar returns over window_bars common bars",
+}
 
 
 @dataclass(frozen=True)
@@ -129,6 +136,30 @@ def _persist(engine: Engine, report: RunReport, instrument_id: str, timeframe: s
             )
 
 
+def _persist_correlation(engine: Engine, report: RunReport, timeframe: str) -> None:
+    """Store the correlation matrix from the correlation_agent into feature_store."""
+    msg = report.messages.get(AgentName.CORRELATION.value)
+    if msg is None or msg.status is not AgentStatus.OK:
+        return
+    payload = CorrelationPayload.model_validate(msg.payload)
+    symbols = payload.instruments
+    for symbol in symbols:
+        ref = resolve_instrument(engine, symbol)
+        if ref is None:
+            continue
+        values = {f"corr:{other}": payload.matrix[symbol][other] for other in symbols if other != symbol}
+        write_feature_rows(
+            engine,
+            name=CORRELATION_FEATURE_SET,
+            version=CORRELATION_FEATURE_VERSION,
+            definitions=CORRELATION_DEFINITIONS,
+            instrument_id=ref.instrument_id,
+            timeframe=timeframe,
+            rows=[FeatureRow(ts=payload.last_bar_ts, values=values)],
+            as_of=report.as_of,
+        )
+
+
 def analyze(
     engine: Engine,
     *,
@@ -167,7 +198,7 @@ def analyze(
     else:
         conninfo = engine.url.render_as_string(hide_password=False)
         with postgres_checkpointer(conninfo) as saver:
-            state = _run(build_graph(default_agents(), ctx, checkpointer=saver))
+            state = _run(default_analysis_graph(ctx, checkpointer=saver))
 
     chief = state.get("chief_message")
     messages: dict[str, AgentMessage] = dict(state.get("messages") or {})
@@ -184,6 +215,7 @@ def analyze(
     )
     if persist:
         _persist(engine, report, instrument_id, timeframe)
+        _persist_correlation(engine, report, timeframe)
     return report
 
 

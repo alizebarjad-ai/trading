@@ -67,9 +67,11 @@
 | چک‌پوینتر PostgreSQL (LangGraph `PostgresSaver`) با `thread_id = graph_run_id`؛ جدول‌های `checkpoints`، `checkpoint_blobs`، `checkpoint_writes` در schema `public` | تمام‌شده + تست یکپارچه روی PostgreSQL واقعی | `aat_intel/graph/checkpoint.py` |
 | ذخیرهٔ اجراها و پیام هر ایجنت | migration `0005_intel_runs`: `intel.graph_runs`, `intel.agent_runs` | `infra/migrations/versions/0005_intel_runs.py` |
 | CLI: `python -m aat_intel analyze --timeframe 1d` | تمام‌شده | `aat_intel/cli.py` |
-| اجرای واقعی روی دادهٔ ۱۰ نماد (۲ رمزارز، ۳ فارکس، ۵ سهم/ETF) `1d` | ۱۰ اجرای `ok`؛ `intel.graph_runs` و `intel.agent_runs` پر شدند؛ ۸۰ checkpoint برای ۲۰ thread در PostgreSQL | — |
+| `correlation_agent`: ماتریس همبستگی پیرسون بازدهٔ ۱ کندلی بین همهٔ نمادهای دارای تاریخچهٔ مشترک (پنجرهٔ ۶۰ کندل)، `top_pairs`، `change_alerts` (اختلاف پنجرهٔ ۲۰ کندلی اخیر با پنجرهٔ بلند)، `regime_conditioned` از ایجنت رژیم؛ قرارداد `CorrelationPayload` | تمام‌شده + تست واحد و قرارداد | `aat_intel/agents/correlation.py`, `aat_core/contracts/agent.py` |
+| گراف: `fan-out → correlation_agent → chief`؛ ذخیرهٔ ماتریس در `feature_store` با نام `correlation_v1` (توسط سرویس، نه ایجنت) | تمام‌شده + تست یکپارچه | `aat_intel/graph/build.py`, `aat_intel/service.py`, `aat_data/features.py` |
+| اجرای واقعی روی دادهٔ ۱۰ نماد (۲ رمزارز، ۳ فارکس، ۵ سهم/ETF) `1d` | ۱۰ اجرای `ok` با `correlation_agent`؛ بالاترین همبستگی: SPY/QQQ = ۰٫۹۶؛ ۱۰ ردیف `correlation_v1` در `feature_store`؛ `intel.graph_runs` و `intel.agent_runs` پر شدند؛ checkpoint در PostgreSQL | — |
 
-باقی‌ماندهٔ فاز ۲: ایجنت‌های `macro`، `fundamental`، `news`، `sentiment` (نیاز به منابع داده: SEC/FRED/اخبار)؛ مدل HMM واقعی برای رژیم؛ مدل LightGBM کالیبره برای جهت با گزارش Brier؛ `correlation_agent`؛ LLM Gateway و News Pipeline و Event Impact Learning؛ ثبت `agent_runs` با latency.
+باقی‌ماندهٔ فاز ۲: ایجنت‌های `macro`، `fundamental`، `news`، `sentiment` (نیاز به منابع داده: SEC/FRED/اخبار)؛ مدل HMM واقعی برای رژیم؛ مدل LightGBM کالیبره برای جهت با گزارش Brier؛ LLM Gateway و News Pipeline و Event Impact Learning؛ ثبت `agent_runs` با latency.
 
 ## فازهای ۳ تا ۶
 
