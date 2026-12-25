@@ -1,0 +1,207 @@
+"""Integration tests: model registry and evaluation store in PostgreSQL.
+
+Needs a real PostgreSQL: AAT_TEST_DATABASE_URL=postgresql+psycopg://aat:aat@localhost:5432/aat_test
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from aat_core.db.session import make_engine
+from aat_data.canonical import Bar
+from aat_ml.direction import predict_direction, train_direction_model
+from aat_ml.regime import predict_regime, train_regime_hmm
+from aat_ml.registry import (
+    ModelStore,
+    latest_evaluation,
+    load_active_model,
+    save_evaluation,
+    save_model,
+)
+from aat_ml.train import train_symbol
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, text
+
+TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not TEST_DB_URL, reason="AAT_TEST_DATABASE_URL is not set"),
+]
+
+BTC_ID = "0194a0b1-0000-7000-8000-000000000001"
+END = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
+
+
+@pytest.fixture(scope="module")
+def engine() -> Iterator[Engine]:
+    assert TEST_DB_URL is not None
+    os.environ["AAT_MIGRATION_DATABASE_URL"] = TEST_DB_URL
+    command.upgrade(Config("infra/migrations/alembic.ini"), "head")
+    eng = make_engine(TEST_DB_URL)
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM ml.evaluations"))
+        conn.execute(text("DELETE FROM ml.models"))
+    yield eng
+    with eng.begin() as conn:
+        conn.execute(text("DELETE FROM ml.evaluations"))
+        conn.execute(text("DELETE FROM ml.models"))
+    eng.dispose()
+
+
+def _bars(n: int = 600) -> list[Bar]:
+    returns = [0.001]
+    for i in range(n):
+        returns.append(-0.6 * returns[-1] + 0.002 * math.sin(i * 1.7) + 0.001 * math.cos(i * 0.9))
+    prices = [100.0]
+    for r in returns:
+        prices.append(prices[-1] * (1.0 + r))
+    start = END - timedelta(hours=n)
+    out: list[Bar] = []
+    for i in range(n):
+        prev, cur = prices[i], prices[i + 1]
+        out.append(
+            Bar(
+                ts=start + timedelta(hours=i + 1),
+                open=Decimal(str(round(prev, 6))),
+                high=Decimal(str(round(max(prev, cur) + 0.1, 6))),
+                low=Decimal(str(round(min(prev, cur) - 0.1, 6))),
+                close=Decimal(str(round(cur, 6))),
+                volume=Decimal("1000"),
+            )
+        )
+    return out
+
+
+def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
+    bars = _bars()
+    hmm = train_regime_hmm(bars)
+    first = save_model(
+        engine,
+        name="regime_hmm",
+        purpose="market_regime",
+        model_ref=hmm.model_ref,
+        artifact=hmm.model_bytes,
+        params=hmm.params,
+        instrument_id=BTC_ID,
+        timeframe="1d",
+    )
+    second = save_model(
+        engine,
+        name="regime_hmm",
+        purpose="market_regime",
+        model_ref=hmm.model_ref + ":v2",
+        artifact=hmm.model_bytes,
+        params=hmm.params,
+        instrument_id=BTC_ID,
+        timeframe="1d",
+    )
+    assert first.version == 1 and second.version == 2
+    loaded = load_active_model(engine, name="regime_hmm", instrument_id=BTC_ID, timeframe="1d")
+    assert loaded is not None
+    record, artifact = loaded
+    assert record.model_id == second.model_id
+    assert record.active is True and record.model_ref.endswith(":v2")
+    assert artifact == hmm.model_bytes
+    # the old version is deactivated but still stored
+    with engine.connect() as conn:
+        old_active = conn.execute(
+            text("SELECT active FROM ml.models WHERE model_id = :id"), {"id": first.model_id}
+        ).scalar_one()
+    assert old_active is False
+    # the stored artifact is still usable for prediction
+    _regime, probs = predict_regime(artifact, bars)
+    assert abs(sum(probs.values()) - 1.0) < 1e-6
+
+    # a global (instrument-less) model is used as fallback for other instruments
+    glob = save_model(
+        engine,
+        name="regime_hmm",
+        purpose="market_regime",
+        model_ref="hmm:global",
+        artifact=hmm.model_bytes,
+        timeframe="1d",
+    )
+    fallback = ModelStore(engine).get_active("regime_hmm", "0194a0b1-0000-7000-8000-000000000101", "1d")
+    assert fallback is not None and fallback[0].model_id == glob.model_id
+    # instrument-specific still wins for BTC
+    assert ModelStore(engine).get_active("regime_hmm", BTC_ID, "1d")[0].model_id == second.model_id  # type: ignore[index]
+
+    # direction model + evaluation
+    direction = train_direction_model(bars)
+    rec = save_model(
+        engine,
+        name="direction_lgbm",
+        purpose="direction",
+        model_ref=direction.model_ref,
+        artifact=direction.model_bytes,
+        params=direction.params,
+        instrument_id=BTC_ID,
+        timeframe="1d",
+    )
+    ev_id = save_evaluation(
+        engine,
+        model_id=rec.model_id,
+        metrics=direction.metrics,
+        report=direction.report,
+        n_train=direction.n_train,
+        n_calibration=direction.n_calibration,
+        n_test=direction.n_test,
+    )
+    assert ev_id
+    stored = latest_evaluation(engine, model_id=rec.model_id)
+    assert stored is not None
+    assert stored["metrics"]["brier_calibrated"] == direction.metrics["brier_calibrated"]
+    assert stored["report"]["params"]["calibration"] in {"isotonic_per_class", "identity_fallback"}
+    cv = stored["report"]["params"]["calibration_cv"]
+    if cv["isotonic_selected"]:
+        assert cv["calibrated_brier"] <= cv["raw_brier"] + 1e-9
+    else:
+        assert cv["calibrated_brier"] > cv["raw_brier"]
+    assert stored["report"]["params"]["calibration"] == (
+        "isotonic_per_class" if cv["isotonic_selected"] else "identity_fallback"
+    )
+    loaded_dir = load_active_model(engine, name="direction_lgbm", instrument_id=BTC_ID, timeframe="1d")
+    assert loaded_dir is not None
+    d, probs = predict_direction(loaded_dir[1], bars)
+    assert abs(sum(probs.values()) - 1.0) < 1e-6
+    assert d in ("up", "down", "flat")
+
+
+def test_train_symbol_end_to_end(engine: Engine) -> None:
+    """Train from bars stored in the DB and register both models."""
+    tf = "30m"  # a timeframe no other test uses
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM market_data.bars WHERE timeframe = :tf"), {"tf": tf})
+    bars = _bars(600)
+    from aat_data.ingest import RawCapture, ingest_bars
+
+    ingest_bars(
+        engine,
+        source="test",
+        venue="bybit",
+        instrument_id=BTC_ID,
+        timeframe=tf,
+        bars=bars,
+        raw_captures=[RawCapture(url="test://ml", body="ml", fetched_at=bars[0].ts)],
+        now=bars[-1].ts + timedelta(seconds=1),
+    )
+    try:
+        entry = train_symbol(engine, "BTC-USD", tf, now=END + timedelta(days=1))
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM ml.evaluations"))
+            conn.execute(text("DELETE FROM ml.models WHERE timeframe = :tf"), {"tf": tf})
+            conn.execute(text("DELETE FROM market_data.bars WHERE timeframe = :tf"), {"tf": tf})
+    assert entry["bars"] == 600
+    assert entry["regime_hmm"]["version"] >= 1
+    assert "metrics" in entry["direction_lgbm"]
+    m = entry["direction_lgbm"]["metrics"]
+    assert m["brier_calibrated"] <= m["brier_raw"] + 1e-9
+    assert entry["direction_lgbm"]["evaluation_id"]

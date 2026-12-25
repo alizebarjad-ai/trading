@@ -12,6 +12,7 @@ from aat_core.contracts.agent import AgentMessage, InputRefs
 from aat_core.contracts.common import utc_now
 from aat_data.canonical import Bar
 from aat_data.gateway import DataGateway
+from aat_ml.registry import ModelStore
 
 # How many closed bars an agent reads ending at `as_of` (before warm-up losses).
 DEFAULT_LOOKBACK_BARS = 260
@@ -29,6 +30,7 @@ class AgentContext:
     upstream: dict[str, AgentMessage] = field(default_factory=dict)
     params: dict[str, Any] = field(default_factory=dict)
     gateway: DataGateway | None = None
+    model_store: ModelStore | None = None
 
 
 class AgentCallable(Protocol):

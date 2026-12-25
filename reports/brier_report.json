@@ -1,0 +1,1046 @@
+{
+  "generated_at": "2026-12-25T22:18:45.748041+00:00",
+  "report": "out-of-sample Brier, calibration and accuracy on the chronological test split",
+  "entries": [
+    {
+      "symbol": "BTC-USD",
+      "timeframe": "1d",
+      "bars": 1999,
+      "regime_hmm": {
+        "model_id": "656ed4c9-2bdd-4c67-9228-d451b133dad0",
+        "version": 15,
+        "model_ref": "hmm:gaussian:5:v1:70702c39",
+        "n_obs": 1979,
+        "state_to_regime": {
+          "3": "bull",
+          "2": "bear",
+          "1": "high_volatility",
+          "4": "low_volatility",
+          "0": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "9d244a06-3a55-441e-be84-f96d7d3dbe92",
+        "version": 12,
+        "model_ref": "lgbm:multiclass:isotonic:v1:70702c39",
+        "evaluation_id": "5499cd01-e543-40ed-8237-d665d50f576f",
+        "splits": {
+          "train": 1186,
+          "calibration": 395,
+          "test": 397
+        },
+        "metrics": {
+          "brier_raw": 0.706588,
+          "brier_calibrated": 0.677588,
+          "brier_climatology": 0.662865,
+          "brier_skill_score": -0.022211,
+          "brier_per_class_raw": {
+            "down": 0.247291,
+            "flat": 0.213585,
+            "up": 0.245712
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.238269,
+            "flat": 0.207118,
+            "up": 0.232201
+          },
+          "accuracy_raw": 0.382872,
+          "accuracy_calibrated": 0.375315,
+          "log_loss_raw": 1.170233,
+          "log_loss_calibrated": 1.601714,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 319,
+              "mean_confidence": 0.3819,
+              "accuracy": 0.3542
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 62,
+              "mean_confidence": 0.5037,
+              "accuracy": 0.4355
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 13,
+              "mean_confidence": 0.6492,
+              "accuracy": 0.5385
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 3,
+              "mean_confidence": 0.7675,
+              "accuracy": 0.6667
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 413,
+              "flat": 343,
+              "up": 430
+            },
+            "calibration": {
+              "down": 139,
+              "flat": 106,
+              "up": 150
+            },
+            "test": {
+              "down": 147,
+              "flat": 111,
+              "up": 139
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "ETH-USD",
+      "timeframe": "1d",
+      "bars": 1999,
+      "regime_hmm": {
+        "model_id": "9a150234-2f54-411e-b131-6609002ca8ff",
+        "version": 16,
+        "model_ref": "hmm:gaussian:5:v1:5d34c5c4",
+        "n_obs": 1979,
+        "state_to_regime": {
+          "4": "bull",
+          "0": "bear",
+          "3": "high_volatility",
+          "1": "low_volatility",
+          "2": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "2d78711e-c49e-4b2e-a19f-a5c69386c099",
+        "version": 13,
+        "model_ref": "lgbm:multiclass:isotonic:v1:5d34c5c4",
+        "evaluation_id": "8b7d4834-a144-48b1-9dc7-df50b662452b",
+        "splits": {
+          "train": 1186,
+          "calibration": 395,
+          "test": 397
+        },
+        "metrics": {
+          "brier_raw": 0.736492,
+          "brier_calibrated": 0.679034,
+          "brier_climatology": 0.671426,
+          "brier_skill_score": -0.011331,
+          "brier_per_class_raw": {
+            "down": 0.252823,
+            "flat": 0.232935,
+            "up": 0.250735
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.234604,
+            "flat": 0.217733,
+            "up": 0.226697
+          },
+          "accuracy_raw": 0.347607,
+          "accuracy_calibrated": 0.342569,
+          "log_loss_raw": 1.215569,
+          "log_loss_calibrated": 1.115282,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 347,
+              "mean_confidence": 0.3728,
+              "accuracy": 0.3343
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 35,
+              "mean_confidence": 0.5193,
+              "accuracy": 0.4571
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 11,
+              "mean_confidence": 0.6369,
+              "accuracy": 0.2727
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 4,
+              "mean_confidence": 0.7398,
+              "accuracy": 0.25
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 433,
+              "flat": 300,
+              "up": 453
+            },
+            "calibration": {
+              "down": 142,
+              "flat": 114,
+              "up": 139
+            },
+            "test": {
+              "down": 144,
+              "flat": 123,
+              "up": 130
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "EUR-USD",
+      "timeframe": "1d",
+      "bars": 3119,
+      "regime_hmm": {
+        "model_id": "894527bb-5c00-4d1f-8b81-a832b49557b2",
+        "version": 17,
+        "model_ref": "hmm:gaussian:5:v1:0c186cbc",
+        "n_obs": 3099,
+        "state_to_regime": {
+          "0": "bull",
+          "1": "bear",
+          "3": "high_volatility",
+          "2": "low_volatility",
+          "4": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "6d021400-8fe5-4625-8a8e-256cbde3edeb",
+        "version": 14,
+        "model_ref": "lgbm:multiclass:isotonic:v1:0c186cbc",
+        "evaluation_id": "19dd9a33-9691-43a3-918b-076117724e04",
+        "splits": {
+          "train": 1858,
+          "calibration": 619,
+          "test": 621
+        },
+        "metrics": {
+          "brier_raw": 0.67736,
+          "brier_calibrated": 0.637742,
+          "brier_climatology": 0.645029,
+          "brier_skill_score": 0.011297,
+          "brier_per_class_raw": {
+            "down": 0.267018,
+            "flat": 0.160178,
+            "up": 0.250163
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.248937,
+            "flat": 0.155756,
+            "up": 0.233049
+          },
+          "accuracy_raw": 0.400966,
+          "accuracy_calibrated": 0.410628,
+          "log_loss_raw": 1.106156,
+          "log_loss_calibrated": 1.043077,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 479,
+              "mean_confidence": 0.4018,
+              "accuracy": 0.3946
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 137,
+              "mean_confidence": 0.5076,
+              "accuracy": 0.4745
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 5,
+              "mean_confidence": 0.6383,
+              "accuracy": 0.2
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 731,
+              "flat": 406,
+              "up": 721
+            },
+            "calibration": {
+              "down": 242,
+              "flat": 137,
+              "up": 240
+            },
+            "test": {
+              "down": 266,
+              "flat": 133,
+              "up": 222
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "GBP-USD",
+      "timeframe": "1d",
+      "bars": 3119,
+      "regime_hmm": {
+        "model_id": "40926716-7007-4ca2-9948-25e385c88634",
+        "version": 18,
+        "model_ref": "hmm:gaussian:5:v1:5fe12f68",
+        "n_obs": 3099,
+        "state_to_regime": {
+          "3": "bull",
+          "2": "bear",
+          "4": "high_volatility",
+          "1": "low_volatility",
+          "0": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "1082b632-2b54-46fb-aef3-629c6b09027a",
+        "version": 15,
+        "model_ref": "lgbm:multiclass:isotonic:v1:5fe12f68",
+        "evaluation_id": "7b3290d3-9de1-492c-b678-0fa5a09dc122",
+        "splits": {
+          "train": 1858,
+          "calibration": 619,
+          "test": 621
+        },
+        "metrics": {
+          "brier_raw": 0.666916,
+          "brier_calibrated": 0.635577,
+          "brier_climatology": 0.643597,
+          "brier_skill_score": 0.012461,
+          "brier_per_class_raw": {
+            "down": 0.258094,
+            "flat": 0.162159,
+            "up": 0.246664
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.245046,
+            "flat": 0.153136,
+            "up": 0.237395
+          },
+          "accuracy_raw": 0.42351,
+          "accuracy_calibrated": 0.396135,
+          "log_loss_raw": 1.087764,
+          "log_loss_calibrated": 1.086362,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 451,
+              "mean_confidence": 0.3963,
+              "accuracy": 0.3902
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 163,
+              "mean_confidence": 0.5137,
+              "accuracy": 0.4172
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 7,
+              "mean_confidence": 0.65,
+              "accuracy": 0.2857
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 743,
+              "flat": 382,
+              "up": 733
+            },
+            "calibration": {
+              "down": 241,
+              "flat": 135,
+              "up": 243
+            },
+            "test": {
+              "down": 248,
+              "flat": 130,
+              "up": 243
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "USD-JPY",
+      "timeframe": "1d",
+      "bars": 3119,
+      "regime_hmm": {
+        "model_id": "98b0b049-d38e-4093-aa12-c712a637f01d",
+        "version": 19,
+        "model_ref": "hmm:gaussian:5:v1:6ca84a23",
+        "n_obs": 3099,
+        "state_to_regime": {
+          "4": "bull",
+          "1": "bear",
+          "3": "high_volatility",
+          "2": "low_volatility",
+          "0": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "b69c93f7-e824-4d67-9e2d-fc145412c5b7",
+        "version": 16,
+        "model_ref": "lgbm:multiclass:isotonic:v1:6ca84a23",
+        "evaluation_id": "98549b99-b0e0-4798-924a-fbf04639c6a2",
+        "splits": {
+          "train": 1858,
+          "calibration": 619,
+          "test": 621
+        },
+        "metrics": {
+          "brier_raw": 0.659689,
+          "brier_calibrated": 0.646292,
+          "brier_climatology": 0.651195,
+          "brier_skill_score": 0.007529,
+          "brier_per_class_raw": {
+            "down": 0.22689,
+            "flat": 0.170278,
+            "up": 0.26252
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.219675,
+            "flat": 0.17002,
+            "up": 0.256597
+          },
+          "accuracy_raw": 0.433172,
+          "accuracy_calibrated": 0.41868,
+          "log_loss_raw": 1.082789,
+          "log_loss_calibrated": 1.515119,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 265,
+              "mean_confidence": 0.4236,
+              "accuracy": 0.4075
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 320,
+              "mean_confidence": 0.5051,
+              "accuracy": 0.4344
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 24,
+              "mean_confidence": 0.6573,
+              "accuracy": 0.3333
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 9,
+              "mean_confidence": 0.801,
+              "accuracy": 0.3333
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 3,
+              "mean_confidence": 0.9655,
+              "accuracy": 0.6667
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 713,
+              "flat": 417,
+              "up": 728
+            },
+            "calibration": {
+              "down": 197,
+              "flat": 150,
+              "up": 272
+            },
+            "test": {
+              "down": 212,
+              "flat": 145,
+              "up": 264
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "AAPL",
+      "timeframe": "1d",
+      "bars": 4272,
+      "regime_hmm": {
+        "model_id": "0c7e2cf6-ecea-4547-b5e6-06888d383a87",
+        "version": 20,
+        "model_ref": "hmm:gaussian:5:v1:c9d62833",
+        "n_obs": 4252,
+        "state_to_regime": {
+          "0": "bull",
+          "1": "bear",
+          "2": "high_volatility",
+          "3": "low_volatility",
+          "4": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "415359f2-7bdb-43a4-a0fb-3054cea7a362",
+        "version": 17,
+        "model_ref": "lgbm:multiclass:isotonic:v1:c9d62833",
+        "evaluation_id": "a5b29637-154c-45cc-84e3-fb70f33958ea",
+        "splits": {
+          "train": 2550,
+          "calibration": 850,
+          "test": 851
+        },
+        "metrics": {
+          "brier_raw": 0.659201,
+          "brier_calibrated": 0.653374,
+          "brier_climatology": 0.653896,
+          "brier_skill_score": 0.000798,
+          "brier_per_class_raw": {
+            "down": 0.227413,
+            "flat": 0.185226,
+            "up": 0.246562
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.225708,
+            "flat": 0.185528,
+            "up": 0.242139
+          },
+          "accuracy_raw": 0.403055,
+          "accuracy_calibrated": 0.39953,
+          "log_loss_raw": 1.085809,
+          "log_loss_calibrated": 1.11535,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 774,
+              "mean_confidence": 0.4258,
+              "accuracy": 0.3915
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 75,
+              "mean_confidence": 0.4869,
+              "accuracy": 0.48
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 2,
+              "mean_confidence": 0.6902,
+              "accuracy": 0.5
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 891,
+              "flat": 597,
+              "up": 1062
+            },
+            "calibration": {
+              "down": 307,
+              "flat": 192,
+              "up": 351
+            },
+            "test": {
+              "down": 295,
+              "flat": 210,
+              "up": 346
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "MSFT",
+      "timeframe": "1d",
+      "bars": 4272,
+      "regime_hmm": {
+        "model_id": "9ffaf9e4-ab0c-4393-a8d8-16c506d2fe82",
+        "version": 21,
+        "model_ref": "hmm:gaussian:5:v1:3665aabf",
+        "n_obs": 4252,
+        "state_to_regime": {
+          "4": "bull",
+          "3": "bear",
+          "2": "high_volatility",
+          "0": "low_volatility",
+          "1": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "8e7477e8-8ed2-4076-b80f-4fa3b05b727a",
+        "version": 18,
+        "model_ref": "lgbm:multiclass:isotonic:v1:3665aabf",
+        "evaluation_id": "67590f49-2722-4000-9d81-90d2a4a3d946",
+        "splits": {
+          "train": 2550,
+          "calibration": 850,
+          "test": 851
+        },
+        "metrics": {
+          "brier_raw": 0.666677,
+          "brier_calibrated": 0.653975,
+          "brier_climatology": 0.654792,
+          "brier_skill_score": 0.001248,
+          "brier_per_class_raw": {
+            "down": 0.231639,
+            "flat": 0.185069,
+            "up": 0.249969
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.228962,
+            "flat": 0.183383,
+            "up": 0.24163
+          },
+          "accuracy_raw": 0.388954,
+          "accuracy_calibrated": 0.385429,
+          "log_loss_raw": 1.099237,
+          "log_loss_calibrated": 1.189192,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 763,
+              "mean_confidence": 0.4053,
+              "accuracy": 0.3866
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 82,
+              "mean_confidence": 0.4934,
+              "accuracy": 0.3537
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 1,
+              "mean_confidence": 0.6053,
+              "accuracy": 1.0
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 3,
+              "mean_confidence": 0.7904,
+              "accuracy": 0.6667
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 2,
+              "mean_confidence": 0.9354,
+              "accuracy": 0.5
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 907,
+              "flat": 618,
+              "up": 1025
+            },
+            "calibration": {
+              "down": 305,
+              "flat": 201,
+              "up": 344
+            },
+            "test": {
+              "down": 308,
+              "flat": 209,
+              "up": 334
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "NVDA",
+      "timeframe": "1d",
+      "bars": 4272,
+      "regime_hmm": {
+        "model_id": "3da9aba9-7263-4a25-923b-c3ccc97bd4db",
+        "version": 22,
+        "model_ref": "hmm:gaussian:5:v1:f525f542",
+        "n_obs": 4252,
+        "state_to_regime": {
+          "0": "bull",
+          "1": "bear",
+          "4": "high_volatility",
+          "2": "low_volatility",
+          "3": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "65af9620-4c47-4c81-9822-87aa6f7c063a",
+        "version": 19,
+        "model_ref": "lgbm:multiclass:isotonic:v1:f525f542",
+        "evaluation_id": "1f4f75b3-aee7-4bbd-8226-35b619b376ad",
+        "splits": {
+          "train": 2550,
+          "calibration": 850,
+          "test": 851
+        },
+        "metrics": {
+          "brier_raw": 0.663812,
+          "brier_calibrated": 0.64697,
+          "brier_climatology": 0.643732,
+          "brier_skill_score": -0.00503,
+          "brier_per_class_raw": {
+            "down": 0.242331,
+            "flat": 0.170691,
+            "up": 0.250791
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.235308,
+            "flat": 0.165729,
+            "up": 0.245933
+          },
+          "accuracy_raw": 0.390129,
+          "accuracy_calibrated": 0.405405,
+          "log_loss_raw": 1.090629,
+          "log_loss_calibrated": 1.102162,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 743,
+              "mean_confidence": 0.4195,
+              "accuracy": 0.4065
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 100,
+              "mean_confidence": 0.5036,
+              "accuracy": 0.39
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 6,
+              "mean_confidence": 0.6574,
+              "accuracy": 0.5
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 2,
+              "mean_confidence": 0.8184,
+              "accuracy": 0.5
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 921,
+              "flat": 606,
+              "up": 1023
+            },
+            "calibration": {
+              "down": 304,
+              "flat": 189,
+              "up": 357
+            },
+            "test": {
+              "down": 313,
+              "flat": 179,
+              "up": 359
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "SPY",
+      "timeframe": "1d",
+      "bars": 4272,
+      "regime_hmm": {
+        "model_id": "cc23eb02-b4b3-437d-9a66-d7a4cb2686c9",
+        "version": 23,
+        "model_ref": "hmm:gaussian:5:v1:db825eca",
+        "n_obs": 4252,
+        "state_to_regime": {
+          "4": "bull",
+          "1": "bear",
+          "2": "high_volatility",
+          "0": "low_volatility",
+          "3": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "543ecd97-0bb0-43e5-8b57-762f78888d89",
+        "version": 20,
+        "model_ref": "lgbm:multiclass:isotonic:v1:db825eca",
+        "evaluation_id": "db1968ba-cef8-468b-8c82-05e7acdc8e10",
+        "splits": {
+          "train": 2550,
+          "calibration": 850,
+          "test": 851
+        },
+        "metrics": {
+          "brier_raw": 0.656294,
+          "brier_calibrated": 0.643256,
+          "brier_climatology": 0.64639,
+          "brier_skill_score": 0.004848,
+          "brier_per_class_raw": {
+            "down": 0.232787,
+            "flat": 0.171604,
+            "up": 0.251903
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.224423,
+            "flat": 0.17294,
+            "up": 0.245893
+          },
+          "accuracy_raw": 0.407756,
+          "accuracy_calibrated": 0.443008,
+          "log_loss_raw": 1.078995,
+          "log_loss_calibrated": 1.095871,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 533,
+              "mean_confidence": 0.4289,
+              "accuracy": 0.4559
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 312,
+              "mean_confidence": 0.5084,
+              "accuracy": 0.4199
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 6,
+              "mean_confidence": 0.6655,
+              "accuracy": 0.5
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 846,
+              "flat": 629,
+              "up": 1075
+            },
+            "calibration": {
+              "down": 298,
+              "flat": 176,
+              "up": 376
+            },
+            "test": {
+              "down": 280,
+              "flat": 199,
+              "up": 372
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    },
+    {
+      "symbol": "QQQ",
+      "timeframe": "1d",
+      "bars": 4272,
+      "regime_hmm": {
+        "model_id": "b78730fd-14a2-4bf5-a387-2531efbf5f8a",
+        "version": 24,
+        "model_ref": "hmm:gaussian:5:v1:1c86d5b7",
+        "n_obs": 4252,
+        "state_to_regime": {
+          "1": "bull",
+          "3": "bear",
+          "4": "high_volatility",
+          "0": "low_volatility",
+          "2": "sideways"
+        }
+      },
+      "direction_lgbm": {
+        "model_id": "de0337cf-484d-47ed-a9cc-8c2574e78565",
+        "version": 21,
+        "model_ref": "lgbm:multiclass:isotonic:v1:1c86d5b7",
+        "evaluation_id": "a6822d30-793c-42f8-b420-7cd30159438c",
+        "splits": {
+          "train": 2550,
+          "calibration": 850,
+          "test": 851
+        },
+        "metrics": {
+          "brier_raw": 0.665452,
+          "brier_calibrated": 0.647477,
+          "brier_climatology": 0.646363,
+          "brier_skill_score": -0.001723,
+          "brier_per_class_raw": {
+            "down": 0.226644,
+            "flat": 0.181892,
+            "up": 0.256915
+          },
+          "brier_per_class_calibrated": {
+            "down": 0.220595,
+            "flat": 0.179495,
+            "up": 0.247387
+          },
+          "accuracy_raw": 0.390129,
+          "accuracy_calibrated": 0.432432,
+          "log_loss_raw": 1.093896,
+          "log_loss_calibrated": 1.141287,
+          "calibration_bins": [
+            {
+              "bin": "0.33-0.47",
+              "count": 599,
+              "mean_confidence": 0.4473,
+              "accuracy": 0.4257
+            },
+            {
+              "bin": "0.47-0.60",
+              "count": 249,
+              "mean_confidence": 0.4876,
+              "accuracy": 0.4538
+            },
+            {
+              "bin": "0.60-0.73",
+              "count": 3,
+              "mean_confidence": 0.6379,
+              "accuracy": 0.0
+            },
+            {
+              "bin": "0.73-0.87",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            },
+            {
+              "bin": "0.87-1.00",
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
+            }
+          ],
+          "class_counts": {
+            "train": {
+              "down": 831,
+              "flat": 600,
+              "up": 1119
+            },
+            "calibration": {
+              "down": 301,
+              "flat": 170,
+              "up": 379
+            },
+            "test": {
+              "down": 276,
+              "flat": 202,
+              "up": 373
+            }
+          },
+          "classes_in_test": [
+            "down",
+            "flat",
+            "up"
+          ],
+          "onehot_size": 3
+        }
+      }
+    }
+  ]
+}

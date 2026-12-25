@@ -26,6 +26,7 @@ from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
 from aat_intel.service import analyze, resolve_instrument
+from aat_ml.train import train_symbol
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
@@ -118,6 +119,14 @@ def seeded(engine: Engine) -> dict[str, str]:
     # with `as_of` in the middle of the series sees only bars closed by then.
     with engine.begin() as conn:
         conn.execute(text("UPDATE market_data.bars SET received_at = ts WHERE timeframe = :tf"), {"tf": TF})
+        conn.execute(text("DELETE FROM ml.evaluations"))
+        conn.execute(text("DELETE FROM ml.models"))
+    # Train and register HMM + calibrated LightGBM for the seeded instruments so
+    # the analysis graph runs with real models.
+    for symbol in SYMBOLS:
+        entry = train_symbol(engine, symbol, TF, now=AS_OF + timedelta(days=1))
+        assert "skipped" not in entry["regime_hmm"], entry["regime_hmm"]
+        assert "skipped" not in entry["direction_lgbm"], entry["direction_lgbm"]
     return ids
 
 
@@ -133,10 +142,16 @@ def test_analysis_produces_structured_output_for_each_market(
     assert set(report.messages) == {
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
         AgentName.CORRELATION.value,
     }
     tech = TechnicalPayload.model_validate(report.messages[AgentName.TECHNICAL.value].payload)
-    regime = MarketRegimePayload.model_validate(report.messages[AgentName.MARKET_REGIME.value].payload)
+    regime_msg = report.messages[AgentName.MARKET_REGIME.value]
+    regime = MarketRegimePayload.model_validate(regime_msg.payload)
+    assert regime_msg.model_ref is not None and regime_msg.model_ref.startswith("hmm:gaussian:5:v1:")
+    dir_msg = report.messages[AgentName.DIRECTION_MODEL.value]
+    assert dir_msg.model_ref is not None and dir_msg.model_ref.startswith("lgbm:multiclass:isotonic:v1:")
+    DirectionalProbabilities.model_validate(dir_msg.payload)
     corr = CorrelationPayload.model_validate(report.messages[AgentName.CORRELATION.value].payload)
     assert corr.regime_conditioned == regime.regime.value
     assert corr.last_bar_ts == AS_OF
@@ -147,6 +162,8 @@ def test_analysis_produces_structured_output_for_each_market(
     assert abs(vote.probability_up + vote.probability_down + vote.probability_flat - 1.0) < 1e-6
     assert chief.payload["direction"] == vote.direction
     assert chief.payload["regime"] == regime.regime.value
+    assert "direction_model" in chief.payload["sources"]
+    assert chief.payload["model_ref"] == dir_msg.model_ref
     if symbol == "BTC-USD":
         assert tech.trend_direction == "up"
     if symbol == "AAPL":
@@ -182,6 +199,7 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert run.chief_message["payload"]["direction"] in {"up", "down", "flat"}
     assert [tuple(r) for r in agent_rows] == [
         (AgentName.CORRELATION.value, "ok"),
+        (AgentName.DIRECTION_MODEL.value, "ok"),
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]
@@ -238,7 +256,9 @@ def test_freshness_gate_from_real_data(engine: Engine, seeded: dict[str, str]) -
 
     # unknown instrument/timeframe with no bars at all also fails
     gw = DataGateway(engine)
-    assert gw.latest_bar_ts(instrument_id=seeded["BTC-USD"], timeframe="15m", as_of=AS_OF) is None
+    assert gw.latest_bar_ts(instrument_id=seeded["BTC-USD"], timeframe="4h", as_of=AS_OF) is None
+    empty = analyze(engine, instrument_id=seeded["BTC-USD"], symbol="BTC-USD", timeframe="4h", as_of=AS_OF)
+    assert empty.status == AgentStatus.FAILED.value and "DATA_STALE" in (empty.error or "")
 
 
 def test_analysis_does_not_see_bars_after_as_of(engine: Engine, seeded: dict[str, str]) -> None:

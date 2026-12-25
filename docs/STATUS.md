@@ -60,7 +60,13 @@
 | مورد | وضعیت | محل |
 |---|---|---|
 | ایجنت تکنیکال واقعی: شاخص‌های `technical_v1`، جهت روند (close نسبت به sma_20 و شیب sma_20)، حمایت/مقاومت ۲۰ کندل، خروجی مطابق `TechnicalPayload` | تمام‌شده + تست واحد و یکپارچه | `libs/intelligence/src/aat_intel/agents/technical.py` |
-| ایجنت رژیم بازار (نسخهٔ اول، قواعد قطعی): ۵ رژیم با احتمال‌های نرمال‌شده (جمع=۱) مطابق `MarketRegimePayload`؛ `model_ref=regime_rules:v1` (HMM هنوز نیست) | تمام‌شده + تست | `aat_intel/agents/regime.py` |
+| مدل HMM واقعی رژیم بازار (`GaussianHMM` با ۵ حالت روی `ret_1` و `vol_20`، ایزوله‌شده با `StandardScaler`)؛ برچسب هر حالت بر اساس میانگین بازده/نوسان: bull، bear، high_volatility، low_volatility، sideways؛ `model_ref=hmm:gaussian:5:v1:<hash>` | تمام‌شده + تست واحد و یکپارچه | `libs/ml/src/aat_ml/regime.py` |
+| ایجنت رژیم بازار: اگر مدل active `regime_hmm` برای نماد/تایم‌فریم باشد از HMM استفاده می‌کند؛ در غیر این صورت به قواعد قطعی (`regime_rules:v1`) برمی‌گردد؛ هر دو `MarketRegimePayload` با جمع احتمال=۱ | تمام‌شده + تست | `aat_intel/agents/regime.py` |
+| مدل LightGBM کالیبره جهت (`LGBMClassifier` چندکلاسه: down/flat/up با آستانهٔ `±0.25×vol_20`؛ تقسیم زمانی ۶۰/۲۰/۲۰ train/calibration/test؛ کالیبراسیون ایزوتونیک هر کلاس با گیت K-fold روی split کالیبراسیون، وگرنه fallback به raw)؛ گزارش Brier خام/کالیبره/اقلیم‌شناسی، per-class، Skill Score، دقت، log-loss و سبدهای قابلیت اطمینان | تمام‌شده + تست واحد | `libs/ml/src/aat_ml/direction.py` |
+| ایجنت `direction_model_agent`: بارگذاری مدل active از رجیستری، خروجی `DirectionalProbabilities`؛ اگر مدل نبود `degraded` (بدون train در زمان اجرا) | تمام‌شده + تست | `aat_intel/agents/direction.py` |
+| رجیستری نسخه‌دار مدل‌ها و ارزیابی‌ها: migration `0006_ml_models` (`ml.models` با artifact باینری و `active`، `ml.evaluations`)؛ version سراسری برای هر نام؛ scope فعال‌سازی (name, instrument, timeframe)؛ fallback به مدل سراسری (instrument NULL) | تمام‌شده + تست یکپارچه | `libs/ml/src/aat_ml/registry.py`, `infra/migrations/versions/0006_ml_models.py` |
+| CLI آموزش: `python -m aat_ml train --timeframes 1d`؛ آموزش HMM و LightGBM برای هر نماد، ذخیره در `ml.models` و `ml.evaluations` و گزارش `reports/brier_report.json` | تمام‌شده؛ روی `aat_dev` اجرا شد | `libs/ml/src/aat_ml/train.py` |
+| ترکیب رأی chief: مدل جهت (وقتی `ok` است) با رأی technical+regime و وزن‌دهی بر اساس confidence؛ تعارض جهت مدل با رأی پایه ثبت می‌شود؛ `sources` و `model_ref` در پیلود chief | تمام‌شده + تست | `aat_intel/graph/build.py::_vote` |
 | اتصال به دادهٔ واقعی سه بازار از طریق `DataGateway` با شرط `as_of` و `received_at` (بدون نگاه به آینده) | تمام‌شده + تست یکپارچه | `aat_intel/service.py`, `aat_intel/agents/base.py` |
 | دروازهٔ تازگی داده از دادهٔ واقعی: اگر بیش از ۲ کندل از آخرین کندل گذشته باشد، اجرا `failed` می‌شود | تمام‌شده + تست | `aat_intel/service.py::stale_bars` |
 | chief intelligence: تجمیع وزنی نظر تکنیکال و رژیم به احتمال‌های جهت‌دار با جمع=۱ (`DirectionalProbabilities`)، تشخیص تعارض جهت مخالف، `degraded_agents` | تمام‌شده + تست | `aat_intel/graph/build.py` |
@@ -71,7 +77,26 @@
 | گراف: `fan-out → correlation_agent → chief`؛ ذخیرهٔ ماتریس در `feature_store` با نام `correlation_v1` (توسط سرویس، نه ایجنت) | تمام‌شده + تست یکپارچه | `aat_intel/graph/build.py`, `aat_intel/service.py`, `aat_data/features.py` |
 | اجرای واقعی روی دادهٔ ۱۰ نماد (۲ رمزارز، ۳ فارکس، ۵ سهم/ETF) `1d` | ۱۰ اجرای `ok` با `correlation_agent`؛ بالاترین همبستگی: SPY/QQQ = ۰٫۹۶؛ ۱۰ ردیف `correlation_v1` در `feature_store`؛ `intel.graph_runs` و `intel.agent_runs` پر شدند؛ checkpoint در PostgreSQL | — |
 
-باقی‌ماندهٔ فاز ۲: ایجنت‌های `macro`، `fundamental`، `news`، `sentiment` (نیاز به منابع داده: SEC/FRED/اخبار)؛ مدل HMM واقعی برای رژیم؛ مدل LightGBM کالیبره برای جهت با گزارش Brier؛ LLM Gateway و News Pipeline و Event Impact Learning؛ ثبت `agent_runs` با latency.
+### نتیجهٔ آموزش واقعی روی `aat_dev` (`1d`، ۱۰ نماد)
+
+HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM برای هر ۱۰ نماد آموزش دید؛ Brier کالیبره در split آزمون (۲۰٪ آخر، خارج از نمونه):
+
+| نماد | Brier کالیبره | Brier خام | Brier اقلیم‌شناسی | BSS | دقت کالیبره |
+|---|---|---|---|---|---|
+| BTC-USD | ۰٫۶۷۷۶ | ۰٫۷۰۶۶ | ۰٫۶۶۲۹ | −۰٫۰۲۲ | ۰٫۳۷۵ |
+| ETH-USD | ۰٫۶۷۹۰ | ۰٫۷۳۶۵ | ۰٫۶۷۱۴ | −۰٫۰۱۱ | ۰٫۳۴۳ |
+| EUR-USD | ۰٫۶۳۷۷ | ۰٫۶۷۷۴ | ۰٫۶۴۵۰ | +۰٫۰۱۱ | ۰٫۴۱۱ |
+| GBP-USD | ۰٫۶۳۵۶ | ۰٫۶۶۶۹ | ۰٫۶۴۳۶ | +۰٫۰۱۲ | ۰٫۳۹۶ |
+| USD-JPY | ۰٫۶۴۶۳ | ۰٫۶۵۹۷ | ۰٫۶۵۱۲ | +۰٫۰۰۸ | ۰٫۴۱۹ |
+| AAPL | ۰٫۶۵۳۴ | ۰٫۶۵۹۲ | ۰٫۶۵۳۹ | +۰٫۰۰۱ | ۰٫۴۰۰ |
+| MSFT | ۰٫۶۵۴۰ | ۰٫۶۶۶۷ | ۰٫۶۵۴۸ | +۰٫۰۰۱ | ۰٫۳۸۵ |
+| NVDA | ۰٫۶۴۷۰ | ۰٫۶۶۳۸ | ۰٫۶۴۳۷ | −۰٫۰۰۵ | ۰٫۴۰۵ |
+| SPY | ۰٫۶۴۳۳ | ۰٫۶۵۶۳ | ۰٫۶۴۶۴ | +۰٫۰۰۵ | ۰٫۴۴۳ |
+| QQQ | ۰٫۶۴۷۵ | ۰٫۶۶۵۵ | ۰٫۶۴۶۴ | −۰٫۰۰۲ | ۰٫۴۳۲ |
+
+گزارش کامل (سبدهای قابلیت اطمینان، Brier هر کلاس، log-loss، تقسیم‌ها و پارامترها) در `reports/brier_report.json`. تفسیر صادقانه: کالیبراسیون Brier را در همهٔ نمادها بهتر می‌کند، اما مدل جهت روی دادهٔ روزانه فقط روی فارکس و SPY/MSFT/AAPL اندکی بهتر از اقلیم‌شناسی است و روی BTC/ETH/NVDA/QQQ هنوز مهارت منفی دارد؛ این مدل‌ها نباید مبنای تصمیم معاملاتی باشند و باید با فیچرهای بیشتر و بازآموزی دوره‌ای بهتر شوند. در سه اجرای واقعی `aat_intel analyze --timeframe 1d` (BTC-USD، EUR-USD، SPY) هر چهار ایجنت `ok` بودند و رژیم از HMM آمد.
+
+باقی‌ماندهٔ فاز ۲: ایجنت‌های `macro`، `fundamental`، `news`، `sentiment` (نیاز به منابع داده: SEC/FRED/اخبار)؛ LLM Gateway و News Pipeline و Event Impact Learning؛ ثبت `agent_runs` با latency؛ بهبود مهارت مدل جهت (فیچرهای بیشتر، بازآموزی زمان‌بندی‌شده).
 
 ## فازهای ۳ تا ۶
 

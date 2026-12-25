@@ -1,7 +1,8 @@
-"""Market regime agent (Phase 2 first version: deterministic rules, not HMM yet).
+"""Market regime agent: Gaussian HMM when an active model exists, deterministic rules as fallback.
 
-Classifies the last closed bars into one of five regimes and emits normalised
-probabilities that satisfy the `MarketRegimePayload` contract:
+Using the active versioned `regime_hmm` model (see `aat_ml.regime`), it emits
+normalised probabilities that satisfy the `MarketRegimePayload` contract.
+The rule-based fallback classifies the last closed bars into one of five regimes:
   - bull / bear from the 20-bar return scaled by volatility (z-score)
   - sideways when |z| is small
   - high_volatility / low_volatility from recent 60-bar volatility vs the
@@ -19,6 +20,7 @@ from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus, MarketRegime
 from aat_core.contracts.agent import AgentMessage, EvidenceRef, MarketRegimePayload
+from aat_ml.regime import predict_regime
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
 
@@ -68,6 +70,42 @@ class MarketRegimeAgent:
                 ctx=ctx,
                 reason=f"insufficient history: {len(returns)} returns (need {MIN_RETURNS})",
             )
+
+        # Prefer the versioned Gaussian HMM when an active model exists for this
+        # instrument/timeframe; fall back to the deterministic rules otherwise.
+        if ctx.model_store is not None:
+            pair = ctx.model_store.get_active("regime_hmm", str(ctx.instrument_id), ctx.timeframe)
+            if pair is not None:
+                record, artifact = pair
+                try:
+                    regime_name, hmm_probs = predict_regime(artifact, bars)
+                except Exception:  # corrupt artifact or too few feature rows
+                    hmm_probs = None
+                if hmm_probs is not None:
+                    hmm_payload: dict[str, Any] = MarketRegimePayload(
+                        regime=MarketRegime(regime_name),
+                        regime_probabilities=hmm_probs,
+                        model_ref=record.model_ref,
+                    ).model_dump(mode="json")
+                    return agent_message(
+                        agent=AgentName.MARKET_REGIME,
+                        version=AGENT_VERSION,
+                        ctx=ctx,
+                        status=AgentStatus.OK,
+                        confidence=round(hmm_probs[regime_name], 4),
+                        horizon="days",
+                        payload=hmm_payload,
+                        evidence=[
+                            EvidenceRef(
+                                kind="model",
+                                ref=record.model_ref,
+                                published_at=bars[-1].ts,
+                                note=f"gaussian hmm, {len(bars)} bars",
+                            )
+                        ],
+                        rationale="gaussian hmm regime probabilities",
+                        model_ref=record.model_ref,
+                    )
 
         recent_vol = statistics.stdev(returns[-LONG_WINDOW:])
         rolling = [

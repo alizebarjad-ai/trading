@@ -25,6 +25,7 @@ members = [
   "libs/markets/yahoo",
   "libs/markets/forex",
   "libs/markets/equities",
+  "libs/ml",
   "libs/intelligence",
   "apps/api",
 ]
@@ -73,6 +74,7 @@ root_packages = [
   "aat_yahoo",
   "aat_forex",
   "aat_equities",
+  "aat_ml",
   "aat_intel",
   "aat_api",
 ]

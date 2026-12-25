@@ -88,7 +88,7 @@ class AnalysisGraph:
         return cast(GraphState | None, values) if values else None
 
 
-def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
+def _base_vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
     """Aggregate technical + regime messages into one directional vote, or None."""
     tech = results.get(AgentName.TECHNICAL.value)
     regime = results.get(AgentName.MARKET_REGIME.value)
@@ -139,6 +139,68 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
         "summary": vote.model_dump(mode="json"),
         "conflicts": conflicts,
         "regime": regime_name,
+    }
+
+
+def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
+    """Combine the calibrated direction model (when OK) with the technical/regime vote."""
+    base = _base_vote(results)
+    model = results.get(AgentName.DIRECTION_MODEL.value)
+    if model is None or model.status is not AgentStatus.OK:
+        return base
+    try:
+        mv = DirectionalProbabilities.model_validate(
+            {
+                "direction": model.payload["direction"],
+                "probability_up": model.payload["probability_up"],
+                "probability_down": model.payload["probability_down"],
+                "probability_flat": model.payload["probability_flat"],
+                "confidence": model.payload["confidence"],
+            }
+        )
+    except Exception:
+        return base  # malformed model payload never steers the vote
+    model_probs = {"up": mv.probability_up, "down": mv.probability_down, "flat": mv.probability_flat}
+    conflicts: list[dict[str, str]] = list(base["conflicts"]) if base is not None else []
+    if base is None:
+        raw = dict(model_probs)
+        sources = ["direction_model"]
+    else:
+        base_probs = {
+            "up": float(base["probability_up"]),
+            "down": float(base["probability_down"]),
+            "flat": float(base["probability_flat"]),
+        }
+        wm = max(mv.confidence, 0.05)
+        wb = max(float(base["confidence"]), 0.05)
+        raw = {k: (model_probs[k] * wm + base_probs[k] * wb) / (wm + wb) for k in ("up", "down", "flat")}
+        if mv.direction != base["direction"]:
+            conflicts.append({"direction_model": mv.direction, "technical_regime": str(base["direction"])})
+        sources = ["direction_model", "technical_regime"]
+    probs = {k: round(v, 6) for k, v in raw.items()}
+    residual = round(1.0 - sum(probs.values()), 6)
+    if residual:
+        top = max(probs, key=lambda k: probs[k])
+        probs[top] = round(probs[top] + residual, 6)
+    direction = max(probs, key=lambda k: probs[k])
+    vote = DirectionalProbabilities(
+        direction=direction,
+        probability_up=probs["up"],
+        probability_down=probs["down"],
+        probability_flat=probs["flat"],
+        confidence=probs[direction],
+    )
+    return {
+        "direction": vote.direction,
+        "probability_up": vote.probability_up,
+        "probability_down": vote.probability_down,
+        "probability_flat": vote.probability_flat,
+        "confidence": vote.confidence,
+        "summary": vote.model_dump(mode="json"),
+        "conflicts": conflicts,
+        "regime": base["regime"] if base is not None else None,
+        "model_ref": model.model_ref,
+        "sources": sources,
     }
 
 
@@ -274,11 +336,12 @@ def build_graph(
 
 
 def default_agents() -> list[AgentCallable]:
-    """Phase 2 wired agents: real technical and regime agents from the data gateway."""
+    """Phase 2 wired agents: technical, regime (HMM) and direction model (LightGBM)."""
+    from aat_intel.agents.direction import DirectionModelAgent
     from aat_intel.agents.regime import MarketRegimeAgent
     from aat_intel.agents.technical import TechnicalAgent
 
-    return [TechnicalAgent(), MarketRegimeAgent()]
+    return [TechnicalAgent(), MarketRegimeAgent(), DirectionModelAgent()]
 
 
 def default_analysis_graph(ctx: AgentContext, *, checkpointer: Any | None = None) -> AnalysisGraph:

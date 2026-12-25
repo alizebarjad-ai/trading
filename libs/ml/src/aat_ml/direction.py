@@ -1,0 +1,327 @@
+"""Calibrated LightGBM direction classifier (docs/08 Phase 2).
+
+Labels per bar (next-bar return compared with 0.25 x current 20-bar volatility):
+  0 = down, 1 = flat, 2 = up.
+Split is chronological: 60% train, 20% calibration, 20% out-of-sample test.
+Per-class isotonic regression (Platt-style monotone calibration) is fitted on
+the calibration split; probabilities are renormalised to sum to 1. The report
+contains the multiclass Brier score before and after calibration, per-class
+Brier, accuracy, log-loss, reliability bins and a climatology baseline.
+"""
+
+from __future__ import annotations
+
+import pickle
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import numpy as np
+import polars as pl
+from aat_data.canonical import Bar, bars_data_version
+from lightgbm import LGBMClassifier
+from sklearn.isotonic import IsotonicRegression  # type: ignore[import-untyped]
+
+from aat_ml.features import FEATURE_COLUMNS, feature_frame
+
+LABELS = ("down", "flat", "up")
+N_CLASSES = 3
+TAU_MULT = 0.25
+MIN_ROWS = 100
+SEED = 42
+N_BINS = 5
+
+
+@dataclass(frozen=True)
+class TrainedDirection:
+    model_bytes: bytes
+    model_ref: str
+    params: dict[str, Any]
+    metrics: dict[str, Any]
+    report: dict[str, Any]
+    n_train: int
+    n_calibration: int
+    n_test: int
+
+
+def labelled_frame(bars: list[Bar]) -> pl.DataFrame:
+    df = feature_frame(bars)
+    if df.is_empty():
+        return df
+    df = df.drop_nulls(subset=[*FEATURE_COLUMNS, "fwd_ret", "vol_20"])
+    return df.with_columns(
+        pl.when(pl.col("vol_20") > 0).then(pl.col("vol_20") * TAU_MULT).otherwise(0.0).alias("_tau")
+    ).with_columns(
+        pl.when(pl.col("fwd_ret") > pl.col("_tau"))
+        .then(2)
+        .when(pl.col("fwd_ret") < -pl.col("_tau"))
+        .then(0)
+        .otherwise(1)
+        .cast(pl.Int32)
+        .alias("label")
+    )
+
+
+class ConstantModel:
+    """Fallback when the training split has a single class (never seen in real data)."""
+
+    def __init__(self, cls: int) -> None:
+        self.classes_ = np.array([cls], dtype=int)
+
+    def predict_proba(self, x: np.ndarray) -> np.ndarray:
+        return np.ones((len(x), 1), dtype=float)
+
+
+def _raw_full(model: Any, x: np.ndarray) -> np.ndarray:
+    """Predicted class probabilities as an (n, 3) matrix aligned to LABELS order."""
+    present = [int(c) for c in model.classes_]
+    probs = model.predict_proba(x)
+    full = np.zeros((len(x), N_CLASSES), dtype=float)
+    for j, cls in enumerate(present):
+        full[:, cls] = probs[:, j]
+    return full
+
+
+def _fit_calibrators(raw_calib: np.ndarray, y_calib: np.ndarray, present: list[int]) -> list[Any]:
+    calibrators: list[Any] = []
+    for cls in range(N_CLASSES):
+        if cls in present:
+            iso = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
+            iso.fit(raw_calib[:, cls], (y_calib == cls).astype(float))
+            calibrators.append(iso)
+        else:
+            calibrators.append(None)
+    return calibrators
+
+
+class IdentityCalibrator:
+    """Pass-through used when cross-validation shows isotonic hurts on the calibration split."""
+
+    def predict(self, x: np.ndarray) -> np.ndarray:
+        return np.asarray(x, dtype=float)
+
+
+def _fit_cv_gated_calibrators(
+    raw_calib: np.ndarray, y_calib: np.ndarray, present: list[int], folds: int = 5
+) -> tuple[list[Any], float, float, bool]:
+    """Fit per-class isotonic only if K-fold CV on the calibration split beats the raw model."""
+    raw_brier = _brier(raw_calib, y_calib)
+    n = len(y_calib)
+    if n < folds:
+        folds = 0
+    cv_brier = raw_brier
+    if folds >= 2:
+        fold_id = np.arange(n) % folds
+        oof = np.zeros_like(raw_calib)
+        for k in range(folds):
+            test_mask = fold_id == k
+            train_mask = ~test_mask
+            cals = _fit_calibrators(raw_calib[train_mask], y_calib[train_mask], present)
+            oof[test_mask] = _calibrated(raw_calib[test_mask], cals)
+        cv_brier = _brier(oof, y_calib)
+    if cv_brier < raw_brier:
+        return _fit_calibrators(raw_calib, y_calib, present), raw_brier, cv_brier, True
+    return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, cv_brier, False
+
+
+def _calibrated(raw: np.ndarray, calibrators: list[Any]) -> np.ndarray:
+    out = np.zeros_like(raw)
+    for cls, iso in enumerate(calibrators):
+        if iso is not None:
+            out[:, cls] = np.asarray(iso.predict(raw[:, cls]), dtype=float)
+    sums = out.sum(axis=1, keepdims=True)
+    bad = sums[:, 0] <= 0
+    out[~bad] = out[~bad] / sums[~bad]
+    out[bad] = 1.0 / N_CLASSES
+    return out
+
+
+def _brier(probs: np.ndarray, y: np.ndarray) -> float:
+    onehot = np.eye(N_CLASSES)[y]
+    return float(np.mean(np.sum((probs - onehot) ** 2, axis=1)))
+
+
+def _brier_per_class(probs: np.ndarray, y: np.ndarray) -> dict[str, float]:
+    onehot = np.eye(N_CLASSES)[y]
+    return {
+        label: round(float(np.mean((probs[:, cls] - onehot[:, cls]) ** 2)), 6)
+        for cls, label in enumerate(LABELS)
+    }
+
+
+def _log_loss(probs: np.ndarray, y: np.ndarray) -> float:
+    p = np.clip(probs[np.arange(len(y)), y], 1e-15, 1.0)
+    return float(-np.mean(np.log(p)))
+
+
+def _reliability(probs: np.ndarray, y: np.ndarray) -> list[dict[str, Any]]:
+    confidence = probs.max(axis=1)
+    predicted = probs.argmax(axis=1)
+    correct = (predicted == y).astype(float)
+    bins: list[dict[str, Any]] = []
+    edges = np.linspace(1.0 / N_CLASSES, 1.0, N_BINS + 1)
+    for i in range(N_BINS):
+        lo, hi = edges[i], edges[i + 1]
+        mask = (confidence > lo) & (confidence <= hi) if i > 0 else (confidence >= lo) & (confidence <= hi)
+        n = int(mask.sum())
+        bins.append(
+            {
+                "bin": f"{lo:.2f}-{hi:.2f}",
+                "count": n,
+                "mean_confidence": round(float(confidence[mask].mean()), 4) if n else None,
+                "accuracy": round(float(correct[mask].mean()), 4) if n else None,
+            }
+        )
+    return bins
+
+
+def train_direction_model(
+    bars: list[Bar],
+    *,
+    train_frac: float = 0.6,
+    calib_frac: float = 0.2,
+    seed: int = SEED,
+    n_estimators: int = 80,
+) -> TrainedDirection:
+    df = labelled_frame(bars)
+    if len(df) < MIN_ROWS:
+        raise ValueError(f"need at least {MIN_ROWS} labelled rows, got {len(df)}")
+    x = df.select(FEATURE_COLUMNS).to_numpy().astype(float)
+    y = df["label"].to_numpy().astype(int)
+    n = len(df)
+    n_train = int(n * train_frac)
+    n_calib = int(n * calib_frac)
+    if n_train < 30 or n_calib < 10 or n - n_train - n_calib < 10:
+        raise ValueError("not enough rows for train/calibration/test split")
+    x_train, y_train = x[:n_train], y[:n_train]
+    x_calib, y_calib = x[n_train : n_train + n_calib], y[n_train : n_train + n_calib]
+    x_test, y_test = x[n_train + n_calib :], y[n_train + n_calib :]
+
+    train_classes = sorted(set(int(v) for v in y_train))
+    if len(train_classes) < 2:
+        # Degenerate split: a single class carries no directional information.
+        model: Any = ConstantModel(train_classes[0])
+        present = train_classes
+    else:
+        model = LGBMClassifier(
+            objective="multiclass",
+            n_estimators=n_estimators,
+            learning_rate=0.08,
+            num_leaves=15,
+            min_child_samples=10,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            random_state=seed,
+            n_jobs=1,
+            deterministic=True,
+            force_col_wise=True,
+            verbose=-1,
+        )
+        model.fit(x_train, y_train)
+        present = [int(c) for c in model.classes_]
+
+    raw_calib = _raw_full(model, x_calib)
+    calibrators, calib_raw_brier, calib_cv_brier, calibrated_used = _fit_cv_gated_calibrators(
+        raw_calib, y_calib, present
+    )
+    raw_test = _raw_full(model, x_test)
+    cal_test = _calibrated(raw_test, calibrators)
+
+    test_present = sorted(set(int(v) for v in y_test))
+    onehot_test = np.eye(N_CLASSES)[y_test]
+    freq = np.array([float((y_train == c).mean()) for c in range(N_CLASSES)])
+    climatology = np.tile(freq, (len(y_test), 1))
+
+    brier_raw = round(_brier(raw_test, y_test), 6)
+    brier_cal = round(_brier(cal_test, y_test), 6)
+    brier_clim = round(_brier(climatology, y_test), 6)
+    metrics: dict[str, Any] = {
+        "brier_raw": brier_raw,
+        "brier_calibrated": brier_cal,
+        "brier_climatology": brier_clim,
+        "brier_skill_score": round(1.0 - brier_cal / brier_clim, 6) if brier_clim > 0 else None,
+        "brier_per_class_raw": _brier_per_class(raw_test, y_test),
+        "brier_per_class_calibrated": _brier_per_class(cal_test, y_test),
+        "accuracy_raw": round(float((raw_test.argmax(axis=1) == y_test).mean()), 6),
+        "accuracy_calibrated": round(float((cal_test.argmax(axis=1) == y_test).mean()), 6),
+        "log_loss_raw": round(_log_loss(raw_test, y_test), 6),
+        "log_loss_calibrated": round(_log_loss(cal_test, y_test), 6),
+        "calibration_bins": _reliability(cal_test, y_test),
+        "class_counts": {
+            "train": {LABELS[c]: int((y_train == c).sum()) for c in range(N_CLASSES)},
+            "calibration": {LABELS[c]: int((y_calib == c).sum()) for c in range(N_CLASSES)},
+            "test": {LABELS[c]: int((y_test == c).sum()) for c in range(N_CLASSES)},
+        },
+        "classes_in_test": [LABELS[c] for c in test_present],
+        "onehot_size": int(onehot_test.shape[1]),
+    }
+    model_ref = f"lgbm:multiclass:isotonic:v1:{bars_data_version(bars)[:8]}"
+    params: dict[str, Any] = {
+        "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
+        "objective": "multiclass",
+        "num_class": N_CLASSES,
+        "n_estimators": n_estimators,
+        "learning_rate": 0.08,
+        "num_leaves": 15,
+        "min_child_samples": 10,
+        "subsample": 0.9,
+        "colsample_bytree": 0.9,
+        "seed": seed,
+        "calibration": "isotonic_per_class" if calibrated_used else "identity_fallback",
+        "calibration_cv": {
+            "raw_brier": round(calib_raw_brier, 6),
+            "calibrated_brier": round(calib_cv_brier, 6),
+            "isotonic_selected": calibrated_used,
+        },
+        "label_rule": "fwd_ret vs +/- 0.25 * vol_20",
+        "features": FEATURE_COLUMNS,
+        "classes": list(LABELS),
+        "present_classes": [LABELS[c] for c in present],
+        "train_frac": train_frac,
+        "calib_frac": calib_frac,
+        "n_obs": n,
+    }
+    report: dict[str, Any] = {
+        "model_ref": model_ref,
+        "purpose": "direction_lgbm",
+        "trained_at": datetime.now(UTC).isoformat(),
+        "splits": {"train": n_train, "calibration": n_calib, "test": len(y_test)},
+        "params": params,
+        "metrics": metrics,
+    }
+    artifact = {"model": model, "calibrators": calibrators, "classes_present": present}
+    return TrainedDirection(
+        model_bytes=pickle.dumps(artifact),
+        model_ref=model_ref,
+        params=params,
+        metrics=metrics,
+        report=report,
+        n_train=n_train,
+        n_calibration=n_calib,
+        n_test=len(y_test),
+    )
+
+
+def predict_direction(artifact: bytes, bars: list[Bar]) -> tuple[str, dict[str, float]]:
+    """Calibrated (direction, {up, down, flat}) for the newest closed bar."""
+    data = pickle.loads(artifact)
+    model: Any = data["model"]
+    calibrators: list[Any] = data["calibrators"]
+    df = labelled_frame(bars)
+    if df.is_empty():
+        raise ValueError("not enough bars for direction inference")
+    x = df.select(FEATURE_COLUMNS).to_numpy().astype(float)[-1:]
+    raw = _raw_full(model, x)
+    probs = _calibrated(raw, calibrators)[0]
+    raw_probs = {label: max(0.0, float(probs[cls])) for cls, label in enumerate(LABELS)}
+    total = sum(raw_probs.values())
+    if total <= 0:
+        raw_probs = {"down": 1 / 3, "flat": 1 / 3, "up": 1 / 3}
+        total = 1.0
+    rounded = {k: round(v / total, 6) for k, v in raw_probs.items()}
+    residual = round(1.0 - sum(rounded.values()), 6)
+    if residual:
+        top = max(rounded, key=lambda k: rounded[k])
+        rounded[top] = round(rounded[top] + residual, 6)
+    direction = max(rounded, key=lambda k: rounded[k])
+    return direction, rounded

@@ -36,6 +36,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     assert set(messages) == {
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
         AgentName.CORRELATION.value,
     }
     assert all(m.status is AgentStatus.DEGRADED for m in messages.values())
@@ -47,7 +48,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     # No direction is emitted while agents are degraded.
     assert chief.payload["direction"] is None
     assert chief.payload["degraded_agents"] == sorted(messages)
-    assert len(chief.input_refs.upstream_message_ids) == 3
+    assert len(chief.input_refs.upstream_message_ids) == 4
 
 
 def test_stale_or_missing_data_fails_run_without_analysis() -> None:
@@ -174,4 +175,8 @@ def test_one_degraded_agent_blocks_direction() -> None:
 
 def test_default_agents_are_wired() -> None:
     names = {a.name for a in default_agents()}
-    assert names == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}
+    assert names == {
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
+    }
