@@ -1,13 +1,16 @@
-"""Phase 0 graph tests: data freshness gate and degraded flow (docs/04 §4)."""
+"""Graph tests: data freshness gate, degraded flow, and chief aggregation (docs/04 §4)."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import AgentMessage, InputRefs
+from aat_core.contracts.common import utc_now
 from aat_intel.agents.base import AgentContext
-from aat_intel.graph.build import default_analysis_graph
+from aat_intel.graph.build import build_graph, default_agents, default_analysis_graph
 
 AS_OF = datetime(2026, 12, 24, 15, 0, 5, tzinfo=UTC)
 
@@ -22,7 +25,7 @@ def make_ctx(stale_bars: int | None) -> AgentContext:
     )
 
 
-def test_fresh_data_runs_all_agents_and_marks_chief_degraded() -> None:
+def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     ctx = make_ctx(stale_bars=0)
     graph = default_analysis_graph(ctx)
     result = graph.invoke(
@@ -32,12 +35,12 @@ def test_fresh_data_runs_all_agents_and_marks_chief_degraded() -> None:
     messages = result["messages"]
     assert set(messages) == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}
     assert all(m.status is AgentStatus.DEGRADED for m in messages.values())
-    assert all(m.agent_version == "0.0.0-stub" for m in messages.values())
+    assert all(m.agent_version == "1.0.0" for m in messages.values())
 
     chief = result["chief_message"]
     assert chief is not None
     assert chief.status is AgentStatus.DEGRADED
-    # No direction is emitted while analysis models are stubs.
+    # No direction is emitted while agents are degraded.
     assert chief.payload["direction"] is None
     assert chief.payload["degraded_agents"] == sorted(messages)
     assert len(chief.input_refs.upstream_message_ids) == 2
@@ -54,3 +57,117 @@ def test_stale_or_missing_data_fails_run_without_analysis() -> None:
         assert "DATA_STALE" in (result.get("error") or "")
         assert not result.get("messages")
         assert result.get("chief_message") is None
+
+
+def _fixed_message(
+    agent: AgentName, ctx: AgentContext, payload: dict[str, Any], confidence: float
+) -> AgentMessage:
+    return AgentMessage(
+        message_id=uuid4(),
+        graph_run_id=ctx.graph_run_id,
+        agent=agent,
+        agent_version="test",
+        as_of=ctx.as_of,
+        status=AgentStatus.OK,
+        input_refs=InputRefs(as_of=ctx.as_of),
+        confidence=confidence,
+        horizon="days",
+        payload=payload,
+        created_at=utc_now(),
+    )
+
+
+class _FixedAgent:
+    def __init__(self, name: str, payload: dict[str, Any], confidence: float) -> None:
+        self.name = name
+        self.version = "test"
+        self._payload = payload
+        self._confidence = confidence
+
+    def __call__(self, ctx: AgentContext) -> AgentMessage:
+        return _fixed_message(AgentName(self.name), ctx, self._payload, self._confidence)
+
+
+def test_chief_aggregates_ok_agents_into_directional_vote() -> None:
+    ctx = make_ctx(stale_bars=0)
+    agents: list[Any] = [
+        _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.8),
+        _FixedAgent(
+            AgentName.MARKET_REGIME.value,
+            {"regime": "bull", "regime_probabilities": {"bull": 1.0}, "model_ref": "test"},
+            0.7,
+        ),
+    ]
+    graph = build_graph(agents, ctx)
+    result = graph.invoke({"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-ok")
+    chief = result["chief_message"]
+    assert chief is not None and chief.status is AgentStatus.OK
+    payload = chief.payload
+    assert payload["direction"] == "up"
+    assert (
+        abs(payload["probability_up"] + payload["probability_down"] + payload["probability_flat"] - 1.0)
+        < 1e-6
+    )
+    assert payload["probability_up"] > payload["probability_down"]
+    assert payload["regime"] == "bull"
+    assert payload["conflicts"] == []
+    assert payload["degraded_agents"] == []
+    assert chief.confidence == payload["confidence"] > 0.0
+
+
+def test_chief_records_conflict_between_trend_and_regime() -> None:
+    ctx = make_ctx(stale_bars=0)
+    agents: list[Any] = [
+        _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.6),
+        _FixedAgent(
+            AgentName.MARKET_REGIME.value,
+            {"regime": "bear", "regime_probabilities": {"bear": 1.0}, "model_ref": "test"},
+            0.6,
+        ),
+    ]
+    result = build_graph(agents, ctx).invoke(
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-conflict"
+    )
+    chief = result["chief_message"]
+    assert chief is not None and chief.status is AgentStatus.OK
+    assert chief.payload["conflicts"] == [{"technical": "up", "regime": "bear"}]
+    assert abs(chief.payload["probability_up"] - chief.payload["probability_down"]) < 1e-6
+
+
+def test_one_degraded_agent_blocks_direction() -> None:
+    ctx = make_ctx(stale_bars=0)
+
+    class _Failing:
+        name = AgentName.MARKET_REGIME.value
+        version = "test"
+
+        def __call__(self, c: AgentContext) -> AgentMessage:
+            return AgentMessage(
+                message_id=uuid4(),
+                graph_run_id=c.graph_run_id,
+                agent=AgentName.MARKET_REGIME,
+                as_of=c.as_of,
+                status=AgentStatus.DEGRADED,
+                input_refs=InputRefs(as_of=c.as_of),
+                confidence=0.0,
+                horizon="days",
+                payload={},
+                created_at=utc_now(),
+            )
+
+    agents: list[Any] = [
+        _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up"}, 0.8),
+        _Failing(),
+    ]
+    result = build_graph(agents, ctx).invoke(
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-degraded"
+    )
+    chief = result["chief_message"]
+    assert chief is not None and chief.status is AgentStatus.DEGRADED
+    assert chief.payload["direction"] is None
+    assert chief.payload["degraded_agents"] == [AgentName.MARKET_REGIME.value]
+
+
+def test_default_agents_are_wired() -> None:
+    names = {a.name for a in default_agents()}
+    assert names == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}

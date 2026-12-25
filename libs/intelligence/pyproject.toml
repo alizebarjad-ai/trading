@@ -1,15 +1,18 @@
 [project]
 name = "aat-intel"
 version = "0.1.0"
-description = "Agent graph orchestration (Phase 0: stub agents only)"
+description = "Agent graph orchestration on real stored data with PostgreSQL checkpoints"
 requires-python = ">=3.12,<3.14"
 dependencies = [
   "aat-core",
+  "aat-data",
   "langgraph>=0.2",
+  "langgraph-checkpoint-postgres>=2.0",
 ]
 
 [tool.uv.sources]
 aat-core = { workspace = true }
+aat-data = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

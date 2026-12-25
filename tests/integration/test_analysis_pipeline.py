@@ -1,0 +1,203 @@
+"""Integration tests: analysis graph on real stored bars for all three markets + PostgreSQL checkpointer.
+
+Needs a real PostgreSQL: AAT_TEST_DATABASE_URL=postgresql+psycopg://aat:aat@localhost:5432/aat_test
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import DirectionalProbabilities, MarketRegimePayload, TechnicalPayload
+from aat_core.db.session import make_engine
+from aat_data.canonical import Bar
+from aat_data.gateway import DataGateway
+from aat_data.ingest import RawCapture, ingest_bars
+from aat_intel.graph.checkpoint import postgres_checkpointer
+from aat_intel.service import analyze, resolve_instrument
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Engine, text
+
+TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not TEST_DB_URL, reason="AAT_TEST_DATABASE_URL is not set"),
+]
+
+TF = "1h"
+AS_OF = datetime(2026, 11, 10, 12, 30, 0, tzinfo=UTC)
+N_BARS = 150
+SYMBOLS = ("BTC-USD", "EUR-USD", "AAPL")
+
+
+@pytest.fixture(scope="module")
+def engine() -> Iterator[Engine]:
+    assert TEST_DB_URL is not None
+    os.environ["AAT_MIGRATION_DATABASE_URL"] = TEST_DB_URL
+    command.upgrade(Config("infra/migrations/alembic.ini"), "head")
+    eng = make_engine(TEST_DB_URL)
+    # create LangGraph checkpoint tables if missing, then clean all analysis state
+    with postgres_checkpointer(TEST_DB_URL):
+        pass
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "DELETE FROM intel.agent_runs; DELETE FROM intel.graph_runs; "
+                "DELETE FROM checkpoints; DELETE FROM checkpoint_writes; DELETE FROM checkpoint_blobs;"
+            )
+        )
+    yield eng
+    eng.dispose()
+
+
+def _bars(step: float) -> list[Bar]:
+    """Hourly bars ending at AS_OF (last close == AS_OF)."""
+    first_open = AS_OF - timedelta(hours=N_BARS)
+    out: list[Bar] = []
+    for i in range(N_BARS):
+        ts = first_open + timedelta(hours=i + 1)
+        price = 100.0 + i * step + 0.05 * math.sin(i)
+        out.append(
+            Bar(
+                ts=ts,
+                open=Decimal(str(round(price - step / 2, 6))),
+                high=Decimal(str(round(price + 0.3, 6))),
+                low=Decimal(str(round(price - 0.3, 6))),
+                close=Decimal(str(round(price, 6))),
+                volume=Decimal("1000"),
+            )
+        )
+    return out
+
+
+@pytest.fixture(scope="module")
+def seeded(engine: Engine) -> dict[str, str]:
+    """Ingest synthetic 1h bars for one instrument of each market; return symbol -> instrument_id."""
+    ids: dict[str, str] = {}
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM market_data.bars WHERE timeframe = :tf AND ts >= :start"),
+            {"tf": TF, "start": AS_OF - timedelta(days=60)},
+        )
+    for symbol, step in zip(SYMBOLS, (0.4, 0.2, -0.3), strict=True):
+        ref = resolve_instrument(engine, symbol)
+        assert ref is not None, symbol
+        ids[symbol] = ref.instrument_id
+        bars = _bars(step)
+        ingest_bars(
+            engine,
+            source="test",
+            venue=ref.venue,
+            instrument_id=ref.instrument_id,
+            timeframe=TF,
+            bars=bars,
+            raw_captures=[RawCapture(url="test://synthetic", body=symbol, fetched_at=bars[0].ts)],
+            now=bars[-1].ts + timedelta(seconds=1),
+        )
+    # Real-time arrival: each bar became known at its close time, so an analysis
+    # with `as_of` in the middle of the series sees only bars closed by then.
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE market_data.bars SET received_at = ts WHERE timeframe = :tf"), {"tf": TF})
+    return ids
+
+
+@pytest.mark.parametrize("symbol", SYMBOLS)
+def test_analysis_produces_structured_output_for_each_market(
+    engine: Engine, seeded: dict[str, str], symbol: str
+) -> None:
+    report = analyze(
+        engine, instrument_id=seeded[symbol], symbol=symbol, timeframe=TF, as_of=AS_OF + timedelta(minutes=1)
+    )
+    assert report.status == AgentStatus.OK.value
+    assert report.stale_bars == 0
+    assert set(report.messages) == {AgentName.TECHNICAL.value, AgentName.MARKET_REGIME.value}
+    tech = TechnicalPayload.model_validate(report.messages[AgentName.TECHNICAL.value].payload)
+    regime = MarketRegimePayload.model_validate(report.messages[AgentName.MARKET_REGIME.value].payload)
+    assert report.chief_message is not None
+    chief = report.chief_message
+    assert chief.status is AgentStatus.OK
+    vote = DirectionalProbabilities.model_validate(chief.payload["summary"])
+    assert abs(vote.probability_up + vote.probability_down + vote.probability_flat - 1.0) < 1e-6
+    assert chief.payload["direction"] == vote.direction
+    assert chief.payload["regime"] == regime.regime.value
+    if symbol == "BTC-USD":
+        assert tech.trend_direction == "up"
+    if symbol == "AAPL":
+        assert tech.trend_direction == "down"
+
+
+def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: dict[str, str]) -> None:
+    report = analyze(
+        engine,
+        instrument_id=seeded["EUR-USD"],
+        symbol="EUR-USD",
+        timeframe=TF,
+        as_of=AS_OF + timedelta(minutes=1),
+    )
+    with engine.connect() as conn:
+        run = conn.execute(
+            text("SELECT status, stale_bars, chief_message FROM intel.graph_runs WHERE graph_run_id = :id"),
+            {"id": report.graph_run_id},
+        ).one()
+        agent_rows = conn.execute(
+            text("SELECT agent, status FROM intel.agent_runs WHERE graph_run_id = :id ORDER BY agent"),
+            {"id": report.graph_run_id},
+        ).all()
+        checkpoints = conn.execute(
+            text("SELECT count(*) FROM checkpoints WHERE thread_id = :t"), {"t": report.graph_run_id}
+        ).scalar_one()
+        steps = conn.execute(
+            text("SELECT count(DISTINCT checkpoint_id) FROM checkpoints WHERE thread_id = :t"),
+            {"t": report.graph_run_id},
+        ).scalar_one()
+    assert run.status == "ok"
+    assert run.stale_bars == 0
+    assert run.chief_message["payload"]["direction"] in {"up", "down", "flat"}
+    assert [tuple(r) for r in agent_rows] == [
+        (AgentName.MARKET_REGIME.value, "ok"),
+        (AgentName.TECHNICAL.value, "ok"),
+    ]
+    # one checkpoint per super-step: freshness gate, fan-out, chief -> at least 3
+    assert checkpoints >= 3
+    assert steps >= 3
+
+
+def test_freshness_gate_from_real_data(engine: Engine, seeded: dict[str, str]) -> None:
+    # 5 hours after the last bar closed: stale_bars >= 5 > 2 -> run fails, no analysis
+    stale_as_of = AS_OF + timedelta(hours=5, minutes=1)
+    report = analyze(
+        engine, instrument_id=seeded["BTC-USD"], symbol="BTC-USD", timeframe=TF, as_of=stale_as_of
+    )
+    assert report.status == AgentStatus.FAILED.value
+    assert "DATA_STALE" in (report.error or "")
+    assert report.stale_bars == 5
+    assert report.messages == {}
+    # ... and the failure is recorded for traceability
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT status, error FROM intel.graph_runs WHERE graph_run_id = :id"),
+            {"id": report.graph_run_id},
+        ).one()
+    assert row.status == "failed" and "DATA_STALE" in row.error
+
+    # unknown instrument/timeframe with no bars at all also fails
+    gw = DataGateway(engine)
+    assert gw.latest_bar_ts(instrument_id=seeded["BTC-USD"], timeframe="15m", as_of=AS_OF) is None
+
+
+def test_analysis_does_not_see_bars_after_as_of(engine: Engine, seeded: dict[str, str]) -> None:
+    """No look-ahead: an earlier as_of never reads the later bars, so the run is stale and fails."""
+    early_as_of = AS_OF - timedelta(hours=10)
+    report = analyze(engine, instrument_id=seeded["AAPL"], symbol="AAPL", timeframe=TF, as_of=early_as_of)
+    assert report.stale_bars == 0  # a bar closed exactly at early_as_of exists
+    # the technical message must only use bars up to early_as_of
+    tech = report.messages[AgentName.TECHNICAL.value]
+    assert tech.status is AgentStatus.OK
+    assert all(ev.published_at is not None and ev.published_at <= early_as_of for ev in tech.evidence)

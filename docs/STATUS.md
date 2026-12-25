@@ -55,6 +55,22 @@
 
 محدودیت‌ها: Yahoo تایم‌فریم `4h` ندارد (فقط `1m`، `5m`، `15m`، `1h`، `1d`). تاریخچهٔ درون‌روزی یاهو محدود است: `1m` حدود ۲۸ روز، `5m` و `15m` حدود ۵۸ روز، `1h` حدود ۲ سال. کندل‌های درون‌روزی فارکس در Yahoo گاهی زمان‌های نامنظم دارند (مثلاً ۰۷:۴۹). قیمت‌ها تنظیم‌شده برای split/سود سهام نیستند (ستون `adjclose` استفاده نشده). قیمت فارکس از فید Yahoo آینه‌ای است، نه بروکر واقعی.
 
-## فازهای ۲ تا ۶
+## فاز ۲ — هوش مصنوعی و تحلیل چندجانبه — در جریان
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| ایجنت تکنیکال واقعی: شاخص‌های `technical_v1`، جهت روند (close نسبت به sma_20 و شیب sma_20)، حمایت/مقاومت ۲۰ کندل، خروجی مطابق `TechnicalPayload` | تمام‌شده + تست واحد و یکپارچه | `libs/intelligence/src/aat_intel/agents/technical.py` |
+| ایجنت رژیم بازار (نسخهٔ اول، قواعد قطعی): ۵ رژیم با احتمال‌های نرمال‌شده (جمع=۱) مطابق `MarketRegimePayload`؛ `model_ref=regime_rules:v1` (HMM هنوز نیست) | تمام‌شده + تست | `aat_intel/agents/regime.py` |
+| اتصال به دادهٔ واقعی سه بازار از طریق `DataGateway` با شرط `as_of` و `received_at` (بدون نگاه به آینده) | تمام‌شده + تست یکپارچه | `aat_intel/service.py`, `aat_intel/agents/base.py` |
+| دروازهٔ تازگی داده از دادهٔ واقعی: اگر بیش از ۲ کندل از آخرین کندل گذشته باشد، اجرا `failed` می‌شود | تمام‌شده + تست | `aat_intel/service.py::stale_bars` |
+| chief intelligence: تجمیع وزنی نظر تکنیکال و رژیم به احتمال‌های جهت‌دار با جمع=۱ (`DirectionalProbabilities`)، تشخیص تعارض جهت مخالف، `degraded_agents` | تمام‌شده + تست | `aat_intel/graph/build.py` |
+| چک‌پوینتر PostgreSQL (LangGraph `PostgresSaver`) با `thread_id = graph_run_id`؛ جدول‌های `checkpoints`، `checkpoint_blobs`، `checkpoint_writes` در schema `public` | تمام‌شده + تست یکپارچه روی PostgreSQL واقعی | `aat_intel/graph/checkpoint.py` |
+| ذخیرهٔ اجراها و پیام هر ایجنت | migration `0005_intel_runs`: `intel.graph_runs`, `intel.agent_runs` | `infra/migrations/versions/0005_intel_runs.py` |
+| CLI: `python -m aat_intel analyze --timeframe 1d` | تمام‌شده | `aat_intel/cli.py` |
+| اجرای واقعی روی دادهٔ ۱۰ نماد (۲ رمزارز، ۳ فارکس، ۵ سهم/ETF) `1d` | ۱۰ اجرای `ok`؛ `intel.graph_runs` و `intel.agent_runs` پر شدند؛ ۸۰ checkpoint برای ۲۰ thread در PostgreSQL | — |
+
+باقی‌ماندهٔ فاز ۲: ایجنت‌های `macro`، `fundamental`، `news`، `sentiment` (نیاز به منابع داده: SEC/FRED/اخبار)؛ مدل HMM واقعی برای رژیم؛ مدل LightGBM کالیبره برای جهت با گزارش Brier؛ `correlation_agent`؛ LLM Gateway و News Pipeline و Event Impact Learning؛ ثبت `agent_runs` با latency.
+
+## فازهای ۳ تا ۶
 
 شروع نشده‌اند.

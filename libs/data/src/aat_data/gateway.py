@@ -61,6 +61,19 @@ class DataGateway:
             quote_ccy=row["quote_ccy"],
         )
 
+    def latest_bar_ts(self, *, instrument_id: str, timeframe: str, as_of: datetime) -> datetime | None:
+        """Close time of the newest bar visible at `as_of` (same visibility rule as get_bars)."""
+        as_of_utc = to_utc(as_of)
+        with self._engine.connect() as conn:
+            value = conn.execute(
+                text(
+                    "SELECT max(ts) FROM market_data.bars "
+                    "WHERE instrument_id = :i AND timeframe = :tf AND ts <= :as_of AND received_at <= :as_of"
+                ),
+                {"i": instrument_id, "tf": timeframe, "as_of": as_of_utc},
+            ).scalar()
+        return to_utc(value) if value is not None else None
+
     def get_bars(
         self,
         *,

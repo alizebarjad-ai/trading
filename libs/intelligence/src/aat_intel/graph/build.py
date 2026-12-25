@@ -1,12 +1,16 @@
 """LangGraph analysis graph (docs/04 §4).
 
-Phase 0 scope:
   data_freshness_check ──► fan-out(technical_agent, market_regime_agent)
                         ──► chief_intelligence_agent (fan-in) ──► END
 
 Stale data fails the run (no analysis). Degraded agents do not produce signals;
-the chief message is marked degraded and carries no direction. Order execution
-is not a graph node: the graph only emits messages/events.
+the chief message is then marked degraded and carries no direction. When every
+agent is OK the chief aggregates their outputs into calibrated-ish directional
+probabilities that sum to 1 (`DirectionalProbabilities` contract).
+
+Order execution is not a graph node: the graph only emits messages/events.
+Checkpoints go to the checkpointer passed to `build_graph` (PostgreSQL in
+production runs, in-memory in unit tests).
 """
 
 from __future__ import annotations
@@ -20,14 +24,29 @@ from aat_core.config.constants import (
     AgentName,
     AgentStatus,
 )
-from aat_core.contracts.agent import AgentMessage, InputRefs
+from aat_core.contracts.agent import AgentMessage, DirectionalProbabilities, InputRefs
 from aat_core.contracts.common import utc_now
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from aat_intel.agents.base import AgentCallable, AgentContext
 
-CHIEF_AGENT_VERSION = "0.1.0"
+CHIEF_AGENT_VERSION = "0.2.0"
+
+_TREND_PROBS: dict[str, tuple[float, float, float]] = {
+    "up": (0.60, 0.15, 0.25),
+    "down": (0.15, 0.60, 0.25),
+    "sideways": (0.20, 0.20, 0.60),
+}
+_REGIME_PROBS: dict[str, tuple[float, float, float]] = {
+    "bull": (0.60, 0.15, 0.25),
+    "bear": (0.15, 0.60, 0.25),
+    "high_volatility": (0.20, 0.20, 0.60),
+    "low_volatility": (0.35, 0.35, 0.30),
+    "sideways": (0.20, 0.20, 0.60),
+    "crisis_shock": (0.15, 0.55, 0.30),
+    "trend_transition": (0.25, 0.25, 0.50),
+}
 
 
 def _merge_messages(
@@ -60,21 +79,101 @@ class AnalysisGraph:
         config = {"configurable": {"thread_id": thread_id}}
         return cast(GraphState, self._compiled.invoke(initial, config=config))
 
+    def get_state(self, *, thread_id: str) -> GraphState | None:
+        """Read the last checkpointed state of a thread (proves checkpoints persist)."""
+        config = {"configurable": {"thread_id": thread_id}}
+        snapshot = self._compiled.get_state(config)
+        values = getattr(snapshot, "values", None)
+        return cast(GraphState | None, values) if values else None
+
+
+def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
+    """Aggregate technical + regime messages into one directional vote, or None."""
+    tech = results.get(AgentName.TECHNICAL.value)
+    regime = results.get(AgentName.MARKET_REGIME.value)
+    if tech is None or regime is None:
+        return None
+    if tech.status is not AgentStatus.OK or regime.status is not AgentStatus.OK:
+        return None
+    trend = str(tech.payload.get("trend_direction", ""))
+    regime_name = str(regime.payload.get("regime", ""))
+    if trend not in _TREND_PROBS or regime_name not in _REGIME_PROBS:
+        return None
+
+    tp = _TREND_PROBS[trend]
+    rp = _REGIME_PROBS[regime_name]
+    tw = max(tech.confidence, 0.05)
+    rw = max(regime.confidence, 0.05)
+    total_w = tw + rw
+    up = (tp[0] * tw + rp[0] * rw) / total_w
+    down = (tp[1] * tw + rp[1] * rw) / total_w
+    flat = (tp[2] * tw + rp[2] * rw) / total_w
+
+    probs = {"up": round(up, 6), "down": round(down, 6), "flat": round(flat, 6)}
+    residual = round(1.0 - sum(probs.values()), 6)
+    if residual:
+        top = max(probs, key=lambda k: probs[k])
+        probs[top] = round(probs[top] + residual, 6)
+    direction = max(probs, key=lambda k: probs[k])
+
+    # A conflict is when technical trend and regime point in opposite directions.
+    regime_bias = {"bull": "up", "bear": "down"}.get(regime_name)
+    conflicts: list[dict[str, str]] = []
+    if regime_bias is not None and trend in {"up", "down"} and trend != regime_bias:
+        conflicts.append({"technical": trend, "regime": regime_name})
+
+    vote = DirectionalProbabilities(
+        direction=direction,
+        probability_up=probs["up"],
+        probability_down=probs["down"],
+        probability_flat=probs["flat"],
+        confidence=probs[direction],
+    )
+    return {
+        "direction": vote.direction,
+        "probability_up": vote.probability_up,
+        "probability_down": vote.probability_down,
+        "probability_flat": vote.probability_flat,
+        "confidence": vote.confidence,
+        "summary": vote.model_dump(mode="json"),
+        "conflicts": conflicts,
+        "regime": regime_name,
+    }
+
 
 def _chief_message(
     ctx: AgentContext, agents: list[AgentCallable], results: dict[str, AgentMessage]
 ) -> AgentMessage:
     degraded = sorted(name for name, msg in results.items() if msg.status is not AgentStatus.OK)
     failed = sorted(name for name, msg in results.items() if msg.status is AgentStatus.FAILED)
-    any_ok = len(degraded) < len(results) and not failed
-    if not any_ok:
-        status = AgentStatus.DEGRADED if not failed else AgentStatus.FAILED
-        payload: dict[str, Any] = {"direction": None, "degraded_agents": degraded}
-    else:
-        # Aggregation of real agent outputs is Phase 2 work. With any degraded
-        # agent the chief never emits a numeric direction here.
+    vote = _vote(results) if not degraded and results else None
+
+    if vote is not None:
+        return AgentMessage(
+            message_id=uuid4(),
+            graph_run_id=ctx.graph_run_id,
+            agent=AgentName.CHIEF_INTELLIGENCE,
+            agent_version=CHIEF_AGENT_VERSION,
+            as_of=ctx.as_of,
+            status=AgentStatus.OK,
+            input_refs=InputRefs(
+                as_of=ctx.as_of,
+                upstream_message_ids=[m.message_id for m in results.values()],
+            ),
+            confidence=float(vote["confidence"]),
+            horizon="days",
+            payload={**vote, "degraded_agents": degraded},
+            rationale=None,
+            created_at=utc_now(),
+        )
+
+    if failed:
+        status = AgentStatus.FAILED
+    elif degraded or not results:
         status = AgentStatus.DEGRADED
-        payload = {"direction": None, "degraded_agents": degraded}
+    else:
+        status = AgentStatus.DEGRADED
+    payload: dict[str, Any] = {"direction": None, "degraded_agents": degraded}
     return AgentMessage(
         message_id=uuid4(),
         graph_run_id=ctx.graph_run_id,
@@ -148,8 +247,14 @@ def build_graph(
     return AnalysisGraph(compiled)
 
 
-def default_analysis_graph(ctx: AgentContext, *, checkpointer: Any | None = None) -> AnalysisGraph:
-    """Phase 0 wiring. Phase 2 replaces stubs with real agents from the registry."""
-    from aat_intel.agents.stubs import StubRegimeAgent, StubTechnicalAgent
+def default_agents() -> list[AgentCallable]:
+    """Phase 2 wired agents: real technical and regime agents from the data gateway."""
+    from aat_intel.agents.regime import MarketRegimeAgent
+    from aat_intel.agents.technical import TechnicalAgent
 
-    return build_graph([StubTechnicalAgent(), StubRegimeAgent()], ctx, checkpointer=checkpointer)
+    return [TechnicalAgent(), MarketRegimeAgent()]
+
+
+def default_analysis_graph(ctx: AgentContext, *, checkpointer: Any | None = None) -> AnalysisGraph:
+    """Phase 2 wiring: real agents read stored bars through `ctx.gateway`."""
+    return build_graph(default_agents(), ctx, checkpointer=checkpointer)
