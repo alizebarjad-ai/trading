@@ -15,6 +15,7 @@
 | [06-risk-kernel.md](06-risk-kernel.md) | موتور مستقل ریسک، قواعد R001–R020، حجم‌دهی، خروج هوشمند، kill switch | بخش ۶ |
 | [07-strategy-lab.md](07-strategy-lab.md) | چرخهٔ حیات استراتژی، سندباکس، دروازه‌های اعتبارسنجی G1–G12، فعال‌سازی | بخش ۵، ۱۳ |
 | [08-testing-and-delivery.md](08-testing-and-delivery.md) | ساختار تست‌ها، CI، فازهای تحویل و معیار خروج هر فاز | بخش ۱۲، ۱۳، ۱۵ |
+| [09-oracle-cloud-setup.md](09-oracle-cloud-setup.md) | راهنمای سرور رایگان Oracle Cloud و انتقال کد و دیتابیس | — (عملیاتی) |
 
 ## ثابت‌های سراسری (Single Source of Truth)
 
