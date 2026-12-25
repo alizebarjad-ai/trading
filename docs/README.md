@@ -1,0 +1,42 @@
+# سند مهندسی تفصیلی — سامانه هوشمند معاملات خودمختار (AAT)
+
+نسخه: 1.0 — مبنا: «سند معماری پایه نسخه 1.0»
+وضعیت: پایهٔ اجرایی. هر تصمیمی که با این مجموعه در تناقض باشد، بدون ADR جدید معتبر نیست.
+
+## نقشهٔ اسناد
+
+| سند | موضوع | مرجع در معماری پایه |
+|---|---|---|
+| [01-repo-structure.md](01-repo-structure.md) | ساختار مخزن، مرزهای ماژول، قواعد وابستگی، پیکربندی و محیط‌ها | بخش ۲، ۹، ۱۵ |
+| [02-database-schema.md](02-database-schema.md) | اسکیماها، جداول، سری‌های زمانی، نسخه‌بندی داده، حسابرسی غیرقابل‌دستکاری | بخش ۶، ۸، ۱۱ |
+| [03-api-contracts.md](03-api-contracts.md) | قرارداد REST بیرونی، API داخلی ریسک و اجرا، رویدادهای Event Bus | بخش ۷، ۹، ۱۰ |
+| [04-agent-protocol.md](04-agent-protocol.md) | پاکت پیام ایجنت، schema خروجی هر ایجنت، گراف LangGraph، مرزهای امنیتی | بخش ۲.۲، ۴، ۱۱ |
+| [05-trade-state-machine.md](05-trade-state-machine.md) | حالت‌های سفارش و پوزیشن، رویدادها، گذارها، idempotency، reconciliation | بخش ۷، ۱۱.۱ |
+| [06-risk-kernel.md](06-risk-kernel.md) | موتور مستقل ریسک، قواعد R001–R020، حجم‌دهی، خروج هوشمند، kill switch | بخش ۶ |
+| [07-strategy-lab.md](07-strategy-lab.md) | چرخهٔ حیات استراتژی، سندباکس، دروازه‌های اعتبارسنجی G1–G12، فعال‌سازی | بخش ۵، ۱۳ |
+| [08-testing-and-delivery.md](08-testing-and-delivery.md) | ساختار تست‌ها، CI، فازهای تحویل و معیار خروج هر فاز | بخش ۱۲، ۱۳، ۱۵ |
+
+## ثابت‌های سراسری (Single Source of Truth)
+
+این مقادیر در `core/config/constants.py` و مستندات یکسان‌اند و نباید در کد تکرار شوند.
+
+| مورد | مقدار |
+|---|---|
+| ارز گزارش‌دهی | USD (قابل تغییر فقط در سطح پرتفوی) |
+| نام ماژول‌های اصلی | `core`, `data`, `markets.*`, `intelligence`, `ml`, `strategy_lab`, `portfolio`, `risk_kernel`, `execution`, `api`, `workers`, `dashboard` |
+| صف رویداد | NATS JetStream (در مقیاس بالاتر: Kafka؛ قرارداد رویداد تغییر نمی‌کند) |
+| پایگاه داده | PostgreSQL 16 + TimescaleDB 2.x |
+| نسخهٔ schema | `schema_version` در جدول `core.schema_migrations` |
+| کلید idempotency سفارش | `sha256(strategy_id:strategy_version:instrument_id:signal_bar_close_ts:side)` |
+| حداقل سن دادهٔ قابل قبول در live | سقف کهنگی بر حسب تایم‌فریم استراتژی: `<= 2 × timeframe` |
+| محیط‌ها | `dev`, `paper`, `live` — سه schema جدا یا سه پایگاه دادهٔ جدا در یک cluster |
+
+## واژه‌نامهٔ شناسه‌ها
+
+- `investor_id` — مالک حساب (UUID). شخصی یا سرمایه‌گذار.
+- `portfolio_id` — پرتفوی. همیشه به یک `investor_id` تعلق دارد.
+- `account_id` — حساب نزد بروکر/صرافی. در حالت live به یک `portfolio_id`.
+- `instrument_id` — ابزار معاملاتی استانداردشده.
+- `decision_id` — تصمیم معاملاتی امضا‌شده توسط استراتژی و تأییدشده توسط Risk Kernel.
+- `order_id`, `position_id` — شناسه‌های داخلی (UUIDv7).
+- `as_of` — لحظه‌ای که اطلاعات در دسترس بود؛ همهٔ محاسبات با این زمان قضاوت می‌شوند.

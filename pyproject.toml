@@ -1,0 +1,106 @@
+[project]
+name = "aat-workspace"
+version = "0.1.0"
+description = "Autonomous Multi-Asset AI Trading Platform — workspace root"
+requires-python = ">=3.12,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "alembic>=1.13",
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "httpx>=0.27",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "import-linter>=2.0",
+  "hypothesis>=6.112",
+]
+
+[tool.uv.workspace]
+members = ["libs/core", "libs/data", "libs/markets/crypto", "libs/intelligence", "apps/api"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = ["infra/migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"docs/**" = ["ALL"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+plugins = ["pydantic.mypy"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/libs/core:$MYPY_CONFIG_FILE_DIR/libs/intelligence:$MYPY_CONFIG_FILE_DIR/apps/api"
+
+[[tool.mypy.overrides]]
+module = ["langgraph.*", "langgraph"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q --strict-markers"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "integration: needs a real PostgreSQL instance (AAT_TEST_DATABASE_URL)",
+  "venue: touches a broker/exchange sandbox (never runs in CI)",
+]
+
+[tool.importlinter]
+root_packages = [
+  "aat_core",
+  "aat_data",
+  "aat_crypto",
+  "aat_intel",
+  "aat_api",
+]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core is a leaf: no dependency on upper layers"
+type = "forbidden"
+source_modules = ["aat_core"]
+forbidden_modules = [
+  "aat_intel",
+  "aat_api",
+  "aat_data",
+  "aat_ml",
+  "aat_risk",
+  "aat_exec",
+  "aat_strategy_lab",
+  "aat_portfolio",
+]
+
+[[tool.importlinter.contracts]]
+name = "intelligence never touches risk kernel, execution, or risk-kernel libraries"
+type = "forbidden"
+source_modules = ["aat_intel"]
+forbidden_modules = ["aat_risk", "aat_exec", "aat_api"]
+
+[[tool.importlinter.contracts]]
+name = "data layer does not depend on agents, api, or market engines"
+type = "forbidden"
+source_modules = ["aat_data"]
+forbidden_modules = ["aat_intel", "aat_api", "aat_crypto", "aat_risk", "aat_exec", "langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "market engines do not depend on agents, api, or execution"
+type = "forbidden"
+source_modules = ["aat_crypto"]
+forbidden_modules = ["aat_intel", "aat_api", "aat_risk", "aat_exec", "langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "core stays free of LLM/agent frameworks"
+type = "forbidden"
+source_modules = ["aat_core"]
+forbidden_modules = ["langgraph", "openai", "anthropic"]

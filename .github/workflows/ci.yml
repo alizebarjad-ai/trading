@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/intelligence/src apps/api/src
+      - name: Architecture contracts (import-linter)
+        run: |
+          uv run lint-imports
+      - name: Forbidden AI imports in deterministic services (doc 01 §2)
+        run: |
+          ! grep -rEn "langgraph|openai|anthropic" libs/core/src/aat_core/audit libs/core/src/aat_core/contracts
+      - name: Unit / contract / property tests
+        run: uv run pytest tests/unit tests/contract tests/property
+      - name: Secret scan
+        run: |
+          if grep -rEn "(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})" --include="*.py" --include="*.toml" --include="*.yml" .; then exit 1; fi

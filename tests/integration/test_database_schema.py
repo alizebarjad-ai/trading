@@ -1,0 +1,151 @@
+"""Integration tests against a real PostgreSQL database (docs/02, docs/08 §3).
+
+Run with: AAT_TEST_DATABASE_URL=postgresql+psycopg://aat:aat@localhost:5432/aat_test uv run pytest tests/integration
+Skipped when the variable is not set.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from aat_api.main import create_app
+from aat_api.repository import SqlCommandCenterRepository
+from aat_api.settings import Settings
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+from sqlalchemy.exc import IntegrityError, ProgrammingError
+
+TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not TEST_DB_URL, reason="AAT_TEST_DATABASE_URL is not set"),
+]
+
+
+@pytest.fixture(scope="module")
+def engine() -> Engine:
+    assert TEST_DB_URL is not None
+    cfg = Config("infra/migrations/alembic.ini")
+    os.environ["AAT_MIGRATION_DATABASE_URL"] = TEST_DB_URL
+    command.upgrade(cfg, "head")
+    from aat_core.db.session import make_engine
+
+    eng = make_engine(TEST_DB_URL)
+    yield eng
+    eng.dispose()
+
+
+def _insert_investor_portfolio(conn: object) -> tuple[str, str]:
+    from sqlalchemy.engine import Connection
+
+    assert isinstance(conn, Connection)
+    investor_id, portfolio_id = str(uuid4()), str(uuid4())
+    conn.execute(
+        text(
+            "INSERT INTO core.investors (investor_id, kind, display_name, country) VALUES (:i, 'self', 'Test', 'DE')"
+        ),
+        {"i": investor_id},
+    )
+    conn.execute(
+        text(
+            "INSERT INTO core.portfolios (portfolio_id, investor_id, name, mode, status) "
+            "VALUES (:p, :i, 'Personal', 'paper', 'draft')"
+        ),
+        {"p": portfolio_id, "i": investor_id},
+    )
+    return investor_id, portfolio_id
+
+
+def test_schema_and_tables_exist(engine: Engine) -> None:
+    with engine.connect() as conn:
+        rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+        tables = {
+            f"{r[0]}.{r[1]}"
+            for r in conn.execute(text("SELECT table_schema, table_name FROM information_schema.tables"))
+        }
+    assert rev == "0003_feature_tf"
+    assert {
+        "core.investors",
+        "core.portfolios",
+        "core.accounts",
+        "core.risk_policies",
+        "core.users",
+        "core.role_bindings",
+        "market_data.instruments",
+        "market_data.bars",
+        "market_data.ingest_runs",
+        "audit.events",
+        "ops.service_heartbeats",
+        "ops.outbox",
+        "ops.backup_drills",
+        "market_data.raw_payloads",
+        "market_data.releases",
+        "feature_store.feature_sets",
+        "feature_store.feature_values",
+    } <= tables
+
+
+def test_upgrade_is_idempotent(engine: Engine) -> None:
+    cfg = Config("infra/migrations/alembic.ini")
+    os.environ["AAT_MIGRATION_DATABASE_URL"] = TEST_DB_URL or ""
+    command.upgrade(cfg, "head")
+
+
+def test_legal_activation_requires_reference(engine: Engine) -> None:
+    with engine.begin() as conn:
+        _, portfolio_id = _insert_investor_portfolio(conn)
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE core.portfolios SET legal_activation = TRUE, legal_activation_ref = NULL "
+                "WHERE portfolio_id = :p"
+            ),
+            {"p": portfolio_id},
+        )
+
+
+def test_audit_events_are_append_only(engine: Engine) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO audit.events (actor, action, subject_type, subject_id, payload, prev_hash, hash) "
+                "VALUES ('test', 'test.event', 'order', 'o-1', '{}'::jsonb, repeat('0',64), repeat('a',64))"
+            )
+        )
+    with pytest.raises(ProgrammingError), engine.begin() as conn:
+        conn.execute(text("UPDATE audit.events SET actor = 'tampered' WHERE actor = 'test'"))
+    with pytest.raises(ProgrammingError), engine.begin() as conn:
+        conn.execute(text("DELETE FROM audit.events WHERE actor = 'test'"))
+
+
+def test_api_status_reads_real_database(engine: Engine) -> None:
+    now = datetime.now(UTC)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO ops.service_heartbeats (service, state, instance, version, last_heartbeat_at, detail) "
+                "VALUES (:s, 'up', 'test-1', '0.1.0', :t, '{}'::jsonb) "
+                "ON CONFLICT (service) DO UPDATE SET last_heartbeat_at = EXCLUDED.last_heartbeat_at"
+            ),
+            {"s": f"pytest-{uuid4().hex[:6]}", "t": now},
+        )
+    settings = Settings(AAT_ENV="paper", DATABASE_URL=TEST_DB_URL)  # type: ignore[call-arg]
+    client = TestClient(create_app(settings, SqlCommandCenterRepository(engine)))
+    status = client.get("/api/v1/status")
+    assert status.status_code == 200
+    body = status.json()
+    assert body["database"]["reachable"] is True
+    assert body["database"]["schema_revision"] == "0003_feature_tf"
+    assert any(s["service"].startswith("pytest-") for s in body["services"])
+    assert body["kill_switch"] is None
+
+    overview = client.get("/api/v1/overview").json()
+    assert overview["investors"] >= 1
+    assert overview["active_strategies"] is None
+    assert "forex" not in overview["markets"] or overview["markets"]["forex"]["instruments"] >= 0

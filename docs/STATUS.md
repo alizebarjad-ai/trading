@@ -1,0 +1,50 @@
+# وضعیت تحویل
+
+مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
+
+## فاز ۰ — پایه (Foundation) — در جریان
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| workspace با uv + CI | تمام‌شده | `pyproject.toml`, `.github/workflows/ci.yml` |
+| docker-compose (postgres/timescaledb، nats، redis، mlflow) | فایل آماده است؛ روی این دستگاه Docker نیست. به‌جای آن PostgreSQL 18 محلی استفاده می‌شود (`aat_dev`, `aat_test`) | `docker-compose.yml`, `.env` |
+| migrationهای اولیه: `core`, `market_data`, `audit`, `ops` | روی PostgreSQL 18 محلی اجرا و تست شد. TimescaleDB نصب نیست؛ جدول `bars` فعلاً جدول معمولی است (fallback طراحی‌شده) | `infra/migrations/versions/0001_phase0.py`, `tests/integration/test_database_schema.py` |
+| `aat_core.contracts` نسخهٔ ۱.۰ (رویداد، ایجنت، TradeIntent، RiskDecision، امضا) | تمام‌شده + تست | `libs/core/src/aat_core/contracts/` |
+| زنجیرهٔ audit append-only با hash | منطق و تست واحد تمام‌شده؛ trigger دیتابیس در migration | `libs/core/src/aat_core/audit/chain.py` |
+| Vault dev + RBAC اولیه | ارائه‌دهندهٔ env برای dev تمام‌شده؛ Vault واقعی و RBAC در فاز ۴ | `libs/core/src/aat_core/secrets/` |
+| `apps/api` با `/status` و `/overview` از DB واقعی | تمام‌شده + تست با fake repository و تست یکپارچه روی DB واقعی؛ سرور اجرا شد و هر دو endpoint پاسخ دادند | `apps/api/` |
+| چارچوب گراف LangGraph با گره‌های stub | تمام‌شده + تست؛ چک‌پوینتر فعلاً in-memory، Postgres در فاز ۲ | `libs/intelligence/src/aat_intel/graph/build.py` |
+
+باقی‌ماندهٔ فاز ۰:
+- داشبورد Next.js skeleton که `/api/v1/overview` را نشان دهد.
+- job تأیید زنجیرهٔ audit و پر کردن `audit.chain_verified`.
+- Nginx/TLS و سرویس‌های جانبی (NATS، Redis) روی سرور Linux در فاز ۵.
+
+## فاز ۱ — موتورهای سه بازار — در جریان
+
+### رمزارز (BTC-USD، ETH-USD، اسپات)
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| لایهٔ داده: raw payload، bars با `received_at`، releases، feature store | تمام‌شده؛ migration `0003_feature_tf` روی aat_dev و aat_test | `infra/migrations/versions/0002_phase1_data_layer.py`, `0003_feature_values_timeframe.py` |
+| دروازهٔ داده با فیلتر `as_of` (بدون نشت اطلاعات) | تمام‌شده + تست یکپارچه | `libs/data/src/aat_data/gateway.py` |
+| آداپتر Bybit (کندل‌های عمومی، بدون کلید) | تمام‌شده + تست؛ کندل باز حذف می‌شود؛ `ts` = زمان بسته شدن کندل | `libs/markets/crypto/src/aat_crypto/bybit.py` |
+| دریافت چندصفحه‌ای (cursor `end`، توقف در صفحهٔ کوتاه/`until`/جلوگیری از حلقه) | تمام‌شده + تست واحد و یکپارچه | `aat_crypto/bybit.py::fetch_history` |
+| backfill جریانی برای تاریخچهٔ عمیق (`1m` تا چند سال): بافت هر ۱۰ صفحه در یک تراکنش، یک `ingest_run` برای کل اجرا، ذخیرهٔ هر صفحه در `raw_payloads` | تمام‌شده + تست یکپارچه | `aat_crypto/backfill.py` |
+| resume از قدیمی‌ترین کندل ذخیره‌شده، تلاش مجدد برای خطای داخلی صرافی (retCode 10016) و rate limit (10006 با انتظار بیشتر) | تمام‌شده + تست | `aat_crypto/backfill.py`, `aat_crypto/bybit.py` |
+| کلاینت HTTP پایا (keep-alive) برای کاهش زمان هر درخواست | تمام‌شده | `aat_crypto/bybit.py::_get_client` |
+| پشتیبانی تایم‌فریم `1m` | تمام‌شده | `aat_core/config/constants.py`, `aat_crypto/bybit.py` |
+| CLI دریافت داده | `python -m aat_crypto ingest --symbols BTC-USD,ETH-USD --timeframes 15m,1h,4h,1d --pages 5` | `aat_crypto/cli.py` |
+| CLI backfill | `python -m aat_crypto backfill --symbols BTC-USD,ETH-USD --timeframe 1m --until 2023-12-25` | `aat_crypto/cli.py` |
+| feature set فنی `technical_v1` (return_1، sma_20، ema_20، atr_14، vol_20) | تمام‌شده + CLI `python -m aat_data build-features` | `libs/data/src/aat_data/features.py` |
+| دادهٔ واقعی در aat_dev | `1m`: ۱٬۵۷۹٬۹۹۹ کندل برای هر نماد از ۲۰۲۳-۱۲-۲۴ تا ۲۰۲۶-۱۲-۲۵ بدون دقیقهٔ گمشده؛ `15m`/`1h`/`4h`: ۲۹۹۹؛ `1d`: ۱۹۹۹ | — |
+
+محدودیت‌ها: Kraken، Coinbase و Binance از این شبکه در دسترس نبودند؛ Bybit استفاده شد. دریافت هر صفحه را در `raw_payloads` نگه می‌دارد (برای داده‌های فعلی: ۳٬۲۰۷ صفحه، ۱۲۶ مگابایت؛ جدول `bars` حدود ۱ گیگابایت). محدودیت نرخ Bybit: یک فرایند با فاصلهٔ ۰٫۲۵ ثانیه بین صفحه‌ها؛ دو فرایند هم‌زمان خطای rate limit می‌دهد. feature store برای `1m` هنوز ساخته نشده. TimescaleDB نصب نیست.
+
+### فارکس و سهام آمریکا
+
+شروع نشده‌اند (گام بعدی فاز ۱).
+
+## فازهای ۲ تا ۶
+
+شروع نشده‌اند.
