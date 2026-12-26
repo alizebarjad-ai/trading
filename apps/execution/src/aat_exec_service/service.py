@@ -1,0 +1,221 @@
+"""Internal API application factory for Execution (docs/03 §4, docs/05)."""
+
+from __future__ import annotations
+
+import hmac
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Annotated
+from uuid import UUID
+
+from aat_core.config.constants import IntentType
+from aat_core.contracts.signing import verify_decision
+from aat_exec.adapter import BrokerAdapter
+from aat_exec.engine import ExecutionEngine
+from aat_exec.errors import ExecutionError
+from aat_exec.paper import PaperBrokerAdapter
+from fastapi import Depends, FastAPI, Header, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import Engine
+
+from aat_exec_service.schemas import (
+    ExecutionHealth,
+    FlattenAccepted,
+    OrderAccepted,
+    OrderSubmission,
+    ReconcileResponse,
+)
+from aat_exec_service.settings import Settings, get_settings
+
+INTERNAL_PREFIX = "/internal/execution"
+
+
+class ProblemError(Exception):
+    """RFC 7807 problem with a fixed status and type."""
+
+    def __init__(self, *, status: int, kind: str, title: str, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.kind = kind
+        self.title = title
+        self.detail = detail
+
+
+def _problem(status: int, kind: str, title: str, detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status,
+        media_type="application/problem+json",
+        content={
+            "type": f"https://aat.local/errors/{kind}",
+            "title": title,
+            "status": status,
+            "detail": detail,
+        },
+    )
+
+
+def _execution_problem(exc: ExecutionError) -> ProblemError:
+    return ProblemError(
+        status=exc.status,
+        kind=exc.code.lower().replace("_", "-"),
+        title="Execution rejected",
+        detail=exc.detail,
+    )
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    engine: Engine | None = None,
+    adapter: BrokerAdapter | None = None,
+    signing_key: bytes | None = None,
+    now_fn: Callable[[], datetime] | None = None,
+) -> FastAPI:
+    cfg = settings or get_settings()
+    if engine is None:
+        from aat_core.db.session import make_engine
+
+        engine = make_engine(cfg.database_url)
+    key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
+    clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
+    broker: BrokerAdapter = adapter if adapter is not None else PaperBrokerAdapter()
+    runner = ExecutionEngine(engine, broker)
+
+    app = FastAPI(title="AAT Execution (internal)", version=cfg.service_version)
+    app.state.settings = cfg
+    app.state.engine = engine
+    app.state.adapter = broker
+    app.state.signing_key = key
+    app.state.now_fn = clock
+    app.state.engine_runner = runner
+
+    @app.exception_handler(ProblemError)
+    async def _problem_handler(request: Request, exc: ProblemError) -> JSONResponse:
+        return _problem(exc.status, exc.kind, exc.title, exc.detail)
+
+    @app.exception_handler(ExecutionError)
+    async def _execution_error_handler(request: Request, exc: ExecutionError) -> JSONResponse:
+        problem = _execution_problem(exc)
+        return _problem(problem.status, problem.kind, problem.title, problem.detail)
+
+    def require_service_token(
+        x_service_token: Annotated[str | None, Header(alias="X-Service-Token")] = None,
+    ) -> None:
+        expected = cfg.internal_service_token
+        if expected is None:
+            return
+        if x_service_token is None or not hmac.compare_digest(x_service_token, expected.get_secret_value()):
+            raise ProblemError(
+                status=401,
+                kind="unauthorized",
+                title="Unauthorized",
+                detail="missing or invalid service token",
+            )
+
+    Auth = Depends(require_service_token)
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        return {"status": "ok", "service": cfg.service_name}
+
+    @app.post(f"{INTERNAL_PREFIX}/orders", response_model=OrderAccepted, status_code=202, dependencies=[Auth])
+    def orders_endpoint(
+        body: OrderSubmission,
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    ) -> JSONResponse:
+        if idempotency_key is None or not idempotency_key.strip():
+            raise ProblemError(
+                status=422,
+                kind="idempotency-key-required",
+                title="Missing Idempotency-Key",
+                detail="Idempotency-Key header is required and must equal RiskDecision.decision_ref",
+            )
+        now = clock()
+        decision = body.risk_decision
+        intent = body.intent
+        max_age = cfg.decision_max_age_s
+        if intent.intent_type is not IntentType.ENTRY:
+            max_age = cfg.exit_decision_max_age_s
+        error = verify_decision(decision, key, now=now, max_age_s=max_age)
+        if error is not None:
+            raise ProblemError(
+                status=422,
+                kind="decision-invalid",
+                title="Invalid risk decision",
+                detail=error,
+            )
+        result = runner.submit_order(
+            intent=intent,
+            decision=decision,
+            order=body.order,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
+        accepted = OrderAccepted(
+            order_id=str(result["order_id"]),
+            decision_id=str(result["decision_id"]),
+            state=result["state"].value,
+            idempotent_replay=bool(result["idempotent_replay"]),
+        )
+        return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
+
+    @app.post(
+        f"{INTERNAL_PREFIX}/positions/{{position_id}}/flatten",
+        response_model=FlattenAccepted,
+        status_code=202,
+        dependencies=[Auth],
+    )
+    def flatten_endpoint(
+        position_id: UUID,
+        x_actor: Annotated[str | None, Header(alias="X-Actor")] = None,
+    ) -> JSONResponse:
+        now = clock()
+        actor = x_actor or "user:operator"
+        result = runner.flatten_position(position_id, now=now, actor=actor)
+        accepted = FlattenAccepted(
+            order_id=str(result["order_id"]),
+            decision_id=str(result["decision_id"]),
+            state=result["state"].value,
+            idempotent_replay=bool(result["idempotent_replay"]),
+        )
+        return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
+
+    @app.get(f"{INTERNAL_PREFIX}/health", response_model=ExecutionHealth, dependencies=[Auth])
+    def health_endpoint() -> ExecutionHealth:
+        snapshot = runner.health(now=clock())
+        return ExecutionHealth(
+            venue=str(snapshot["venue"]),
+            connected=bool(snapshot["connected"]),
+            pending_ack=int(snapshot["pending_ack"]),
+            open_orders=int(snapshot["open_orders"]),
+            open_positions=int(snapshot["open_positions"]),
+            unresolved_issues=int(snapshot["unresolved_issues"]),
+            checked_at=snapshot["checked_at"],
+        )
+
+    @app.post(f"{INTERNAL_PREFIX}/reconcile", response_model=ReconcileResponse, dependencies=[Auth])
+    def reconcile_endpoint() -> ReconcileResponse:
+        summary = runner.run_reconciliation(now=clock())
+        return ReconcileResponse(
+            accounts=int(summary["accounts"]),
+            unknown_resolved=int(summary["unknown_resolved"]),
+            issues=int(summary["issues"]),
+            extra={},
+        )
+
+    @app.post(f"{INTERNAL_PREFIX}/recover", response_model=ReconcileResponse, dependencies=[Auth])
+    def recover_endpoint() -> ReconcileResponse:
+        summary = runner.recover_on_startup(now=clock())
+        extra = {
+            "submitting_to_unknown": int(summary.get("submitting_to_unknown", 0)),
+            "unprotected_positions": int(summary.get("unprotected_positions", 0)),
+            "flattened_positions": int(summary.get("flattened_positions", 0)),
+        }
+        return ReconcileResponse(
+            accounts=int(summary["accounts"]),
+            unknown_resolved=int(summary["unknown_resolved"]),
+            issues=int(summary["issues"]),
+            extra=extra,
+        )
+
+    return app

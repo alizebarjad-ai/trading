@@ -260,6 +260,75 @@ def portfolio_detail(
     return build_portfolio_detail(portfolio, snapshots, when)
 
 
+def activate_legal(
+    engine: Engine,
+    *,
+    investor_id: UUID,
+    portfolio_id: UUID,
+    legal_ref: str,
+    reason: str,
+    actor: str,
+    occurred_at: datetime | None = None,
+) -> dict[str, Any]:
+    """Set legal activation for a live portfolio of an investor (docs/03 §2.5, docs/06 §10).
+
+    Only the compliance endpoint calls this. The change and its audit row
+    (`legal.activation.changed`) are written in one transaction.
+    """
+    if not legal_ref.strip():
+        raise ValueError("legal_ref is required")
+    if not reason.strip():
+        raise ValueError("reason is required")
+    if not actor.strip():
+        raise ValueError("actor is required")
+    when = _as_utc(occurred_at) if occurred_at is not None else utc_now()
+    with engine.begin() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT investor_id, legal_activation, legal_activation_ref FROM core.portfolios "
+                    "WHERE portfolio_id = :pid"
+                ),
+                {"pid": str(portfolio_id)},
+            )
+            .mappings()
+            .first()
+        )
+        if row is None or UUID(str(row["investor_id"])) != investor_id:
+            raise LookupError(f"portfolio {portfolio_id} not found for investor {investor_id}")
+        previous_ref = row["legal_activation_ref"]
+        already = bool(row["legal_activation"]) and previous_ref == legal_ref
+        if not already:
+            conn.execute(
+                text(
+                    "UPDATE core.portfolios SET legal_activation = TRUE, legal_activation_ref = :ref "
+                    "WHERE portfolio_id = :pid"
+                ),
+                {"ref": legal_ref, "pid": str(portfolio_id)},
+            )
+            _append_audit(
+                conn,
+                actor=f"user:{actor}",
+                action="legal.activation.changed",
+                subject_type="portfolio",
+                subject_id=str(portfolio_id),
+                payload={
+                    "investor_id": str(investor_id),
+                    "legal_activation": True,
+                    "previous_legal_activation_ref": previous_ref,
+                    "legal_ref": legal_ref,
+                    "reason": reason,
+                },
+                occurred_at=when,
+            )
+    return {
+        "investor_id": investor_id,
+        "portfolio_id": portfolio_id,
+        "legal_activation": True,
+        "legal_activation_ref": legal_ref,
+    }
+
+
 def get_portfolio(engine: Engine, *, portfolio_id: UUID, bindings: tuple[RoleBinding, ...]) -> PortfolioInfo:
     with engine.connect() as conn:
         portfolio = _load_portfolio_row(conn, portfolio_id)

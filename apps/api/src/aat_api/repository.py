@@ -62,6 +62,10 @@ class SqlCommandCenterRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
+    @property
+    def engine(self) -> Engine:
+        return self._engine
+
     def ping(self) -> bool:
         try:
             with self._engine.connect() as conn:

@@ -1,0 +1,1385 @@
+"""Deterministic execution engine: send orders, fills, protective stops, flatten, reconciliation.
+
+Reads docs/05. All venue calls happen outside DB transactions; every state change
+is persisted with optimistic locking, immutable order events, audit and outbox.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from aat_core.config.constants import (
+    IntentType,
+    OrderState,
+    OrderType,
+    PositionState,
+    RiskVerdict,
+    TimeInForce,
+)
+from aat_core.contracts.common import Contract
+from aat_core.contracts.idempotency import protective_order_key
+from aat_core.contracts.risk import RiskDecision, TradeIntent
+from pydantic import Field
+from sqlalchemy import Engine, text
+from sqlalchemy.engine import Connection
+
+from aat_exec.adapter import BrokerAdapter, OrderRequest, VenueAck, VenueFill, VenueTimeout
+from aat_exec.errors import ExecutionError, StaleTransition
+from aat_exec.ids import uuid7
+from aat_exec.reconcile import OrderMirror, PositionMirror, ReconIssue, diff_open_orders, diff_positions
+from aat_exec.state_machine import (
+    OrderEvent,
+    PositionEvent,
+    closing_side_for_position,
+    position_side_for_order,
+)
+from aat_exec.store import (
+    EXECUTION_ACTOR,
+    append_audit,
+    as_utc,
+    enqueue_outbox,
+    insert_order_row,
+    set_position_state,
+    transition_order_state,
+)
+
+_NS = uuid5(NAMESPACE_URL, "https://aat.local/execution")
+_EIGHT = Decimal("0.00000001")
+
+_OPEN_STATES_SQL = "('ACKNOWLEDGED','PARTIALLY_FILLED')"
+
+
+class OrderSpec(Contract):
+    """Order instruction attached to a signed RiskDecision (docs/03 §4)."""
+
+    order_type: OrderType = OrderType.MARKET
+    limit_price: Decimal | None = Field(default=None, gt=0)
+    time_in_force: TimeInForce = TimeInForce.GTC
+    reduce_only: bool = False
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    state: OrderState
+    ack: VenueAck | None = None
+    reject_code: str | None = None
+
+
+def flatten_key(position_id: UUID, quantity: Decimal) -> str:
+    """Idempotency key for a manual flatten of a position at a given quantity."""
+    raw = f"flatten:{position_id}:{quantity}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def client_order_key(*, reduce_only: bool, order_type: str, decision_ref: str, order_id: UUID | str) -> str:
+    """Venue client_order_id: the order id, or the derived key for protective stops."""
+    if reduce_only and order_type in {"stop", "stop_limit"}:
+        return protective_order_key(decision_ref, "sl")
+    return str(order_id)
+
+
+class ExecutionEngine:
+    def __init__(self, engine: Engine, adapter: BrokerAdapter) -> None:
+        self._engine = engine
+        self._adapter = adapter
+
+    # ------------------------------------------------------------------ submit
+
+    def submit_order(
+        self,
+        *,
+        intent: TradeIntent,
+        decision: RiskDecision,
+        order: OrderSpec,
+        idempotency_key: str,
+        now: datetime,
+    ) -> dict[str, Any]:
+        now = as_utc(now)
+        if idempotency_key != decision.decision_ref or idempotency_key != intent.idempotency_key:
+            raise ExecutionError(
+                "IDEMPOTENCY_KEY_MISMATCH",
+                "Idempotency-Key header must equal RiskDecision.decision_ref and intent idempotency key",
+            )
+        if decision.portfolio_id != intent.portfolio_id or decision.account_id != intent.account_id:
+            raise ExecutionError(
+                "DECISION_INTENT_MISMATCH", "decision does not match intent portfolio/account"
+            )
+        if decision.verdict is RiskVerdict.REJECT:
+            raise ExecutionError(
+                "RISK_REJECTED", f"risk rejected: {','.join(decision.reason_codes)}", status=422
+            )
+        if decision.approved_quantity is None or decision.approved_quantity <= 0:
+            raise ExecutionError("INVALID_QUANTITY", "approved_quantity must be positive")
+        is_entry = intent.intent_type is IntentType.ENTRY
+        if is_entry and order.reduce_only:
+            raise ExecutionError("ENTRY_REDUCE_ONLY", "entry orders must not be reduce_only")
+        if not is_entry and not order.reduce_only:
+            raise ExecutionError(
+                "EXIT_REQUIRES_REDUCE_ONLY", "exit/reduce/flatten orders must be reduce_only"
+            )
+
+        with self._engine.connect() as conn:
+            existing = (
+                conn.execute(
+                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
+                    {"k": idempotency_key},
+                )
+                .mappings()
+                .first()
+            )
+            if existing is not None:
+                row = (
+                    conn.execute(
+                        text(
+                            "SELECT order_id, state FROM trading.orders "
+                            "WHERE decision_id = :d AND reduce_only = FALSE"
+                        ),
+                        {"d": str(existing["decision_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if row is not None:
+                    return {
+                        "order_id": UUID(str(row["order_id"])),
+                        "state": OrderState(str(row["state"])),
+                        "decision_id": UUID(str(existing["decision_id"])),
+                        "idempotent_replay": True,
+                    }
+            locked = self._lock_reason(conn, intent.account_id)
+            if locked is not None:
+                raise ExecutionError("ACCOUNT_LOCKED", locked, status=409)
+            instrument = (
+                conn.execute(
+                    text("SELECT symbol FROM market_data.instruments WHERE instrument_id = :iid"),
+                    {"iid": str(intent.instrument_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if instrument is None:
+                raise ExecutionError(
+                    "INSTRUMENT_NOT_FOUND", f"instrument not found: {intent.instrument_id}", status=404
+                )
+            account = (
+                conn.execute(
+                    text("SELECT venue_account_ref, status FROM core.accounts WHERE account_id = :aid"),
+                    {"aid": str(intent.account_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if account is None:
+                raise ExecutionError(
+                    "ACCOUNT_NOT_FOUND", f"account not found: {intent.account_id}", status=404
+                )
+            if str(account["status"]) != "enabled":
+                raise ExecutionError("ACCOUNT_NOT_ENABLED", "account is not enabled")
+
+        symbol = str(instrument["symbol"])
+        account_ref = str(account["venue_account_ref"])
+        quantity = decision.approved_quantity
+        order_id = uuid7(now)
+        decision_id = uuid7(now)
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
+                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
+                    "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
+                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
+                    ":rid, :qty, :ref, :stop, :tp, :as_of, :created_at)"
+                ),
+                {
+                    "did": str(decision_id),
+                    "sid": str(intent.strategy_id),
+                    "sv": intent.strategy_version,
+                    "pid": str(intent.portfolio_id),
+                    "iid": str(intent.instrument_id),
+                    "side": intent.side.value,
+                    "itype": intent.intent_type.value,
+                    "bar": intent.signal_bar_ts,
+                    "key": idempotency_key,
+                    "signal": json.dumps(intent.signal, sort_keys=True, default=str),
+                    "rid": str(decision.risk_decision_id),
+                    "qty": str(quantity),
+                    "ref": str(intent.entry_ref_price),
+                    "stop": str(intent.stop_price) if intent.stop_price is not None else None,
+                    "tp": str(intent.take_profit_price) if intent.take_profit_price is not None else None,
+                    "as_of": intent.as_of,
+                    "created_at": now,
+                },
+            )
+            insert_order_row(
+                conn,
+                order_id=order_id,
+                decision_id=decision_id,
+                account_id=intent.account_id,
+                symbol=symbol,
+                side=intent.side.value,
+                order_type=order.order_type.value,
+                quantity=quantity,
+                limit_price=order.limit_price,
+                stop_price=intent.stop_price
+                if order.order_type in {OrderType.STOP, OrderType.STOP_LIMIT}
+                else None,
+                time_in_force=order.time_in_force.value,
+                reduce_only=order.reduce_only,
+                occurred_at=now,
+                actor=EXECUTION_ACTOR,
+                audit_action="order.created",
+            )
+            transition_order_state(
+                conn,
+                order_id=order_id,
+                expected=OrderState.RISK_APPROVED,
+                event=OrderEvent.SEND,
+                occurred_at=now,
+                audit_action="order.sent",
+                payload={"decision_id": str(decision_id), "risk_decision_id": str(decision.risk_decision_id)},
+            )
+
+        request = OrderRequest(
+            client_order_id=str(order_id),
+            account_ref=account_ref,
+            symbol=symbol,
+            side=intent.side.value,
+            order_type=order.order_type.value,
+            quantity=quantity,
+            limit_price=order.limit_price,
+            stop_price=intent.stop_price
+            if order.order_type in {OrderType.STOP, OrderType.STOP_LIMIT}
+            else None,
+            time_in_force=order.time_in_force.value,
+            reduce_only=order.reduce_only,
+            reference_price=intent.entry_ref_price,
+        )
+        outcome = self._dispatch(order_id, request, now=now)
+        if (
+            outcome.state is OrderState.ACKNOWLEDGED
+            and outcome.ack is not None
+            and outcome.ack.fill is not None
+        ):
+            self._apply_fill(order_id, outcome.ack.fill, now=now)
+        return {
+            "order_id": order_id,
+            "state": self._order_state(order_id),
+            "decision_id": decision_id,
+            "idempotent_replay": False,
+        }
+
+    # ------------------------------------------------------------- venue call
+
+    def _dispatch(self, order_id: UUID, request: OrderRequest, *, now: datetime) -> _Outcome:
+        """Call the venue once and persist ack/timeout/reject. Never resends."""
+        try:
+            ack = self._adapter.submit(request, now=now)
+        except VenueTimeout:
+            with self._engine.begin() as conn:
+                transition_order_state(
+                    conn,
+                    order_id=order_id,
+                    expected=OrderState.SUBMITTING,
+                    event=OrderEvent.TIMEOUT,
+                    occurred_at=now,
+                    audit_action="order.unknown_submit",
+                    payload={"reason": "venue_timeout", "client_order_id": request.client_order_id},
+                )
+            return _Outcome(OrderState.UNKNOWN_SUBMIT)
+        except Exception as exc:  # unknown outcome must never trigger a resend
+            with self._engine.begin() as conn, contextlib.suppress(StaleTransition):
+                transition_order_state(
+                    conn,
+                    order_id=order_id,
+                    expected=OrderState.SUBMITTING,
+                    event=OrderEvent.TIMEOUT,
+                    occurred_at=now,
+                    audit_action="order.unknown_submit",
+                    payload={"reason": f"internal_error:{type(exc).__name__}"},
+                )
+            return _Outcome(OrderState.UNKNOWN_SUBMIT)
+
+        if ack.state == "REJECTED":
+            with self._engine.begin() as conn:
+                transition_order_state(
+                    conn,
+                    order_id=order_id,
+                    expected=OrderState.SUBMITTING,
+                    event=OrderEvent.VENUE_REJECT,
+                    occurred_at=now,
+                    audit_action="order.rejected",
+                    payload={"reject_code": ack.reject_code or "VENUE_REJECT"},
+                )
+            return _Outcome(OrderState.REJECTED, reject_code=ack.reject_code or "VENUE_REJECT")
+        with self._engine.begin() as conn:
+            transition_order_state(
+                conn,
+                order_id=order_id,
+                expected=OrderState.SUBMITTING,
+                event=OrderEvent.ACK,
+                occurred_at=now,
+                audit_action="order.acked",
+                payload={"venue_order_id": ack.venue_order_id, "venue_state": ack.state},
+                venue_order_id=ack.venue_order_id,
+            )
+        return _Outcome(OrderState.ACKNOWLEDGED, ack=ack)
+
+    # ------------------------------------------------------------------- fills
+
+    def _apply_fill(self, order_id: UUID, fill: VenueFill, *, now: datetime) -> OrderState:
+        now = as_utc(now)
+        needs_protection = False
+        closed_account: tuple[UUID, str] | None = None
+        with self._engine.begin() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.decision_id, o.account_id, o.symbol, o.side, o.quantity, "
+                        "o.filled_quantity, o.reduce_only, o.state, d.strategy_id, d.strategy_version, "
+                        "d.portfolio_id, d.instrument_id, d.entry_ref_price, d.stop_price, d.take_profit "
+                        "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.order_id = :id FOR UPDATE OF o"
+                    ),
+                    {"id": str(order_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if row is None:
+                raise LookupError(f"order not found: {order_id}")
+            duplicate = conn.execute(
+                text("SELECT 1 FROM trading.fills WHERE order_id = :o AND venue_fill_id = :f"),
+                {"o": str(order_id), "f": fill.venue_fill_id},
+            ).first()
+            if duplicate is not None:
+                return OrderState(str(row["state"]))
+            current = OrderState(str(row["state"]))
+            if current not in {OrderState.ACKNOWLEDGED, OrderState.PARTIALLY_FILLED}:
+                raise StaleTransition(f"cannot apply fill to order in state {current}")
+            if fill.quantity <= 0:
+                raise ExecutionError("INVALID_FILL", "fill quantity must be positive")
+            quantity = Decimal(str(row["quantity"]))
+            filled_before = Decimal(str(row["filled_quantity"]))
+            new_filled = filled_before + fill.quantity
+            if new_filled > quantity:
+                raise ExecutionError("OVERFILL", "fill exceeds order quantity")
+            ref = Decimal(str(row["entry_ref_price"])) if row["entry_ref_price"] is not None else fill.price
+            slippage: Decimal | None = None
+            if ref > 0:
+                diff = (fill.price - ref) if str(row["side"]) == "buy" else (ref - fill.price)
+                slippage = (diff / ref * Decimal("10000")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
+            fill_id = uuid7(now)
+            conn.execute(
+                text(
+                    "INSERT INTO trading.fills (fill_id, order_id, venue_fill_id, quantity, price, fee, "
+                    "fee_currency, slippage_bps, filled_at) VALUES (:fid, :oid, :vfid, :qty, :price, :fee, "
+                    ":ccy, :slip, :at)"
+                ),
+                {
+                    "fid": str(fill_id),
+                    "oid": str(order_id),
+                    "vfid": fill.venue_fill_id,
+                    "qty": str(fill.quantity),
+                    "price": str(fill.price),
+                    "fee": str(fill.fee),
+                    "ccy": fill.fee_currency,
+                    "slip": str(slippage) if slippage is not None else None,
+                    "at": now,
+                },
+            )
+            event = OrderEvent.FULL_FILL if new_filled == quantity else OrderEvent.PARTIAL_FILL
+            transition_order_state(
+                conn,
+                order_id=order_id,
+                expected=current,
+                event=event,
+                occurred_at=now,
+                audit_action="order.fill.recorded",
+                payload={
+                    "fill_id": str(fill_id),
+                    "venue_fill_id": fill.venue_fill_id,
+                    "quantity": str(fill.quantity),
+                    "price": str(fill.price),
+                    "fee": str(fill.fee),
+                    "fee_currency": fill.fee_currency,
+                    "slippage_bps": str(slippage) if slippage is not None else None,
+                },
+                filled_quantity=new_filled,
+            )
+            enqueue_outbox(
+                conn,
+                subject="trading.fill.recorded",
+                payload={
+                    "fill_id": str(fill_id),
+                    "order_id": str(order_id),
+                    "qty": str(fill.quantity),
+                    "price": str(fill.price),
+                    "fee": str(fill.fee),
+                    "slippage_bps": str(slippage) if slippage is not None else None,
+                    "filled_at": now.isoformat(),
+                },
+                created_at=now,
+            )
+            account_id = UUID(str(row["account_id"]))
+            instrument_id = UUID(str(row["instrument_id"]))
+            strategy_id = UUID(str(row["strategy_id"]))
+            strategy_version = int(row["strategy_version"])
+            reduce_only = bool(row["reduce_only"])
+            pos_row = (
+                conn.execute(
+                    text(
+                        "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
+                        "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
+                        "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
+                        "FOR UPDATE"
+                    ),
+                    {
+                        "aid": str(account_id),
+                        "iid": str(instrument_id),
+                        "sid": str(strategy_id),
+                        "sv": strategy_version,
+                    },
+                )
+                .mappings()
+                .first()
+            )
+            if not reduce_only:
+                if pos_row is None:
+                    stop = row["stop_price"]
+                    if stop is None:
+                        raise ExecutionError(
+                            "NO_STOP_PRICE",
+                            "entry fill without stop_price would open an unprotected position",
+                        )
+                    position_id = uuid7(now)
+                    position_state = PositionState.PENDING_PROTECTION
+                    conn.execute(
+                        text(
+                            "INSERT INTO trading.positions (position_id, portfolio_id, account_id, "
+                            "instrument_id, strategy_id, strategy_version, side, quantity, avg_entry_price, "
+                            "stop_price, take_profit_price, trailing_config, state, opened_at, realized_pnl) "
+                            "VALUES (:pid, :pfid, :aid, :iid, :sid, :sv, :side, :qty, :avg, :stop, :tp, "
+                            "NULL, :state, :opened, 0)"
+                        ),
+                        {
+                            "pid": str(position_id),
+                            "pfid": str(row["portfolio_id"]),
+                            "aid": str(account_id),
+                            "iid": str(instrument_id),
+                            "sid": str(strategy_id),
+                            "sv": strategy_version,
+                            "side": position_side_for_order(str(row["side"])),
+                            "qty": str(new_filled),
+                            "avg": str(fill.price.quantize(_EIGHT, rounding=ROUND_HALF_UP)),
+                            "stop": str(stop),
+                            "tp": str(row["take_profit"]) if row["take_profit"] is not None else None,
+                            "state": position_state.value,
+                            "opened": now,
+                        },
+                    )
+                    append_audit(
+                        conn,
+                        actor=EXECUTION_ACTOR,
+                        action="position.opened",
+                        subject_type="position",
+                        subject_id=str(position_id),
+                        payload={
+                            "position_id": str(position_id),
+                            "quantity": str(new_filled),
+                            "stop_price": str(stop),
+                            "state": position_state.value,
+                        },
+                        occurred_at=now,
+                    )
+                    enqueue_outbox(
+                        conn,
+                        subject="trading.position.changed",
+                        payload={
+                            "position_id": str(position_id),
+                            "state": position_state.value,
+                            "quantity": str(new_filled),
+                            "stop_price": str(stop),
+                            "occurred_at": now.isoformat(),
+                        },
+                        created_at=now,
+                    )
+                    needs_protection = True
+                else:
+                    pos_qty = Decimal(str(pos_row["quantity"]))
+                    pos_avg = Decimal(str(pos_row["avg_entry_price"]))
+                    total_qty = pos_qty + fill.quantity
+                    new_avg = ((pos_avg * pos_qty + fill.price * fill.quantity) / total_qty).quantize(
+                        _EIGHT, rounding=ROUND_HALF_UP
+                    )
+                    conn.execute(
+                        text(
+                            "UPDATE trading.positions SET quantity = :q, avg_entry_price = :avg "
+                            "WHERE position_id = :id"
+                        ),
+                        {"q": str(total_qty), "avg": str(new_avg), "id": str(pos_row["position_id"])},
+                    )
+                    append_audit(
+                        conn,
+                        actor=EXECUTION_ACTOR,
+                        action="position.increased",
+                        subject_type="position",
+                        subject_id=str(pos_row["position_id"]),
+                        payload={
+                            "position_id": str(pos_row["position_id"]),
+                            "quantity": str(total_qty),
+                            "avg_entry_price": str(new_avg),
+                        },
+                        occurred_at=now,
+                    )
+                    enqueue_outbox(
+                        conn,
+                        subject="trading.position.changed",
+                        payload={
+                            "position_id": str(pos_row["position_id"]),
+                            "state": str(pos_row["state"]),
+                            "quantity": str(total_qty),
+                            "stop_price": str(pos_row["stop_price"]),
+                            "occurred_at": now.isoformat(),
+                        },
+                        created_at=now,
+                    )
+                    if PositionState(str(pos_row["state"])) in {
+                        PositionState.PENDING_PROTECTION,
+                        PositionState.ERROR_UNPROTECTED,
+                    }:
+                        needs_protection = True
+            elif pos_row is not None:
+                pos_qty = Decimal(str(pos_row["quantity"]))
+                pos_avg = Decimal(str(pos_row["avg_entry_price"]))
+                close_qty = fill.quantity if fill.quantity < pos_qty else pos_qty
+                pos_side = str(pos_row["side"])
+                fill_side = str(row["side"])
+                if pos_side == "long" and fill_side == "sell":
+                    movement = fill.price - pos_avg
+                elif pos_side == "short" and fill_side == "buy":
+                    movement = pos_avg - fill.price
+                else:
+                    movement = Decimal("0")
+                realized = movement * close_qty - fill.fee
+                remaining = pos_qty - close_qty
+                prior_realized = Decimal(str(pos_row["realized_pnl"]))
+                position_uuid = UUID(str(pos_row["position_id"]))
+                if remaining <= 0:
+                    conn.execute(
+                        text(
+                            "UPDATE trading.positions SET quantity = 0, realized_pnl = :r, closed_at = :at "
+                            "WHERE position_id = :id"
+                        ),
+                        {
+                            "r": str(prior_realized + realized),
+                            "at": now,
+                            "id": str(position_uuid),
+                        },
+                    )
+                    set_position_state(
+                        conn,
+                        position_id=position_uuid,
+                        event=PositionEvent.FULL_CLOSE,
+                        occurred_at=now,
+                        audit_action="position.closed",
+                        payload={
+                            "realized_pnl": str(realized),
+                            "exit_price": str(fill.price),
+                            "quantity_closed": str(close_qty),
+                        },
+                    )
+                    closed_account = (account_id, str(row["symbol"]))
+                else:
+                    conn.execute(
+                        text(
+                            "UPDATE trading.positions SET quantity = :q, realized_pnl = :r "
+                            "WHERE position_id = :id"
+                        ),
+                        {"q": str(remaining), "r": str(prior_realized + realized), "id": str(position_uuid)},
+                    )
+                    set_position_state(
+                        conn,
+                        position_id=position_uuid,
+                        event=PositionEvent.PARTIAL_CLOSE,
+                        occurred_at=now,
+                        audit_action="position.reduced",
+                        payload={
+                            "realized_pnl": str(realized),
+                            "exit_price": str(fill.price),
+                            "quantity_closed": str(close_qty),
+                        },
+                    )
+        if needs_protection:
+            with self._engine.connect() as conn:
+                decision_id = conn.execute(
+                    text("SELECT decision_id FROM trading.orders WHERE order_id = :id"),
+                    {"id": str(order_id)},
+                ).scalar()
+            if decision_id is not None:
+                self._ensure_protective_stop(UUID(str(decision_id)), now=now)
+        if closed_account is not None:
+            self._cancel_resting_stops(closed_account[0], closed_account[1], now=now)
+        return self._order_state(order_id)
+
+    # ----------------------------------------------------------- protection
+
+    def _ensure_protective_stop(self, decision_id: UUID, *, now: datetime) -> None:
+        """Place the reduce_only protective stop after an entry fill (docs/05 §1, §2)."""
+        now = as_utc(now)
+        entry: Any = None
+        key = ""
+        prot_order_id: UUID | None = None
+        account_ref = ""
+        symbol = ""
+        prot_side = ""
+        quantity = Decimal("0")
+        stop_price = Decimal("0")
+        ref_price = Decimal("0")
+        with self._engine.begin() as conn:
+            entry = (
+                conn.execute(
+                    text(
+                        "SELECT o.account_id, o.symbol, o.side, o.quantity, d.idempotency_key, d.stop_price, "
+                        "d.entry_ref_price FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.decision_id = :did AND o.reduce_only = FALSE"
+                    ),
+                    {"did": str(decision_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if entry is None:
+                return
+            key = protective_order_key(str(entry["idempotency_key"]), "sl")
+            prot_order_id = uuid5(_NS, key)
+            existing = (
+                conn.execute(
+                    text(
+                        "SELECT order_id, state FROM trading.orders WHERE decision_id = :did "
+                        "AND reduce_only = TRUE AND order_type IN ('stop','stop_limit')"
+                    ),
+                    {"did": str(decision_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if existing is not None:
+                if str(existing["state"]) == OrderState.ACKNOWLEDGED.value:
+                    position = (
+                        conn.execute(
+                            text(
+                                "SELECT position_id, state FROM trading.positions WHERE account_id = :aid "
+                                "AND instrument_id = (SELECT instrument_id FROM trading.decisions "
+                                "WHERE decision_id = :did) AND state <> 'CLOSED' FOR UPDATE"
+                            ),
+                            {"aid": str(entry["account_id"]), "did": str(decision_id)},
+                        )
+                        .mappings()
+                        .first()
+                    )
+                    if (
+                        position is not None
+                        and PositionState(str(position["state"])) is PositionState.PENDING_PROTECTION
+                    ):
+                        set_position_state(
+                            conn,
+                            position_id=UUID(str(position["position_id"])),
+                            event=PositionEvent.STOP_CONFIRMED,
+                            occurred_at=now,
+                            audit_action="position.protected",
+                            payload={"protective_order_id": str(existing["order_id"])},
+                        )
+                return
+            if entry["stop_price"] is None or entry["entry_ref_price"] is None:
+                return
+            stop_price = Decimal(str(entry["stop_price"]))
+            ref_price = Decimal(str(entry["entry_ref_price"]))
+            quantity = Decimal(str(entry["quantity"]))
+            symbol = str(entry["symbol"])
+            prot_side = closing_side_for_position(position_side_for_order(str(entry["side"])))
+            account = (
+                conn.execute(
+                    text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
+                    {"aid": str(entry["account_id"])},
+                )
+                .mappings()
+                .first()
+            )
+            if account is None:
+                return
+            account_ref = str(account["venue_account_ref"])
+            insert_order_row(
+                conn,
+                order_id=prot_order_id,
+                decision_id=decision_id,
+                account_id=UUID(str(entry["account_id"])),
+                symbol=symbol,
+                side=prot_side,
+                order_type="stop",
+                quantity=quantity,
+                limit_price=None,
+                stop_price=stop_price,
+                time_in_force="GTC",
+                reduce_only=True,
+                occurred_at=now,
+                audit_action="order.protective.created",
+            )
+            transition_order_state(
+                conn,
+                order_id=prot_order_id,
+                expected=OrderState.RISK_APPROVED,
+                event=OrderEvent.SEND,
+                occurred_at=now,
+                audit_action="order.sent",
+                payload={"protective": True, "decision_id": str(decision_id)},
+            )
+
+        request = OrderRequest(
+            client_order_id=key,
+            account_ref=account_ref,
+            symbol=symbol,
+            side=prot_side,
+            order_type="stop",
+            quantity=quantity,
+            stop_price=stop_price,
+            reduce_only=True,
+            reference_price=ref_price,
+        )
+        outcome = self._dispatch(prot_order_id, request, now=now)
+        if outcome.state is OrderState.ACKNOWLEDGED:
+            with self._engine.begin() as conn:
+                position = (
+                    conn.execute(
+                        text(
+                            "SELECT p.position_id, p.state FROM trading.positions p "
+                            "JOIN trading.decisions d ON d.decision_id = :did "
+                            "WHERE p.account_id = :aid AND p.instrument_id = d.instrument_id "
+                            "AND p.state <> 'CLOSED' FOR UPDATE OF p"
+                        ),
+                        {"did": str(decision_id), "aid": str(entry["account_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if (
+                    position is not None
+                    and PositionState(str(position["state"])) is PositionState.PENDING_PROTECTION
+                ):
+                    set_position_state(
+                        conn,
+                        position_id=UUID(str(position["position_id"])),
+                        event=PositionEvent.STOP_CONFIRMED,
+                        occurred_at=now,
+                        audit_action="position.protected",
+                        payload={"protective_order_id": str(prot_order_id)},
+                    )
+            if outcome.ack is not None and outcome.ack.fill is not None:
+                self._apply_fill(prot_order_id, outcome.ack.fill, now=now)
+            return
+        # Fail-safe: protective stop could not be confirmed -> flatten immediately (P1 audit).
+        failure_position_id: UUID | None = None
+        with self._engine.begin() as conn:
+            position = (
+                conn.execute(
+                    text(
+                        "SELECT p.position_id, p.state FROM trading.positions p "
+                        "JOIN trading.decisions d ON d.decision_id = :did "
+                        "WHERE p.account_id = :aid AND p.instrument_id = d.instrument_id "
+                        "AND p.state <> 'CLOSED' FOR UPDATE OF p"
+                    ),
+                    {"did": str(decision_id), "aid": str(entry["account_id"])},
+                )
+                .mappings()
+                .first()
+            )
+            if position is not None:
+                failure_position_id = UUID(str(position["position_id"]))
+                if PositionState(str(position["state"])) is PositionState.PENDING_PROTECTION:
+                    set_position_state(
+                        conn,
+                        position_id=failure_position_id,
+                        event=PositionEvent.STOP_FAILED,
+                        occurred_at=now,
+                        audit_action="position.protection_failed",
+                        payload={
+                            "protective_order_id": str(prot_order_id),
+                            "reason": outcome.reject_code or "UNKNOWN_SUBMIT",
+                            "severity": "P1",
+                        },
+                    )
+        if failure_position_id is not None:
+            with contextlib.suppress(ExecutionError):
+                self.flatten_position(
+                    failure_position_id, now=now, actor="system:protection-failed", reason="PROTECTION_FAILED"
+                )
+
+    def _cancel_resting_stops(self, account_id: UUID, symbol: str, *, now: datetime) -> None:
+        with self._engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.state, d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.account_id = :aid AND o.symbol = :sym AND o.reduce_only = TRUE "
+                        "AND o.order_type IN ('stop','stop_limit') AND o.state IN "
+                        f"{_OPEN_STATES_SQL}"
+                    ),
+                    {"aid": str(account_id), "sym": symbol},
+                )
+                .mappings()
+                .all()
+            )
+        for row in rows:
+            key = protective_order_key(str(row["idempotency_key"]), "sl")
+            if not self._adapter.cancel(key, now=now):
+                continue
+            with self._engine.begin() as conn:
+                current = (
+                    conn.execute(
+                        text("SELECT state FROM trading.orders WHERE order_id = :id"),
+                        {"id": str(row["order_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if current is None:
+                    continue
+                state_now = OrderState(str(current["state"]))
+                if state_now not in {OrderState.ACKNOWLEDGED, OrderState.PARTIALLY_FILLED}:
+                    continue
+                transition_order_state(
+                    conn,
+                    order_id=UUID(str(row["order_id"])),
+                    expected=state_now,
+                    event=OrderEvent.CANCEL_ACK,
+                    occurred_at=now,
+                    audit_action="order.canceled",
+                    payload={"reason": "position_closed"},
+                )
+
+    # --------------------------------------------------------------- flatten
+
+    def flatten_position(
+        self,
+        position_id: UUID,
+        *,
+        now: datetime,
+        actor: str = "user:operator",
+        reason: str = "MANUAL_FLATTEN",
+    ) -> dict[str, Any]:
+        """Close a position now with a market reduce_only order (docs/03 §4)."""
+        now = as_utc(now)
+        with self._engine.begin() as conn:
+            pos = (
+                conn.execute(
+                    text(
+                        "SELECT p.position_id, p.portfolio_id, p.account_id, p.instrument_id, p.strategy_id, "
+                        "p.strategy_version, p.side, p.quantity, p.state, i.symbol "
+                        "FROM trading.positions p JOIN market_data.instruments i "
+                        "ON i.instrument_id = p.instrument_id WHERE p.position_id = :id FOR UPDATE OF p"
+                    ),
+                    {"id": str(position_id)},
+                )
+                .mappings()
+                .first()
+            )
+            if pos is None:
+                raise ExecutionError("POSITION_NOT_FOUND", f"position not found: {position_id}", status=404)
+            if str(pos["state"]) == PositionState.CLOSED.value:
+                raise ExecutionError("POSITION_CLOSED", "position is already closed", status=409)
+            quantity = Decimal(str(pos["quantity"]))
+            key = flatten_key(position_id, quantity)
+            existing = (
+                conn.execute(
+                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
+                    {"k": key},
+                )
+                .mappings()
+                .first()
+            )
+            if existing is not None:
+                order = (
+                    conn.execute(
+                        text(
+                            "SELECT order_id, state FROM trading.orders "
+                            "WHERE decision_id = :d AND reduce_only = FALSE"
+                        ),
+                        {"d": str(existing["decision_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if order is not None:
+                    return {
+                        "order_id": UUID(str(order["order_id"])),
+                        "decision_id": UUID(str(existing["decision_id"])),
+                        "state": OrderState(str(order["state"])),
+                        "idempotent_replay": True,
+                    }
+            account = (
+                conn.execute(
+                    text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
+                    {"aid": str(pos["account_id"])},
+                )
+                .mappings()
+                .first()
+            )
+            if account is None:
+                raise ExecutionError("ACCOUNT_NOT_FOUND", "account for position not found", status=404)
+            bar = (
+                conn.execute(
+                    text(
+                        "SELECT ts, close FROM market_data.bars WHERE instrument_id = :iid AND ts <= :now "
+                        "AND received_at <= :now ORDER BY ts DESC LIMIT 1"
+                    ),
+                    {"iid": str(pos["instrument_id"]), "now": now},
+                )
+                .mappings()
+                .first()
+            )
+            if bar is None:
+                raise ExecutionError(
+                    "NO_REFERENCE_PRICE", "no visible bar to price the flatten order", status=422
+                )
+            close_price = Decimal(str(bar["close"]))
+            side = closing_side_for_position(str(pos["side"]))
+            decision_id = uuid7(now)
+            order_id = uuid7(now)
+            conn.execute(
+                text(
+                    "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
+                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
+                    "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
+                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, 'flatten', :bar, :key, CAST(:signal AS jsonb), "
+                    ":rid, :qty, :ref, NULL, NULL, :as_of, :created_at)"
+                ),
+                {
+                    "did": str(decision_id),
+                    "sid": str(pos["strategy_id"]),
+                    "sv": int(pos["strategy_version"]),
+                    "pid": str(pos["portfolio_id"]),
+                    "iid": str(pos["instrument_id"]),
+                    "side": side,
+                    "bar": bar["ts"],
+                    "key": key,
+                    "signal": json.dumps({"reason": reason, "actor": actor}, sort_keys=True),
+                    "rid": str(uuid5(_NS, key)),
+                    "qty": str(quantity),
+                    "ref": str(close_price),
+                    "as_of": now,
+                    "created_at": now,
+                },
+            )
+            insert_order_row(
+                conn,
+                order_id=order_id,
+                decision_id=decision_id,
+                account_id=UUID(str(pos["account_id"])),
+                symbol=str(pos["symbol"]),
+                side=side,
+                order_type="market",
+                quantity=quantity,
+                limit_price=None,
+                stop_price=None,
+                time_in_force="GTC",
+                reduce_only=True,
+                occurred_at=now,
+            )
+            set_position_state(
+                conn,
+                position_id=position_id,
+                event=PositionEvent.EXIT_SENT,
+                occurred_at=now,
+                audit_action="position.exiting",
+                payload={"reason": reason, "actor": actor, "order_id": str(order_id)},
+            )
+            transition_order_state(
+                conn,
+                order_id=order_id,
+                expected=OrderState.RISK_APPROVED,
+                event=OrderEvent.SEND,
+                occurred_at=now,
+                audit_action="order.sent",
+                payload={"decision_id": str(decision_id), "reason": reason, "actor": actor},
+            )
+            account_ref = str(account["venue_account_ref"])
+            symbol = str(pos["symbol"])
+        request = OrderRequest(
+            client_order_id=str(order_id),
+            account_ref=account_ref,
+            symbol=symbol,
+            side=side,
+            order_type="market",
+            quantity=quantity,
+            time_in_force="GTC",
+            reduce_only=True,
+            reference_price=close_price,
+        )
+        outcome = self._dispatch(order_id, request, now=now)
+        if (
+            outcome.state is OrderState.ACKNOWLEDGED
+            and outcome.ack is not None
+            and outcome.ack.fill is not None
+        ):
+            self._apply_fill(order_id, outcome.ack.fill, now=now)
+        return {
+            "order_id": order_id,
+            "decision_id": decision_id,
+            "state": self._order_state(order_id),
+            "idempotent_replay": False,
+        }
+
+    # -------------------------------------------------------- reconciliation
+
+    def _lock_reason(self, conn: Connection, account_id: UUID) -> str | None:
+        row = conn.execute(
+            text(
+                "SELECT order_id FROM trading.orders WHERE account_id = :aid "
+                "AND state = 'UNKNOWN_SUBMIT' LIMIT 1"
+            ),
+            {"aid": str(account_id)},
+        ).first()
+        if row is not None:
+            return "account has an order in UNKNOWN_SUBMIT awaiting reconciliation"
+        issue = conn.execute(
+            text(
+                "SELECT issue_type FROM ops.reconciliation_issues WHERE account_id = :aid "
+                "AND resolved_at IS NULL LIMIT 1"
+            ),
+            {"aid": str(account_id)},
+        ).first()
+        if issue is not None:
+            return f"account has an unresolved reconciliation issue: {issue[0]}"
+        return None
+
+    def run_reconciliation(self, *, now: datetime) -> dict[str, Any]:
+        now = as_utc(now)
+        venue = self._adapter.venue
+        with self._engine.connect() as conn:
+            accounts = (
+                conn.execute(
+                    text(
+                        "SELECT account_id, venue_account_ref FROM core.accounts "
+                        "WHERE venue = :v ORDER BY account_id"
+                    ),
+                    {"v": venue},
+                )
+                .mappings()
+                .all()
+            )
+        summary: dict[str, Any] = {"accounts": len(accounts), "unknown_resolved": 0, "issues": 0}
+        for acct in accounts:
+            account_id = UUID(str(acct["account_id"]))
+            ref = str(acct["venue_account_ref"])
+            venue_open = self._adapter.open_orders(ref)
+            venue_positions = self._adapter.positions(ref)
+            summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
+            with self._engine.connect() as conn:
+                db_open_rows = (
+                    conn.execute(
+                        text(
+                            "SELECT o.order_id, o.state, o.quantity, o.filled_quantity, o.reduce_only, "
+                            "o.order_type, d.idempotency_key FROM trading.orders o "
+                            "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                            "WHERE o.account_id = :aid AND o.state IN ('ACKNOWLEDGED','PARTIALLY_FILLED')"
+                        ),
+                        {"aid": str(account_id)},
+                    )
+                    .mappings()
+                    .all()
+                )
+                db_positions = (
+                    conn.execute(
+                        text(
+                            "SELECT p.position_id, p.side, p.quantity, i.symbol FROM trading.positions p "
+                            "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                            "WHERE p.account_id = :aid AND p.state <> 'CLOSED'"
+                        ),
+                        {"aid": str(account_id)},
+                    )
+                    .mappings()
+                    .all()
+                )
+            mirrors = tuple(
+                OrderMirror(
+                    order_id=UUID(str(r["order_id"])),
+                    client_order_id=client_order_key(
+                        reduce_only=bool(r["reduce_only"]),
+                        order_type=str(r["order_type"]),
+                        decision_ref=str(r["idempotency_key"]),
+                        order_id=str(r["order_id"]),
+                    ),
+                    state=str(r["state"]),
+                    quantity=Decimal(str(r["quantity"])),
+                    filled_quantity=Decimal(str(r["filled_quantity"])),
+                )
+                for r in db_open_rows
+            )
+            pos_mirrors = tuple(
+                PositionMirror(
+                    position_id=UUID(str(r["position_id"])),
+                    symbol=str(r["symbol"]),
+                    side=str(r["side"]),
+                    quantity=Decimal(str(r["quantity"])),
+                )
+                for r in db_positions
+            )
+            issues = diff_open_orders(account_id, mirrors, venue_open) + diff_positions(
+                account_id, pos_mirrors, venue_positions
+            )
+            summary["issues"] += self._record_issues(account_id, venue, issues, now=now)
+        return summary
+
+    def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
+        resolved = 0
+        with self._engine.begin() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.quantity, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT' FOR UPDATE OF o"
+                    ),
+                    {"aid": str(account_id)},
+                )
+                .mappings()
+                .all()
+            )
+            for r in rows:
+                order_id = UUID(str(r["order_id"]))
+                key = client_order_key(
+                    reduce_only=bool(r["reduce_only"]),
+                    order_type=str(r["order_type"]),
+                    decision_ref=str(r["idempotency_key"]),
+                    order_id=str(r["order_id"]),
+                )
+                match = next((v for v in venue_open if v.client_order_id == key), None)
+                if match is not None:
+                    transition_order_state(
+                        conn,
+                        order_id=order_id,
+                        expected=OrderState.UNKNOWN_SUBMIT,
+                        event=OrderEvent.RECONCILE_FOUND,
+                        occurred_at=now,
+                        audit_action="order.reconciled",
+                        payload={
+                            "venue_order_id": match.venue_order_id,
+                            "venue_state": match.state,
+                            "venue_filled": str(match.filled_quantity),
+                        },
+                        venue_order_id=match.venue_order_id,
+                        filled_quantity=match.filled_quantity,
+                        reconcile_filled=match.filled_quantity,
+                    )
+                else:
+                    transition_order_state(
+                        conn,
+                        order_id=order_id,
+                        expected=OrderState.UNKNOWN_SUBMIT,
+                        event=OrderEvent.RECONCILE_NOT_FOUND,
+                        occurred_at=now,
+                        audit_action="order.reconciled",
+                        payload={"code": "RECONCILE_NOT_FOUND"},
+                    )
+                resolved += 1
+        return resolved
+
+    def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:
+        inserted = 0
+        with self._engine.begin() as conn:
+            for issue in issues:
+                existing = conn.execute(
+                    text(
+                        "SELECT issue_id FROM ops.reconciliation_issues WHERE account_id = :aid "
+                        "AND issue_type = :t AND subject_id = :s AND resolved_at IS NULL"
+                    ),
+                    {"aid": str(account_id), "t": issue.issue_type, "s": issue.subject_id},
+                ).first()
+                if existing is not None:
+                    continue
+                conn.execute(
+                    text(
+                        "INSERT INTO ops.reconciliation_issues (detected_at, account_id, venue, issue_type, "
+                        "subject_id, severity, detail) VALUES (:at, :aid, :v, :t, :s, :sev, CAST(:d AS jsonb))"
+                    ),
+                    {
+                        "at": now,
+                        "aid": str(account_id),
+                        "v": venue,
+                        "t": issue.issue_type,
+                        "s": issue.subject_id,
+                        "sev": issue.severity,
+                        "d": json.dumps(issue.detail, sort_keys=True, default=str),
+                    },
+                )
+                append_audit(
+                    conn,
+                    actor=EXECUTION_ACTOR,
+                    action="reconciliation.issue.detected",
+                    subject_type="account",
+                    subject_id=str(account_id),
+                    payload={
+                        "issue_type": issue.issue_type,
+                        "subject_id": issue.subject_id,
+                        "severity": issue.severity,
+                        "detail": issue.detail,
+                    },
+                    occurred_at=now,
+                )
+                inserted += 1
+        return inserted
+
+    def recover_on_startup(self, *, now: datetime) -> dict[str, Any]:
+        """Restart recovery (docs/05 §1): reconcile unknown submits and re-protect/flatten."""
+        now = as_utc(now)
+        venue = self._adapter.venue
+        to_unknown = 0
+        with self._engine.begin() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id FROM trading.orders o "
+                        "JOIN core.accounts a ON a.account_id = o.account_id "
+                        "WHERE a.venue = :v AND o.state = 'SUBMITTING' FOR UPDATE OF o"
+                    ),
+                    {"v": venue},
+                )
+                .mappings()
+                .all()
+            )
+            for r in rows:
+                transition_order_state(
+                    conn,
+                    order_id=UUID(str(r["order_id"])),
+                    expected=OrderState.SUBMITTING,
+                    event=OrderEvent.TIMEOUT,
+                    occurred_at=now,
+                    audit_action="order.recovery_unknown",
+                    payload={"reason": "restart_recovery"},
+                )
+                to_unknown += 1
+        summary = self.run_reconciliation(now=now)
+        summary["submitting_to_unknown"] = to_unknown
+        with self._engine.connect() as conn:
+            positions = (
+                conn.execute(
+                    text(
+                        "SELECT p.position_id, p.account_id, p.state, i.symbol, a.venue_account_ref "
+                        "FROM trading.positions p "
+                        "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                        "JOIN core.accounts a ON a.account_id = p.account_id "
+                        "WHERE a.venue = :v AND p.state <> 'CLOSED'"
+                    ),
+                    {"v": venue},
+                )
+                .mappings()
+                .all()
+            )
+        unprotected = 0
+        flattened = 0
+        for pos in positions:
+            open_orders = self._adapter.open_orders(str(pos["venue_account_ref"]))
+            protected = any(
+                o.reduce_only and o.order_type in {"stop", "stop_limit"} and o.symbol == str(pos["symbol"])
+                for o in open_orders
+            )
+            if protected:
+                continue
+            unprotected += 1
+            with self._engine.begin() as conn:
+                existing = conn.execute(
+                    text(
+                        "SELECT issue_id FROM ops.reconciliation_issues WHERE account_id = :aid "
+                        "AND issue_type = 'POSITION_UNPROTECTED' AND subject_id = :s "
+                        "AND resolved_at IS NULL"
+                    ),
+                    {"aid": str(pos["account_id"]), "s": str(pos["position_id"])},
+                ).first()
+                if existing is None:
+                    conn.execute(
+                        text(
+                            "INSERT INTO ops.reconciliation_issues (detected_at, account_id, venue, "
+                            "issue_type, subject_id, severity, detail) "
+                            "VALUES (:at, :aid, :v, 'POSITION_UNPROTECTED', :s, 'P1', CAST(:d AS jsonb))"
+                        ),
+                        {
+                            "at": now,
+                            "aid": str(pos["account_id"]),
+                            "v": venue,
+                            "s": str(pos["position_id"]),
+                            "d": json.dumps(
+                                {"position_id": str(pos["position_id"]), "symbol": str(pos["symbol"])}
+                            ),
+                        },
+                    )
+                    append_audit(
+                        conn,
+                        actor=EXECUTION_ACTOR,
+                        action="position.protection_missing",
+                        subject_type="position",
+                        subject_id=str(pos["position_id"]),
+                        payload={"position_id": str(pos["position_id"]), "severity": "P1"},
+                        occurred_at=now,
+                    )
+            try:
+                self.flatten_position(
+                    UUID(str(pos["position_id"])),
+                    now=now,
+                    actor="system:recovery",
+                    reason="UNPROTECTED_ON_STARTUP",
+                )
+                flattened += 1
+            except ExecutionError:
+                continue
+        summary["unprotected_positions"] = unprotected
+        summary["flattened_positions"] = flattened
+        return summary
+
+    # ------------------------------------------------------------------ read
+
+    def health(self, *, now: datetime) -> dict[str, Any]:
+        now = as_utc(now)
+        with self._engine.connect() as conn:
+            pending = conn.execute(
+                text("SELECT count(*) FROM trading.orders WHERE state IN ('SUBMITTING','UNKNOWN_SUBMIT')")
+            ).scalar()
+            open_orders = conn.execute(
+                text(
+                    "SELECT count(*) FROM trading.orders WHERE state IN "
+                    "('RISK_APPROVED','ACKNOWLEDGED','PARTIALLY_FILLED')"
+                )
+            ).scalar()
+            open_positions = conn.execute(
+                text("SELECT count(*) FROM trading.positions WHERE state <> 'CLOSED'")
+            ).scalar()
+            issues = conn.execute(
+                text("SELECT count(*) FROM ops.reconciliation_issues WHERE resolved_at IS NULL")
+            ).scalar()
+        return {
+            "venue": self._adapter.venue,
+            "connected": bool(self._adapter.connected()),
+            "pending_ack": int(pending or 0),
+            "open_orders": int(open_orders or 0),
+            "open_positions": int(open_positions or 0),
+            "unresolved_issues": int(issues or 0),
+            "checked_at": now,
+        }
+
+    def _order_state(self, order_id: UUID) -> OrderState:
+        with self._engine.connect() as conn:
+            state = conn.execute(
+                text("SELECT state FROM trading.orders WHERE order_id = :id"),
+                {"id": str(order_id)},
+            ).scalar()
+        if state is None:
+            raise LookupError(f"order not found: {order_id}")
+        return OrderState(str(state))

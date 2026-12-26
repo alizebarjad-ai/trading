@@ -142,7 +142,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - ایجنت `strategy_research_agent` به LLM Gateway وصل است؛ روی `aat_dev` هنوز `LLM_GATEWAY_URL`/`LLM_GATEWAY_TOKEN` تنظیم نشده، بنابراین اجراهای واقعی فعلاً از فرضیه‌سازی قطعی استفاده می‌کنند (با تنظیم provider، JSON ساختاری استفاده می‌شود).
 - Survivorship (ترکیب تاریخی شاخص‌ها)، مدل funding متغیر رمزارز و مسیر Paper runtime در فاز ۵/۶ تکمیل می‌شود.
 
-## فاز ۴ — مدیریت سرمایه و ریسک — در جریان
+## فاز ۴ — مدیریت سرمایه و ریسک — تمام‌شده (بارگذاری پوزیشن باز/خمسهٔ همبستگی/اسپرد به فاز ۵ موکول شد)
 
 | مورد | وضعیت | محل |
 |---|---|---|
@@ -158,14 +158,44 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 | Portfolio core (`aat_portfolio`, `libs/portfolio`): snapshot NAV در `core.portfolio_snapshots` (migration `0011_portfolio_core`، idempotent با audit `portfolio.snapshot.recorded`)، NAV از `risk.daily_state`، PnL روزانه/هفتگی/ماهانه از snapshotها با فیلتر `as_of <= now` و `null` در نبود داده، جداسازی نقش‌ها (`admin`/`compliance` همه؛ `viewer`/`trader` فقط scope خود؛ binding بدون scope دسترسی ندارد؛ دادهٔ سرمایه‌گذار فقط `compliance`/`admin`) | تمام‌شده + تست واحد و یکپارچه روی PostgreSQL واقعی؛ migration روی `aat_dev` و `aat_test` اجرا شد | `libs/portfolio/src/aat_portfolio/{domain,store}.py`, `infra/migrations/versions/0011_portfolio_core.py`, `tests/unit/portfolio/test_portfolio_domain.py`, `tests/integration/test_portfolio_core.py` |
 | Cross-Portfolio Risk Controller (`aat_risk.cross_portfolio` + قاعدهٔ `R021 CROSS_PORTFOLIO_EXPOSURE`): Exposure تجمعی سرمایه‌گذار (مجموع `gross_exposure` همهٔ پرتفوی‌هایش از آخرین snapshot با `as_of <= now`) + notional سفارش جدید در برابر `total_nav × cross_portfolio_max_exposure_pct`؛ برابری با سقف مجاز؛ خروج از R021 معاف؛ `equity` از snapshot تازه‌تر از ۶۰ ثانیه اگر باشد؛ سرمایه‌گذار چندپرتفویی بدون snapshot کامل = 422 `risk-context-unavailable` (fail-closed) | تمام‌شده + تست واحد، یکپارچه و اتصال به `POST /internal/risk/evaluate` | `libs/risk_kernel/src/aat_risk/{cross_portfolio,rules,context,context_loader}.py`, `tests/unit/risk/test_cross_portfolio.py`, `tests/integration/test_risk_kernel_service.py` |
 
-تصمیم‌های اجرایی این برش‌ها در `docs/adr/0004-risk-kernel-implementation-decisions.md`، `docs/adr/0005-risk-kernel-service.md` و `docs/adr/0006-portfolio-core-and-cross-portfolio-controller.md` ثبت شد.
+| `POST /internal/risk/connectivity` + جدول `risk.connectivity_status` (migration `0012_risk_connectivity`): ثبت وضعیت اتصال venue با audit روی تغییر وضعیت؛ `reported_at` آینده 422؛ قطع اتصال venue پرتفوی → `connectivity_ok=false` و رد R002 تا گزارش وصل مجدد | تمام‌شده + تست واحد و یکپارچه؛ migration روی `aat_dev` و `aat_test` اجرا شد | `libs/risk_kernel/src/aat_risk/{store,context_loader}.py`, `apps/risk-kernel/src/aat_risk_service/{service,schemas}.py`, `tests/integration/test_risk_kernel_service.py` |
+| Kill switch خودکار روی R007/R008: در همان تراکنش `persist_decision`، kill switch دامنهٔ پرتفوی با `triggered_by=system`، دلیل `R007_DAILY_LOSS_LIMIT`/`R008_DRAWDOWN_STOP`، outbox و audit ثبت می‌شود (idempotent)؛ ورودهای بعدی R006 می‌گیرند | تمام‌شده + تست یکپارچه | `libs/risk_kernel/src/aat_risk/store.py` |
+| Watchdog مستقل (`python -m aat_risk_service.watchdog`): پایش `/healthz` با timeout پیش‌فرض ۱۰ ثانیه؛ نوشتن اتمیک فایل `KILL_SWITCH_FILE` با وضعیت `no_new_orders` در قطعی و حذف آن پس از بازگشت؛ منطق قطعی با تزریق probe/sleep/clock | تمام‌شده + تست واحد | `apps/risk-kernel/src/aat_risk_service/watchdog.py`, `tests/unit/risk/test_watchdog.py` |
+| API عمومی بخش‌های ۲٫۵ و ۲٫۶ سند ۰۳: `GET /portfolios`, `GET /portfolios/{id}`, `GET /portfolios/{id}/positions`, `GET /investors`, `POST /investors/{id}/legal-activation` (فقط compliance + audit `legal.activation.changed`)، `GET /risk/status`, `GET /risk/policies`, `POST /risk/policies` (فقط risk_admin + دو تأییدکنندهٔ متفاوت + دلیل؛ نسخهٔ جدید + audit)، `POST /risk/kill-switch` (trader+)، `POST /risk/kill-switch/{id}/release` (risk_admin + دو تأییدکننده)؛ توکن HS256 با `API_AUTH_SECRET` (نبود = 503 fail-closed)، scope پرتفوی با `aat_portfolio.domain`، خطاها RFC 7807؛ نبود داده `null`/لیست خالی | تمام‌شده + تست واحد (توکن/نقش) و یکپارچه روی PostgreSQL واقعی | `apps/api/src/aat_api/{auth,main,schemas}.py`, `libs/risk_kernel/src/aat_risk/status.py`, `libs/portfolio/src/aat_portfolio/store.py`, `tests/unit/test_api_auth.py`, `tests/integration/test_public_api_phase4.py` |
 
-باقی‌ماندهٔ فاز ۴:
-- watchdog و kill switch خودکار روی رویدادها؛ endpoint `POST /internal/risk/connectivity`.
-- endpoint `POST /internal/risk/connectivity` (اعلام قطع اتصال venue، سند ۰۶ §۶) و بارگذاری پوزیشن‌های باز/خوشهٔ همبستگی/اسپرد در `RiskContext` وقتی جدول‌های فاز ۵ اضافه شوند؛ فعلاً `open_positions` خالی و `spread_bps=None` است.
-- endpointهای عمومی بخش ۲٫۵ و ۲٫۶ سند ۰۳ (`/risk/status`, `/risk/policies`, `/risk/kill-switch`, `/investors/{id}/legal-activation`).
-- اجرای واقعی `RiskContext` روی دادهٔ `aat_dev` (پوزیشن‌های باز و استقرارهای فعال هنوز جدولی در فاز ۵ ندارند).
+تصمیم‌های اجرایی این برش‌ها در `docs/adr/0004-risk-kernel-implementation-decisions.md`، `docs/adr/0005-risk-kernel-service.md`، `docs/adr/0006-portfolio-core-and-cross-portfolio-controller.md` و `docs/adr/0007-risk-watchdog-connectivity-public-api.md` ثبت شد.
 
-## فازهای ۵ تا ۶
+باقی‌ماندهٔ فاز ۴ (وابسته به جدول‌های فاز ۵):
+- بارگذاری `open_positions` در `RiskContext` با migration `0013_trading_execution` انجام شد (از `trading.positions`). خوشهٔ همبستگی و اسپرد همچنان خالی/`None` است (نیاز به جدول اسپرد/خوشه در برش بعد).
+- endpointهای بخش ۲٫۴ سند ۰۳ (آزمایشگاه استراتژی) طبق STATUS فاز ۳ هنوز فقط CLI دارند.
 
-شروع نشده‌اند.
+## فاز ۵ — معاملات آزمایشی خودکار — در جریان (برش ۱ تمام‌شده)
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| جدول‌های `trading`: `decisions`, `orders` (با `state_version` و ایندکس یکتای ورود)، `order_events` و `fills` (فقط افزایشی با trigger)، `positions` (ایندکس یکتای پوزیشن باز)، و `ops.reconciliation_issues` | migration `0013_trading_execution` روی `aat_dev` و `aat_test` اجرا شد + تست یکپارچه | `infra/migrations/versions/0013_trading_execution.py` |
+| ماشین حالت سفارش و پوزیشن دقیقاً طبق جدول‌های سند ۰۵ §۱ و §۲: توابع خالص `transition_order`/`transition_position`، گذار نامجاز `InvalidTransition`، ثبت هر گذار با optimistic locking (`WHERE state=:expected AND state_version=:v`)، `order_events` با `seq` صعودی، audit و outbox در همان تراکنش | تمام‌شده + تست واحد و یکپارچه | `libs/execution/src/aat_exec/{state_machine,store}.py`, `tests/unit/execution/test_state_machine.py` |
+| موتور اجرا (`aat_exec.engine.ExecutionEngine`): بررسی تطابق کلید idempotency و تصمیم ریسک، idempotency با کلید تصمیم (`trading.decisions.idempotency_key` یکتا؛ تکرار همان `order_id` را بدون ارسال دوباره برمی‌گرداند)، `order_id`/`position_id`/`fill_id` با UUIDv7، ثبت سفارش پیش از فراخوانی venue، `UNKNOWN_SUBMIT` در timeout/خطا بدون هیچ ارسال مجدد و قفل حساب تا reconciliation | تمام‌شده + تست یکپارچه روی PostgreSQL واقعی | `libs/execution/src/aat_exec/{engine,ids,errors}.py`, `tests/integration/test_execution_service.py` |
+| سفارش محافظ خودکار: پس از هر fill ورود (کامل یا جزئی) پوزیشن در `PENDING_PROTECTION` با `stop_price` تصمیم ساخته می‌شود و سفارش `stop` با `reduce_only=true` و کلید مشتق‌شدهٔ `<decision_ref>:sl` فرستاده می‌شود؛ با ack پوزیشن `OPEN_PROTECTED`؛ در رد/ابهام stop، پوزیشن `ERROR_UNPROTECTED` با audit سطح P1 و `flatten` فوری بازار `reduce_only=true` | تمام‌شده + تست یکپارچه (مسیر موفق و مسیر رد stop) | `libs/execution/src/aat_exec/engine.py` |
+| بستن دستی: `POST /internal/execution/positions/{id}/flatten` با سفارش بازار `reduce_only=true` و قیمت مرجع آخرین کندل قابل مشاهده (`ts <= now`, `received_at <= now`؛ نبود کندل 422 `no-reference-price`)؛ ثبت تصمیم `flatten`، محاسبهٔ `realized_pnl` و لغو stop باقی‌مانده در venue پس از بستن پوزیشن؛ تکرار flatten روی پوزیشن بسته 409 | تمام‌شده + تست یکپارچه | `libs/execution/src/aat_exec/engine.py`, `apps/execution/src/aat_exec_service/service.py` |
+| آداپتور Paper قطعی و درون‌حافظه (`PaperBrokerAdapter`): سفارش بازار در قیمت مرجع، limit در صورت عبور یا resting، stop به‌صورت resting تا fill/cancel، idempotency با `client_order_id`، fee اختیاری، پوزیشن خالص از fillها | تمام‌شده + تست واحد | `libs/execution/src/aat_exec/{adapter,paper}.py`, `tests/unit/execution/test_paper_adapter.py` |
+| reconciliation (`run_reconciliation`): حل `UNKNOWN_SUBMIT` از سفارش‌های باز venue (`found` → `ACKNOWLEDGED`/`PARTIALLY_FILLED`/`FILLED`؛ `not_found` → `REJECTED` با کد `RECONCILE_NOT_FOUND`)، مقایسهٔ سفارش‌ها و پوزیشن‌های باز DB با venue و ثبت issueهای P1/P2 در `ops.reconciliation_issues` با audit (بدون تکرار issue حل‌نشده)؛ issue حل‌نشده حساب را برای سفارش جدید قفل می‌کند | تمام‌شده + تست واحد (توابع خالص `diff_open_orders`/`diff_positions`) و تست یکپارچه | `libs/execution/src/aat_exec/{reconcile,engine}.py`, `tests/unit/execution/test_reconcile.py` |
+| restart recovery (`recover_on_startup`): سفارش‌های `SUBMITTING` به `UNKNOWN_SUBMIT` می‌روند (بدون ارسال مجدد) و reconciliation اجرا می‌شود؛ هر پوزیشن باز بدون stop فعال `reduce_only` در venue، issue P1 `POSITION_UNPROTECTED` می‌گیرد و فوراً flatten می‌شود | تمام‌شده + تست یکپارچه | `libs/execution/src/aat_exec/engine.py` |
+| قواعد خروج قطعی (`aat_exec.monitoring.evaluate_position`): stop hit، target hit و trailing بر پایهٔ ATR فقط در جهت کاهش ریسک و پس از شرط `activate_after_rr` | تمام‌شده + تست واحد | `libs/execution/src/aat_exec/monitoring.py`, `tests/unit/execution/test_monitoring.py` |
+| سرویس مستقل `apps/execution` (پکیج `aat_exec_service`) با endpointهای داخلی بخش ۴ سند ۰۳: `POST /internal/execution/orders` (هدر اجباری `Idempotency-Key` برابر `decision_ref`، بررسی امضا و سن تصمیم با `RISK_SIGNING_KEY` و `DECISION_MAX_AGE_S`/`EXIT_DECISION_MAX_AGE_S`، پاسخ 202)، `POST /internal/execution/positions/{id}/flatten`، `GET /internal/execution/health`؛ endpointهای کمکی `POST /internal/execution/reconcile` و `/recover`؛ توکن سرویس اختیاری `INTERNAL_SERVICE_TOKEN`؛ خطاها RFC 7807 | تمام‌شده + تست یکپارچه روی PostgreSQL واقعی | `apps/execution/src/aat_exec_service/{service,schemas,settings}.py` |
+| اتصال به فاز ۴: `RiskContext.open_positions` از `trading.positions` بارگذاری می‌شود (notional و open_risk با `contract_size` و نرخ FX قابل مشاهده)؛ `GET /api/v1/portfolios/{id}/positions` از همان جدول می‌خواند | تمام‌شده + تست یکپارچه | `libs/risk_kernel/src/aat_risk/context_loader.py`, `tests/integration/test_execution_service.py` |
+| چک‌ها: `ruff check/format`, `mypy --strict` (۱۵۰ فایل، ۰ خطا)، `lint-imports` (۱۱ قرارداد)، `pytest tests` کامل سبز | تمام‌شده | `pyproject.toml` |
+
+تصمیم‌های اجرایی این برش در `docs/adr/0008-execution-service-and-trading-tables.md` ثبت شد.
+
+باقی‌ماندهٔ فاز ۵:
+- adapterهای واقعی Paper (Alpaca paper، OANDA demo، Kraken test/paper) با `@pytest.mark.venue`؛ فعلاً فقط adapter قطعی درون‌حافظه و venue شبیه‌ساز تست‌ها هست.
+- دورهٔ پیوستهٔ Paper (پیشنهاد ۳۰ روز) طبق شرط خروج فاز ۸؛ اجرای زمان‌بندی‌شدهٔ reconciliation/recovery هر ۶۰ ثانیه و در استارت.
+- ثبت ردیف `trading.fills` از روی venue در reconciliation وقتی fill جزئی از سفارش باز در venue پیدا شود.
+- گزارش خودکار connectivity به risk-kernel (`/internal/risk/connectivity`) و mTLS شبکهٔ داخلی.
+- خوشهٔ همبستگی و اسپرد در `RiskContext`.
+- endpointهای عمومی بخش ۲٫۷ سند ۰۳ (`/orders`, `/positions`, `/trades`, cancel/flatten) در `apps/api`.
+
+## فاز ۶
+
+شروع نشده است.

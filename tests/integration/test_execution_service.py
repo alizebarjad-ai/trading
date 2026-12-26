@@ -1,0 +1,707 @@
+"""Integration tests for the Execution internal service on real PostgreSQL (docs/03 §4, docs/05)."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from aat_core.contracts.risk import RiskDecision, TradeIntent
+from aat_core.contracts.signing import sign_decision
+from aat_exec.adapter import (
+    OrderRequest,
+    VenueAck,
+    VenueFill,
+    VenueOrderView,
+    VenuePositionView,
+    VenueTimeout,
+)
+from aat_exec.paper import PaperBrokerAdapter
+from aat_exec_service.service import create_app
+from aat_exec_service.settings import Settings
+from fastapi.testclient import TestClient
+from sqlalchemy import Engine, text
+
+TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not TEST_DB_URL, reason="AAT_TEST_DATABASE_URL is not set"),
+]
+
+AAPL_ID = "0194a0b1-0000-7000-8000-000000000201"
+NOW = datetime(2026, 12, 24, 15, 0, 5, tzinfo=UTC)
+BAR_TS = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
+KEY = b"execution-service-integration-key"
+
+
+@pytest.fixture(scope="module")
+def engine() -> Iterator[Engine]:
+    assert TEST_DB_URL is not None
+    from aat_core.db.session import make_engine
+    from alembic import command
+    from alembic.config import Config
+
+    os.environ["AAT_MIGRATION_DATABASE_URL"] = TEST_DB_URL
+    command.upgrade(Config("infra/migrations/alembic.ini"), "head")
+    eng = make_engine(TEST_DB_URL)
+    yield eng
+    eng.dispose()
+
+
+class ScriptedAdapter:
+    """Deterministic broker adapter driven by a list of submit behaviors."""
+
+    venue = "paper"
+
+    def __init__(self, behaviors: list[str] | None = None) -> None:
+        self.behaviors = list(behaviors or [])
+        self.requests: list[OrderRequest] = []
+        self.venue_open: tuple[VenueOrderView, ...] = ()
+        self.venue_positions: tuple[VenuePositionView, ...] = ()
+        self._sequence = 0
+
+    def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
+        del now
+        self.requests.append(request)
+        behavior = self.behaviors.pop(0) if self.behaviors else "fill"
+        self._sequence += 1
+        venue_id = f"script-{self._sequence}"
+        if behavior == "timeout":
+            raise VenueTimeout("no ack")
+        if behavior == "reject":
+            return VenueAck(venue_order_id=venue_id, state="REJECTED", reject_code="VENUE_REJECTED")
+        if behavior == "ack":
+            return VenueAck(venue_order_id=venue_id, state="ACKNOWLEDGED")
+        price = request.reference_price if request.reference_price is not None else Decimal("100")
+        fill = VenueFill(venue_fill_id=f"{venue_id}-fill", quantity=request.quantity, price=price)
+        return VenueAck(venue_order_id=venue_id, state="FILLED", fill=fill)
+
+    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+        del client_order_id, now
+        return False
+
+    def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
+        del account_ref
+        return self.venue_open
+
+    def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
+        del account_ref
+        return self.venue_positions
+
+    def connected(self) -> bool:
+        return True
+
+
+def _settings(token: str | None = None) -> Settings:
+    data: dict[str, Any] = {
+        "AAT_ENV": "dev",
+        "DATABASE_URL": TEST_DB_URL,
+        "RISK_SIGNING_KEY": KEY.decode(),
+    }
+    if token is not None:
+        data["INTERNAL_SERVICE_TOKEN"] = token
+    return Settings(**data)  # type: ignore[arg-type]
+
+
+def _client(engine: Engine, adapter: Any, *, now: datetime = NOW) -> TestClient:
+    app = create_app(
+        _settings(),
+        engine=engine,
+        adapter=adapter,
+        signing_key=KEY,
+        now_fn=lambda: now,
+    )
+    return TestClient(app)
+
+
+def _seed_market(engine: Engine) -> None:
+    ingest_run_id = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.ingest_runs (ingest_run_id, dataset, source, started_at, "
+                "finished_at, rows_written, data_version, status) "
+                "VALUES (:id, 'bars', 'pytest', :ts, :ts, 1, 'v-test', 'success')"
+            ),
+            {"id": ingest_run_id, "ts": BAR_TS},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.bars (instrument_id, timeframe, ts, open, high, low, close, "
+                "volume, source, ingest_run_id, received_at) "
+                "VALUES (:iid, '1h', :ts, 148, 152, 147, 150, 5000000, 'pytest', :rid, :received) "
+                "ON CONFLICT (instrument_id, timeframe, ts) DO UPDATE SET "
+                "close = EXCLUDED.close, received_at = EXCLUDED.received_at"
+            ),
+            {"iid": AAPL_ID, "ts": BAR_TS, "rid": ingest_run_id, "received": BAR_TS},
+        )
+
+
+def _seed_portfolio(engine: Engine) -> dict[str, str]:
+    investor_id = str(uuid4())
+    portfolio_id = str(uuid4())
+    account_id = str(uuid4())
+    strategy_id = str(uuid4())
+    deployment_id = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO core.investors (investor_id, kind, display_name, country) "
+                "VALUES (:id, 'self', 'Exec Test', 'DE')"
+            ),
+            {"id": investor_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO core.portfolios (portfolio_id, investor_id, name, mode, status) "
+                "VALUES (:pid, :iid, 'Exec Test', 'paper', 'active')"
+            ),
+            {"pid": portfolio_id, "iid": investor_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO core.accounts (account_id, portfolio_id, venue, venue_account_ref, "
+                "asset_classes, base_currency, credentials_ref, status) "
+                "VALUES (:aid, :pid, 'paper', :ref, '{equity}', 'USD', 'vault://test', 'enabled')"
+            ),
+            {"aid": account_id, "pid": portfolio_id, "ref": account_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO strategy.strategies (strategy_id, name, family, asset_class, origin) "
+                "VALUES (:sid, 'Exec Trend', 'trend_following', 'equity', 'human')"
+            ),
+            {"sid": strategy_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO strategy.strategy_versions (strategy_id, version, code_hash, entrypoint, "
+                "params_schema, manifest, status, created_by) "
+                "VALUES (:sid, 1, 'hash-exec', 'strategy:generate', '{}'::jsonb, '{}'::jsonb, "
+                "'paper', 'pytest')"
+            ),
+            {"sid": strategy_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO strategy.deployments (deployment_id, strategy_id, version, portfolio_id, "
+                "mode, params, status, activated_by, activated_at) "
+                "VALUES (:did, :sid, 1, :pid, 'paper', '{}'::jsonb, 'active', 'pytest', :at)"
+            ),
+            {"did": deployment_id, "sid": strategy_id, "pid": portfolio_id, "at": BAR_TS},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO risk.daily_state (portfolio_id, trading_day, start_equity, realized_pnl, "
+                "unrealized_pnl, peak_equity, open_risk, halted) "
+                "VALUES (:pid, :day, 100000, 0, 0, 100000, 0, FALSE) "
+                "ON CONFLICT (portfolio_id, trading_day) DO UPDATE SET halted = FALSE"
+            ),
+            {"pid": portfolio_id, "day": NOW.date()},
+        )
+    return {
+        "investor_id": investor_id,
+        "portfolio_id": portfolio_id,
+        "account_id": account_id,
+        "strategy_id": strategy_id,
+    }
+
+
+def _intent(ids: dict[str, str], **overrides: Any) -> TradeIntent:
+    data: dict[str, Any] = {
+        "portfolio_id": ids["portfolio_id"],
+        "account_id": ids["account_id"],
+        "mode": "paper",
+        "strategy_id": ids["strategy_id"],
+        "strategy_version": 1,
+        "instrument_id": AAPL_ID,
+        "side": "buy",
+        "intent_type": "entry",
+        "signal_bar_ts": BAR_TS,
+        "entry_ref_price": "150",
+        "stop_price": "147",
+        "as_of": NOW,
+    }
+    data.update(overrides)
+    return TradeIntent.model_validate(data)
+
+
+def _decision_for(
+    intent: TradeIntent,
+    *,
+    verdict: str = "approve",
+    quantity: str | None = "83.33",
+    decided_at: datetime = NOW,
+) -> RiskDecision:
+    decision = RiskDecision(
+        risk_decision_id=uuid4(),
+        decision_ref=intent.idempotency_key,
+        portfolio_id=intent.portfolio_id,
+        account_id=intent.account_id,
+        mode=intent.mode,
+        policy_id=uuid4(),
+        verdict=verdict,  # type: ignore[arg-type]
+        reason_codes=["R007_DAILY_LOSS_LIMIT"] if verdict == "reject" else [],
+        approved_quantity=Decimal(quantity) if verdict != "reject" and quantity else None,
+        checks=[],
+        decided_at=decided_at,
+        signature="placeholder",
+    )
+    return sign_decision(decision, KEY)
+
+
+def _body(intent: TradeIntent, decision: RiskDecision, **order: Any) -> dict[str, Any]:
+    order_spec: dict[str, Any] = {"order_type": "market", "time_in_force": "GTC", "reduce_only": False}
+    order_spec.update(order)
+    return {
+        "schema_version": "1.0",
+        "risk_decision": decision.model_dump(mode="json"),
+        "intent": intent.model_dump(mode="json"),
+        "order": order_spec,
+    }
+
+
+def _order_rows(engine: Engine, ids: dict[str, str]) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT o.order_id, o.state, o.order_type, o.side, o.quantity, o.filled_quantity, "
+                    "o.reduce_only, o.stop_price, o.venue_order_id, d.intent_type "
+                    "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                    "JOIN core.accounts a ON a.account_id = o.account_id "
+                    "WHERE a.portfolio_id = :pid ORDER BY o.order_id"
+                ),
+                {"pid": ids["portfolio_id"]},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(r) for r in rows]
+
+
+def _positions(engine: Engine, ids: dict[str, str]) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT position_id, state, quantity, avg_entry_price, stop_price, "
+                    "take_profit_price, realized_pnl, side FROM trading.positions "
+                    "WHERE portfolio_id = :pid ORDER BY opened_at"
+                ),
+                {"pid": ids["portfolio_id"]},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(r) for r in rows]
+
+
+def test_order_happy_path_places_protective_stop(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = PaperBrokerAdapter()
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    response = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert response.status_code == 202, response.text
+    body = response.json()
+    assert body["state"] == "FILLED"
+    assert body["idempotent_replay"] is False
+
+    orders = _order_rows(engine, ids)
+    assert len(orders) == 2
+    entry = next(o for o in orders if not o["reduce_only"])
+    protective = next(o for o in orders if o["reduce_only"])
+    assert entry["state"] == "FILLED"
+    assert Decimal(str(entry["filled_quantity"])) == Decimal("83.33")
+    assert protective["order_type"] == "stop"
+    assert protective["side"] == "sell"
+    assert protective["state"] == "ACKNOWLEDGED"
+    assert Decimal(str(protective["stop_price"])) == Decimal("147")
+
+    positions = _positions(engine, ids)
+    assert len(positions) == 1
+    assert positions[0]["state"] == "OPEN_PROTECTED"
+    assert Decimal(str(positions[0]["quantity"])) == Decimal("83.33")
+    assert Decimal(str(positions[0]["stop_price"])) == Decimal("147")
+
+    venue_open = adapter.open_orders(ids["account_id"])
+    assert len(venue_open) == 1
+    assert venue_open[0].client_order_id == f"{decision.decision_ref}:sl"
+    assert venue_open[0].reduce_only is True
+
+    with engine.connect() as conn:
+        events = conn.execute(
+            text("SELECT event_type FROM trading.order_events WHERE order_id = :id ORDER BY seq"),
+            {"id": str(entry["order_id"])},
+        ).all()
+        audit_actions = {
+            str(r[0])
+            for r in conn.execute(
+                text("SELECT DISTINCT action FROM audit.events WHERE subject_type IN ('order','position')")
+            ).all()
+        }
+        outbox = {str(r[0]) for r in conn.execute(text("SELECT DISTINCT subject FROM ops.outbox")).all()}
+    assert [str(e[0]) for e in events] == ["CREATED", "SENT", "ACKED", "FILLED"]
+    assert {
+        "order.created",
+        "order.sent",
+        "order.acked",
+        "order.fill.recorded",
+        "position.opened",
+        "order.protective.created",
+        "position.protected",
+    } <= audit_actions
+    assert {"trading.order.state_changed", "trading.fill.recorded", "trading.position.changed"} <= outbox
+
+
+def test_idempotent_replay_returns_same_order_without_second_venue_order(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = PaperBrokerAdapter()
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    body = _body(intent, decision)
+    headers = {"Idempotency-Key": decision.decision_ref}
+    first = client.post("/internal/execution/orders", json=body, headers=headers)
+    assert first.status_code == 202
+    second = client.post("/internal/execution/orders", json=body, headers=headers)
+    assert second.status_code == 202
+    assert second.json()["order_id"] == first.json()["order_id"]
+    assert second.json()["idempotent_replay"] is True
+    assert len(_order_rows(engine, ids)) == 2
+
+
+def test_unknown_submit_never_resends_and_locks_account_until_reconciled(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["timeout"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    response = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["state"] == "UNKNOWN_SUBMIT"
+    assert len(adapter.requests) == 1
+    order_id = response.json()["order_id"]
+
+    # A new entry on the same account is blocked while the order is unknown.
+    next_bar = BAR_TS + timedelta(hours=1)
+    intent2 = _intent(ids, signal_bar_ts=next_bar)
+    decision2 = _decision_for(intent2)
+    blocked = client.post(
+        "/internal/execution/orders",
+        json=_body(intent2, decision2),
+        headers={"Idempotency-Key": decision2.decision_ref},
+    )
+    assert blocked.status_code == 409
+    assert (
+        "account-locked" in blocked.headers["content-type"]
+        or "problem+json" in blocked.headers["content-type"]
+    )
+    assert len(adapter.requests) == 1  # never resent
+
+    # Reconciliation finds the order at the venue -> ACKNOWLEDGED and unlocks.
+    adapter.venue_open = (
+        VenueOrderView(
+            client_order_id=order_id,
+            venue_order_id="venue-found-1",
+            state="ACKNOWLEDGED",
+            quantity=Decimal("83.33"),
+            filled_quantity=Decimal("0"),
+            symbol="AAPL",
+        ),
+    )
+    reconcile = client.post("/internal/execution/reconcile")
+    assert reconcile.status_code == 200, reconcile.text
+    assert reconcile.json()["unknown_resolved"] >= 1
+    rows = _order_rows(engine, ids)
+    assert rows[0]["state"] == "ACKNOWLEDGED"
+    assert rows[0]["venue_order_id"] == "venue-found-1"
+
+    # Reconciliation not found -> REJECTED with RECONCILE_NOT_FOUND on a fresh unknown order.
+    adapter.venue_open = ()
+    adapter.behaviors = ["timeout"]
+    intent3 = _intent(ids, signal_bar_ts=next_bar + timedelta(hours=1))
+    decision3 = _decision_for(intent3)
+    unknown_again = client.post(
+        "/internal/execution/orders",
+        json=_body(intent3, decision3),
+        headers={"Idempotency-Key": decision3.decision_ref},
+    )
+    assert unknown_again.status_code == 202, unknown_again.text
+    assert unknown_again.json()["state"] == "UNKNOWN_SUBMIT"
+    reconcile2 = client.post("/internal/execution/reconcile")
+    assert reconcile2.status_code == 200
+    latest = _order_rows(engine, ids)
+    states = [r["state"] for r in latest if str(r["order_id"]) == unknown_again.json()["order_id"]]
+    assert states == ["REJECTED"]
+    with engine.connect() as conn:
+        last_event = conn.execute(
+            text(
+                "SELECT event_type FROM trading.order_events WHERE order_id = :id ORDER BY seq DESC LIMIT 1"
+            ),
+            {"id": unknown_again.json()["order_id"]},
+        ).scalar()
+    assert last_event == "RECONCILE_NOT_FOUND"
+
+
+def test_protective_stop_failure_flattens_position(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["fill", "reject", "fill"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    response = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["state"] == "FILLED"
+    assert len(adapter.requests) == 3
+    # Entry, protective stop (rejected), immediate reduce_only flatten.
+    assert adapter.requests[1].order_type == "stop"
+    assert adapter.requests[1].reduce_only is True
+    assert adapter.requests[2].reduce_only is True
+    assert adapter.requests[2].order_type == "market"
+
+    orders = _order_rows(engine, ids)
+    assert len(orders) == 3
+    protective = next(o for o in orders if o["order_type"] == "stop")
+    flatten_order = next(o for o in orders if o["order_type"] == "market" and o["reduce_only"])
+    assert protective["state"] == "REJECTED"
+    assert flatten_order["state"] == "FILLED"
+
+    positions = _positions(engine, ids)
+    assert len(positions) == 1
+    assert positions[0]["state"] == "CLOSED"
+    assert Decimal(str(positions[0]["quantity"])) == 0
+
+    with engine.connect() as conn:
+        actions = {str(r[0]) for r in conn.execute(text("SELECT DISTINCT action FROM audit.events")).all()}
+    assert "position.protection_failed" in actions
+
+
+def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = PaperBrokerAdapter()
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    positions = _positions(engine, ids)
+    position_id = str(positions[0]["position_id"])
+
+    flat = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert flat.status_code == 202, flat.text
+    assert flat.json()["state"] == "FILLED"
+    positions = _positions(engine, ids)
+    assert positions[0]["state"] == "CLOSED"
+    assert Decimal(str(positions[0]["quantity"])) == 0
+    assert Decimal(str(positions[0]["realized_pnl"])) == Decimal("0")
+
+    # Protective stop is canceled once the position closes.
+    orders = _order_rows(engine, ids)
+    protective = next(o for o in orders if o["order_type"] == "stop")
+    assert protective["state"] == "CANCELED"
+    assert adapter.open_orders(ids["account_id"]) == ()
+
+    # Flattening a closed position is rejected.
+    again = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert again.status_code == 409
+
+    missing = client.post(f"/internal/execution/positions/{uuid4()}/flatten")
+    assert missing.status_code == 404
+
+
+def test_reconciliation_reports_position_mismatch_and_health(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    paper = PaperBrokerAdapter()
+    client = _client(engine, paper)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+
+    # A different adapter instance sees no positions at the venue -> mismatch issue.
+    other = ScriptedAdapter()
+    client2 = _client(engine, other)
+    reconcile = client2.post("/internal/execution/reconcile")
+    assert reconcile.status_code == 200
+    assert reconcile.json()["issues"] >= 1
+    with engine.connect() as conn:
+        issues = conn.execute(
+            text(
+                "SELECT issue_type, severity FROM ops.reconciliation_issues "
+                "WHERE account_id = :aid AND resolved_at IS NULL"
+            ),
+            {"aid": ids["account_id"]},
+        ).all()
+    assert any(str(r[0]) == "POSITION_MISSING_AT_VENUE" and str(r[1]) == "P1" for r in issues)
+
+    health = client2.get("/internal/execution/health")
+    assert health.status_code == 200
+    snapshot = health.json()
+    assert snapshot["venue"] == "paper"
+    assert snapshot["open_positions"] >= 1
+    assert snapshot["unresolved_issues"] >= 1
+
+
+def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    paper = PaperBrokerAdapter()
+    client = _client(engine, paper)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    position_id = str(_positions(engine, ids)[0]["position_id"])
+
+    # Fresh adapter = venue lost its resting stop; recovery must flatten.
+    lost_venue = ScriptedAdapter(behaviors=["fill"])
+    client2 = _client(engine, lost_venue)
+    recover = client2.post("/internal/execution/recover")
+    assert recover.status_code == 200, recover.text
+    assert recover.json()["extra"]["unprotected_positions"] >= 1
+    assert recover.json()["extra"]["flattened_positions"] >= 1
+    positions = _positions(engine, ids)
+    assert positions[0]["state"] == "CLOSED"
+    with engine.connect() as conn:
+        issue = conn.execute(
+            text(
+                "SELECT issue_type FROM ops.reconciliation_issues WHERE account_id = :aid "
+                "AND issue_type = 'POSITION_UNPROTECTED' AND subject_id = :s"
+            ),
+            {"aid": ids["account_id"], "s": position_id},
+        ).first()
+    assert issue is not None
+
+
+def test_request_validation_errors(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter()
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+
+    missing_key = client.post("/internal/execution/orders", json=_body(intent, decision))
+    assert missing_key.status_code == 422
+    assert missing_key.headers["content-type"].startswith("application/problem+json")
+    assert "idempotency-key-required" in missing_key.json()["type"]
+
+    mismatched = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": "wrong-key"},
+    )
+    assert mismatched.status_code == 422
+    assert "idempotency-key-mismatch" in mismatched.json()["type"]
+
+    tampered = decision.model_dump(mode="json")
+    tampered["signature"] = "hmac-sha256:" + "0" * 64
+    bad_sig = client.post(
+        "/internal/execution/orders",
+        json={
+            "schema_version": "1.0",
+            "risk_decision": tampered,
+            "intent": intent.model_dump(mode="json"),
+            "order": {"order_type": "market", "time_in_force": "GTC", "reduce_only": False},
+        },
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert bad_sig.status_code == 422
+    assert "decision-invalid" in bad_sig.json()["type"]
+    assert bad_sig.json()["detail"] == "SIGNATURE_INVALID"
+
+    stale_intent = _intent(ids, signal_bar_ts=BAR_TS + timedelta(hours=2))
+    stale = _decision_for(stale_intent, decided_at=NOW - timedelta(seconds=40))
+    expired = client.post(
+        "/internal/execution/orders",
+        json=_body(stale_intent, stale),
+        headers={"Idempotency-Key": stale.decision_ref},
+    )
+    assert expired.status_code == 422
+    assert expired.json()["detail"] == "DECISION_EXPIRED"
+
+    rejected_intent = _intent(ids, signal_bar_ts=BAR_TS + timedelta(hours=3))
+    rejected = _decision_for(rejected_intent, verdict="reject", quantity=None)
+    rejected_resp = client.post(
+        "/internal/execution/orders",
+        json=_body(rejected_intent, rejected),
+        headers={"Idempotency-Key": rejected.decision_ref},
+    )
+    assert rejected_resp.status_code == 422
+    assert "risk-rejected" in rejected_resp.json()["type"]
+
+    exit_intent = _intent(ids, intent_type="exit", side="sell", signal_bar_ts=BAR_TS + timedelta(hours=4))
+    exit_decision = _decision_for(exit_intent)
+    exit_resp = client.post(
+        "/internal/execution/orders",
+        json=_body(exit_intent, exit_decision),
+        headers={"Idempotency-Key": exit_decision.decision_ref},
+    )
+    assert exit_resp.status_code == 422
+    assert "exit-requires-reduce-only" in exit_resp.json()["type"]
+    assert adapter.requests == []
+
+
+def test_risk_context_includes_open_position(engine: Engine) -> None:
+    from aat_risk.context_loader import load_risk_context
+
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = PaperBrokerAdapter()
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+
+    probe_intent = _intent(ids, signal_bar_ts=BAR_TS + timedelta(hours=5))
+    ctx = load_risk_context(engine, probe_intent, now=NOW, environment="dev")
+    assert len(ctx.open_positions) == 1
+    position = ctx.open_positions[0]
+    assert position.symbol == "AAPL"
+    assert position.side == "long"
+    assert position.quantity == Decimal("83.33")
+    assert position.notional == Decimal("83.33") * Decimal("150")
+    assert position.open_risk == Decimal("83.33") * Decimal("3")

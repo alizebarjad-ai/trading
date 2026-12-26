@@ -114,8 +114,19 @@ def create_policy(
     approved_by: str,
     portfolio_id: UUID | None = None,
     effective_from: datetime | None = None,
+    second_approver: str | None = None,
+    reason: str | None = None,
 ) -> tuple[UUID, int]:
-    """Append a new policy version (never edit in place, docs/06 §1)."""
+    """Append a new policy version (never edit in place, docs/06 §1).
+
+    When `second_approver` is supplied it must differ from `approved_by`
+    (four-eyes, docs/03 §6) and a reason is required.
+    """
+    if second_approver is not None:
+        if not second_approver.strip() or second_approver == approved_by:
+            raise KillSwitchError("policy change needs two distinct approvers")
+        if reason is None or not reason.strip():
+            raise KillSwitchError("reason is required")
     policy_id = uuid4()
     with engine.begin() as conn:
         current = conn.execute(
@@ -140,15 +151,90 @@ def create_policy(
                 "by": approved_by,
             },
         )
+        audit_payload: dict[str, Any] = {
+            "portfolio_id": str(portfolio_id) if portfolio_id else None,
+            "version": version,
+        }
+        if second_approver is not None:
+            audit_payload["approval_chain"] = [approved_by, second_approver]
+            audit_payload["reason"] = reason
         _append_audit(
             conn,
             actor=f"user:{approved_by}" if not approved_by.startswith("system:") else approved_by,
             action="risk.policy.changed",
             subject_type="risk_policy",
             subject_id=str(policy_id),
-            payload={"portfolio_id": str(portfolio_id) if portfolio_id else None, "version": version},
+            payload=audit_payload,
         )
     return policy_id, version
+
+
+def list_policies(engine: Engine, portfolio_id: UUID | None = None) -> list[dict[str, Any]]:
+    """Policy versions visible for a portfolio: its own versions plus the global ones."""
+    with engine.connect() as conn:
+        if portfolio_id is None:
+            rows = conn.execute(
+                text(
+                    "SELECT policy_id, portfolio_id, version, effective_from, params, approved_by, created_at "
+                    "FROM core.risk_policies WHERE portfolio_id IS NULL ORDER BY version DESC"
+                )
+            ).mappings()
+        else:
+            rows = conn.execute(
+                text(
+                    "SELECT policy_id, portfolio_id, version, effective_from, params, approved_by, created_at "
+                    "FROM core.risk_policies WHERE portfolio_id IS NULL OR portfolio_id = :pid "
+                    "ORDER BY (portfolio_id IS NULL), version DESC"
+                ),
+                {"pid": str(portfolio_id)},
+            ).mappings()
+        out: list[dict[str, Any]] = []
+        for row in rows.all():
+            params = row["params"]
+            if isinstance(params, str):
+                params = json.loads(params)
+            out.append(
+                {
+                    "policy_id": UUID(str(row["policy_id"])),
+                    "portfolio_id": UUID(str(row["portfolio_id"])) if row["portfolio_id"] else None,
+                    "version": int(row["version"]),
+                    "effective_from": row["effective_from"],
+                    "params": dict(params),
+                    "approved_by": str(row["approved_by"]),
+                    "created_at": row["created_at"],
+                }
+            )
+    return out
+
+
+def load_daily_state(engine: Engine, portfolio_id: UUID, trading_day: date) -> dict[str, Any] | None:
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT start_equity, realized_pnl, unrealized_pnl, peak_equity, open_risk, halted "
+                    "FROM risk.daily_state WHERE portfolio_id = :pid AND trading_day = :day"
+                ),
+                {"pid": str(portfolio_id), "day": trading_day},
+            )
+            .mappings()
+            .first()
+        )
+    return dict(row) if row is not None else None
+
+
+def auto_halt_reason(decision: RiskDecision) -> str | None:
+    """Automatic halt source for an evaluated decision: R007 daily loss or R008 drawdown."""
+    for check in decision.checks:
+        if check.code == "R007" and (
+            check.detail == "R007_DAILY_LOSS_LIMIT" or check.inputs.get("breach") is True
+        ):
+            return "R007_DAILY_LOSS_LIMIT"
+        if check.code == "R008" and (
+            check.detail == "R008_DRAWDOWN_STOP" or check.inputs.get("breach") is True
+        ):
+            return "R008_DRAWDOWN_STOP"
+    return None
 
 
 def persist_decision(
@@ -214,6 +300,16 @@ def persist_decision(
                     "WHERE portfolio_id = :pid AND trading_day = :day"
                 ),
                 {"pid": str(decision.portfolio_id), "day": day},
+            )
+            # Automatic kill switch source (docs/06 §7): drawdown stop / daily loss.
+            # Triggered in the same transaction; idempotent while already triggered.
+            _trigger_kill_switch_in_tx(
+                conn,
+                scope="portfolio",
+                scope_ref=str(decision.portfolio_id),
+                reason=auto_halt_reason(decision) or "HALT",
+                triggered_by="system",
+                occurred_at=decision.decided_at,
             )
     return decision.risk_decision_id
 
@@ -500,6 +596,63 @@ def release_kill_switch(
             payload={"reason": reason, "second_approver": second_approver},
             occurred_at=now,
         )
+
+
+def report_connectivity(
+    engine: Engine,
+    *,
+    venue: str,
+    connected: bool,
+    reported_at: datetime,
+    detail: dict[str, Any] | None = None,
+    actor: str = "service:execution",
+) -> dict[str, Any]:
+    """Record a venue connectivity report (docs/06 §6). Audit only on state change."""
+    if not venue.strip():
+        raise ValueError("venue is required")
+    when = reported_at
+    payload = json.dumps(detail or {}, sort_keys=True)
+    with engine.begin() as conn:
+        previous = conn.execute(
+            text("SELECT connected FROM risk.connectivity_status WHERE venue = :venue"),
+            {"venue": venue},
+        ).scalar()
+        conn.execute(
+            text(
+                "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
+                "VALUES (:venue, :connected, :at, CAST(:detail AS jsonb)) "
+                "ON CONFLICT (venue) DO UPDATE SET connected = EXCLUDED.connected, "
+                "reported_at = EXCLUDED.reported_at, detail = EXCLUDED.detail"
+            ),
+            {"venue": venue, "connected": connected, "at": when, "detail": payload},
+        )
+        if previous is None or bool(previous) != connected:
+            _append_audit(
+                conn,
+                actor=actor,
+                action="risk.connectivity.changed",
+                subject_type="venue",
+                subject_id=venue,
+                payload={"venue": venue, "connected": connected, "detail": detail or {}},
+                occurred_at=when,
+            )
+    return {"venue": venue, "connected": connected, "reported_at": when}
+
+
+def venue_connectivity(engine: Engine, venue: str) -> dict[str, Any] | None:
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT venue, connected, reported_at, detail FROM risk.connectivity_status "
+                    "WHERE venue = :venue"
+                ),
+                {"venue": venue},
+            )
+            .mappings()
+            .first()
+        )
+    return dict(row) if row is not None else None
 
 
 def active_kill_switches(engine: Engine) -> list[dict[str, Any]]:

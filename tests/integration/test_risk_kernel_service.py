@@ -523,3 +523,92 @@ def test_multi_portfolio_missing_snapshot_fails_closed(engine: Engine) -> None:
     response = client.post("/internal/risk/evaluate", json=_intent(ids))
     assert response.status_code == 422
     assert response.json()["type"].endswith("/risk-context-unavailable")
+
+
+def test_connectivity_disconnect_blocks_entries_until_reconnect(engine: Engine) -> None:
+    _seed_market(engine)
+    _seed_regime(engine)
+    first = _seed_portfolio(engine)
+    client = _client(engine)
+
+    disconnected = client.post(
+        "/internal/risk/connectivity",
+        json={"venue": "paper", "connected": False, "detail": {"reason": "feed lost"}},
+    )
+    assert disconnected.status_code == 200, disconnected.text
+    assert disconnected.json()["connected"] is False
+    assert disconnected.json()["connectivity_ok"] is False
+
+    rejected = client.post("/internal/risk/evaluate", json=_intent(first)).json()
+    assert rejected["verdict"] == "reject"
+    assert rejected["reason_codes"] == ["R002"]
+
+    future = client.post(
+        "/internal/risk/connectivity",
+        json={"venue": "paper", "connected": True, "reported_at": (NOW + timedelta(seconds=30)).isoformat()},
+    )
+    assert future.status_code == 422
+    assert future.headers["content-type"].startswith("application/problem+json")
+
+    reconnected = client.post("/internal/risk/connectivity", json={"venue": "paper", "connected": True})
+    assert reconnected.status_code == 200
+    assert reconnected.json()["connectivity_ok"] is True
+
+    # fresh portfolio/strategy so the decision ref is new
+    second = _seed_portfolio(engine)
+    approved = client.post("/internal/risk/evaluate", json=_intent(second))
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["verdict"] == "approve"
+
+    with engine.connect() as conn:
+        audit_count = conn.execute(
+            text(
+                "SELECT count(*) FROM audit.events WHERE action = 'risk.connectivity.changed' "
+                "AND subject_id = 'paper'"
+            )
+        ).scalar()
+    assert int(audit_count or 0) >= 2
+
+
+def test_daily_loss_breach_triggers_kill_switch_atomically(engine: Engine) -> None:
+    _seed_market(engine)
+    _seed_regime(engine)
+    ids = _seed_portfolio(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE risk.daily_state SET realized_pnl = -1000 "
+                "WHERE portfolio_id = :pid AND trading_day = :day"
+            ),
+            {"pid": ids["portfolio_id"], "day": NOW.date()},
+        )
+    client = _client(engine)
+
+    decision = client.post("/internal/risk/evaluate", json=_intent(ids)).json()
+    assert decision["verdict"] == "reject"
+    assert decision["reason_codes"] == ["R007"]
+
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT id, state, reason, triggered_by FROM risk.kill_switch "
+                "WHERE scope = 'portfolio' AND scope_ref = :pid AND state = 'triggered'"
+            ),
+            {"pid": ids["portfolio_id"]},
+        ).first()
+        outbox = conn.execute(
+            text(
+                "SELECT count(*) FROM ops.outbox WHERE subject = 'risk.kill_switch.triggered' "
+                "AND payload->>'scope_ref' = :pid"
+            ),
+            {"pid": ids["portfolio_id"]},
+        ).scalar()
+    assert row is not None
+    assert row[2] == "R007_DAILY_LOSS_LIMIT"
+    assert row[3] == "system"
+    assert int(outbox or 0) >= 1
+
+    # same portfolio with a different decision ref now hits the kill switch (R006)
+    blocked = client.post("/internal/risk/evaluate", json=_intent(ids, side="sell", stop_price="153")).json()
+    assert blocked["verdict"] == "reject"
+    assert blocked["reason_codes"] == ["R006"]

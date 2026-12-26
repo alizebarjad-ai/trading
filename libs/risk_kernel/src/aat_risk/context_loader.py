@@ -17,7 +17,7 @@ from aat_core.contracts.risk import TradeIntent
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
-from aat_risk.context import CrossPortfolioState, InstrumentInfo, KillSwitch, RiskContext
+from aat_risk.context import CrossPortfolioState, InstrumentInfo, KillSwitch, OpenPosition, RiskContext
 
 AVG_VOLUME_BARS = 20
 SNAPSHOT_MAX_AGE_SECONDS = 60
@@ -249,6 +249,23 @@ def _fx_rate_quote_to_base(
     raise ContextUnavailable(f"no fx rate {quote_ccy}->{base_currency} visible at {now.isoformat()}")
 
 
+def _load_connectivity(conn: Connection, portfolio_id: UUID) -> bool:
+    """True unless a venue used by this portfolio reported connected=false (docs/06 §6).
+
+    A venue with no report is treated as connected; only an explicit disconnect
+    report turns connectivity off.
+    """
+    rows = conn.execute(
+        text(
+            "SELECT c.connected FROM core.accounts a "
+            "JOIN risk.connectivity_status c ON c.venue = a.venue "
+            "WHERE a.portfolio_id = :pid"
+        ),
+        {"pid": str(portfolio_id)},
+    ).all()
+    return all(bool(row[0]) for row in rows)
+
+
 def _latest_snapshot(
     conn: Connection, portfolio_id: UUID, now: datetime
 ) -> tuple[datetime, Decimal, Decimal] | None:
@@ -327,6 +344,47 @@ def _load_cross_portfolio(
     )
 
 
+def _load_open_positions(
+    conn: Connection, portfolio_id: UUID, base_currency: str, now: datetime
+) -> tuple[OpenPosition, ...]:
+    """Open positions mirrored from execution (trading.positions) for this portfolio."""
+    rows = (
+        conn.execute(
+            text(
+                "SELECT p.instrument_id, i.symbol, i.quote_ccy, i.contract_size, s.family, "
+                "p.strategy_id, p.side, p.quantity, p.avg_entry_price, p.stop_price "
+                "FROM trading.positions p "
+                "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                "LEFT JOIN strategy.strategies s ON s.strategy_id = p.strategy_id "
+                "WHERE p.portfolio_id = :pid AND p.state <> 'CLOSED'"
+            ),
+            {"pid": str(portfolio_id)},
+        )
+        .mappings()
+        .all()
+    )
+    out: list[OpenPosition] = []
+    for row in rows:
+        quantity = Decimal(str(row["quantity"]))
+        contract_size = Decimal(str(row["contract_size"]))
+        avg_price = Decimal(str(row["avg_entry_price"]))
+        stop_price = Decimal(str(row["stop_price"]))
+        fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now)
+        out.append(
+            OpenPosition(
+                instrument_id=UUID(str(row["instrument_id"])),
+                symbol=str(row["symbol"]),
+                family=str(row["family"] or ""),
+                strategy_id=UUID(str(row["strategy_id"])),
+                side=str(row["side"]),
+                quantity=quantity,
+                notional=quantity * avg_price * contract_size * fx,
+                open_risk=quantity * abs(avg_price - stop_price) * contract_size * fx,
+            )
+        )
+    return tuple(out)
+
+
 def load_risk_context(
     engine: Engine,
     intent: TradeIntent,
@@ -355,9 +413,10 @@ def load_risk_context(
         daily = _load_daily_state(conn, intent.portfolio_id, trading_day)
         kill_switches = _load_kill_switches(conn)
         fresh = _fresh_snapshot(conn, intent.portfolio_id, now_utc)
-        fx_rate = _fx_rate_quote_to_base(
-            conn, inst_row["quote_ccy"], str(portfolio["base_currency"]), now_utc
-        )
+        connectivity_ok = _load_connectivity(conn, intent.portfolio_id)
+        base_currency = str(portfolio["base_currency"])
+        fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
+        open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
         instrument = InstrumentInfo(
             symbol=str(inst_row["symbol"]),
             asset_class=str(inst_row["asset_class"]),
@@ -403,12 +462,12 @@ def load_risk_context(
         realized_pnl=realized,
         unrealized_pnl=unrealized,
         peak_equity=Decimal(str(daily["peak_equity"])),
-        open_positions=(),
+        open_positions=open_positions,
         kill_switches=kill_switches,
         correlation_cluster=(),
         seen_idempotency_keys=frozenset(),
         market_open=session_is_open(str(inst_row["asset_class"]), now_utc),
-        connectivity_ok=True,
+        connectivity_ok=connectivity_ok,
         fx_rate_quote_to_base=fx_rate,
         allow_pyramid=False,
         cross_portfolio=cross_portfolio,

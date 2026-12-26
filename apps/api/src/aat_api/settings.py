@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,6 +14,9 @@ class Settings(BaseSettings):
 
     aat_env: Literal["dev", "paper", "live"] = Field(validation_alias="AAT_ENV")
     database_url: str = Field(validation_alias="DATABASE_URL")
+    # Secret for HS256 bearer tokens (docs/03 §6). When unset, protected routes
+    # fail closed with 503 auth-not-configured.
+    api_auth_secret: SecretStr | None = Field(default=None, validation_alias="API_AUTH_SECRET")
     service_name: str = "api"
     api_version: str = "0.1.0"
 

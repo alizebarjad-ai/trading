@@ -9,6 +9,8 @@ members = [
     "aat-crypto",
     "aat-data",
     "aat-equities",
+    "aat-exec",
+    "aat-execution-service",
     "aat-forex",
     "aat-fred",
     "aat-intel",
@@ -29,6 +31,8 @@ version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
     { name = "aat-core" },
+    { name = "aat-portfolio" },
+    { name = "aat-risk" },
     { name = "fastapi" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
@@ -38,6 +42,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aat-core", editable = "libs/core" },
+    { name = "aat-portfolio", editable = "libs/portfolio" },
+    { name = "aat-risk", editable = "libs/risk_kernel" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.4" },
@@ -108,6 +114,44 @@ requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "aat-data", editable = "libs/data" },
     { name = "aat-yahoo", editable = "libs/markets/yahoo" },
+]
+
+[[package]]
+name = "aat-exec"
+version = "0.1.0"
+source = { editable = "libs/execution" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[[package]]
+name = "aat-execution-service"
+version = "0.1.0"
+source = { editable = "apps/execution" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-exec" },
+    { name = "fastapi" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-exec", editable = "libs/execution" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pydantic-settings", specifier = ">=2.4" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [[package]]

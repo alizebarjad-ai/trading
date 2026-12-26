@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from aat_core import SCHEMA_VERSION
@@ -67,6 +67,24 @@ class EmergencyHaltResponse(Contract):
     triggered_at: datetime
     halted_portfolios: list[UUID]
     event_subject: str
+
+
+class ConnectivityRequest(Contract):
+    """Body of POST /internal/risk/connectivity (docs/06 §6)."""
+
+    schema_version: str = SCHEMA_VERSION
+    venue: str = Field(min_length=1)
+    connected: bool
+    reported_at: datetime | None = None
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectivityResponse(Contract):
+    schema_version: str = SCHEMA_VERSION
+    venue: str
+    connected: bool
+    reported_at: datetime
+    connectivity_ok: bool
 
 
 class VerifySignatureResponse(Contract):

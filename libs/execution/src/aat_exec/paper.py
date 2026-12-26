@@ -1,0 +1,215 @@
+"""Deterministic in-memory Paper venue adapter (dev/paper and tests).
+
+Market orders fill immediately at the request reference price. Limit/stop orders
+rest as ACKNOWLEDGED until filled or canceled. Re-submitting the same
+client_order_id returns the stored ack without touching the ledger (idempotency).
+This adapter holds no secret and never touches the network.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from aat_exec.adapter import (
+    OrderRequest,
+    VenueAck,
+    VenueFill,
+    VenueOrderView,
+    VenuePositionView,
+)
+
+
+@dataclass
+class _RestingOrder:
+    request: OrderRequest
+    venue_order_id: str
+    state: str
+    filled_quantity: Decimal = Decimal("0")
+    ack: VenueAck | None = None
+    fill: VenueFill | None = None
+
+
+@dataclass
+class _FillRecord:
+    account_ref: str
+    symbol: str
+    side: str
+    quantity: Decimal
+    price: Decimal
+
+
+@dataclass
+class PaperBrokerAdapter:
+    venue: str = "paper"
+    fee_bps: Decimal = Decimal("0")
+    is_connected: bool = True
+    _orders: dict[str, _RestingOrder] = field(default_factory=dict)
+    _fills: list[_FillRecord] = field(default_factory=list)
+    _sequence: int = 0
+
+    def __post_init__(self) -> None:
+        self.fee_bps = Decimal(self.fee_bps)
+
+    def _next_id(self, prefix: str) -> str:
+        self._sequence += 1
+        return f"{self.venue}-{prefix}-{self._sequence}"
+
+    def set_connected(self, connected: bool) -> None:
+        self.is_connected = connected
+
+    def connected(self) -> bool:
+        return self.is_connected
+
+    def _fee(self, price: Decimal, quantity: Decimal) -> Decimal:
+        return price * quantity * self.fee_bps / Decimal("10000")
+
+    def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
+        del now  # deterministic adapter: no wall-clock dependency
+        existing = self._orders.get(request.client_order_id)
+        if existing is not None and existing.ack is not None:
+            return existing.ack
+        if request.quantity <= 0:
+            ack = VenueAck(
+                venue_order_id=self._next_id("rej"),
+                state="REJECTED",
+                reject_code="INVALID_QUANTITY",
+            )
+            self._orders[request.client_order_id] = _RestingOrder(
+                request, ack.venue_order_id, "REJECTED", ack=ack
+            )
+            return ack
+        if request.order_type == "market":
+            if request.reference_price is None or request.reference_price <= 0:
+                ack = VenueAck(
+                    venue_order_id=self._next_id("rej"),
+                    state="REJECTED",
+                    reject_code="NO_REFERENCE_PRICE",
+                )
+                self._orders[request.client_order_id] = _RestingOrder(
+                    request, ack.venue_order_id, "REJECTED", ack=ack
+                )
+                return ack
+            return self._fill_new(request, request.reference_price)
+        if (
+            request.order_type == "limit"
+            and request.limit_price is not None
+            and request.reference_price is not None
+        ):
+            crosses = (
+                request.reference_price <= request.limit_price
+                if request.side == "buy"
+                else request.reference_price >= request.limit_price
+            )
+            if crosses:
+                return self._fill_new(request, request.limit_price)
+        venue_order_id = self._next_id("ord")
+        ack = VenueAck(venue_order_id=venue_order_id, state="ACKNOWLEDGED")
+        self._orders[request.client_order_id] = _RestingOrder(
+            request, venue_order_id, "ACKNOWLEDGED", ack=ack
+        )
+        return ack
+
+    def _fill_new(self, request: OrderRequest, price: Decimal) -> VenueAck:
+        venue_order_id = self._next_id("ord")
+        fill = VenueFill(
+            venue_fill_id=self._next_id("fill"),
+            quantity=request.quantity,
+            price=price,
+            fee=self._fee(price, request.quantity),
+        )
+        ack = VenueAck(venue_order_id=venue_order_id, state="FILLED", fill=fill)
+        self._orders[request.client_order_id] = _RestingOrder(
+            request, venue_order_id, "FILLED", filled_quantity=request.quantity, ack=ack, fill=fill
+        )
+        self._fills.append(
+            _FillRecord(request.account_ref, request.symbol, request.side, request.quantity, price)
+        )
+        return ack
+
+    def fill_resting(self, client_order_id: str, price: Decimal, *, now: datetime | None = None) -> VenueFill:
+        """Simulate the venue filling a resting stop/limit order."""
+        del now
+        order = self._orders.get(client_order_id)
+        if order is None or order.state not in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}:
+            raise KeyError(f"no resting order {client_order_id}")
+        remaining = order.request.quantity - order.filled_quantity
+        fill = VenueFill(
+            venue_fill_id=self._next_id("fill"),
+            quantity=remaining,
+            price=price,
+            fee=self._fee(price, remaining),
+        )
+        order.state = "FILLED"
+        order.filled_quantity = order.request.quantity
+        order.fill = fill
+        order.ack = VenueAck(venue_order_id=order.venue_order_id, state="FILLED", fill=fill)
+        self._fills.append(
+            _FillRecord(order.request.account_ref, order.request.symbol, order.request.side, remaining, price)
+        )
+        return fill
+
+    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+        del now
+        order = self._orders.get(client_order_id)
+        if order is None or order.state not in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}:
+            return False
+        order.state = "CANCELED"
+        ack = VenueAck(venue_order_id=order.venue_order_id, state="CANCELED")
+        order.ack = ack
+        return True
+
+    def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
+        out: list[VenueOrderView] = []
+        for client_id, order in self._orders.items():
+            if order.request.account_ref != account_ref:
+                continue
+            if order.state not in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}:
+                continue
+            out.append(
+                VenueOrderView(
+                    client_order_id=client_id,
+                    venue_order_id=order.venue_order_id,
+                    state=order.state,
+                    quantity=order.request.quantity,
+                    filled_quantity=order.filled_quantity,
+                    symbol=order.request.symbol,
+                    order_type=order.request.order_type,
+                    reduce_only=order.request.reduce_only,
+                )
+            )
+        return tuple(out)
+
+    def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
+        net: dict[tuple[str, str], Decimal] = {}
+        notional: dict[tuple[str, str], Decimal] = {}
+        for fill in self._fills:
+            if fill.account_ref != account_ref:
+                continue
+            key = (fill.account_ref, fill.symbol)
+            signed = fill.quantity if fill.side == "buy" else -fill.quantity
+            net[key] = net.get(key, Decimal("0")) + signed
+            notional[key] = notional.get(key, Decimal("0")) + fill.price * fill.quantity
+        out: list[VenuePositionView] = []
+        for (_acct, symbol), signed_qty in net.items():
+            if signed_qty == 0:
+                continue
+            # Weighted average fill price (approximation for the paper ledger).
+            key = (account_ref, symbol)
+            total_qty = sum(
+                f.quantity for f in self._fills if f.account_ref == account_ref and f.symbol == symbol
+            )
+            avg = (notional[key] / total_qty).quantize(Decimal("0.00000001"))
+            out.append(
+                VenuePositionView(
+                    symbol=symbol,
+                    side="long" if signed_qty > 0 else "short",
+                    quantity=abs(signed_qty),
+                    avg_entry_price=avg,
+                )
+            )
+        return tuple(out)
+
+    def last_update_at(self) -> datetime:
+        return datetime.now(UTC)

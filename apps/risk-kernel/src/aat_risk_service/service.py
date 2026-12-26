@@ -20,12 +20,15 @@ from aat_risk.store import (
     load_decision,
     load_policy,
     persist_decision,
+    report_connectivity,
 )
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
 from aat_risk_service.schemas import (
+    ConnectivityRequest,
+    ConnectivityResponse,
     EmergencyHaltRequest,
     EmergencyHaltResponse,
     PortfolioCheckRequest,
@@ -316,6 +319,35 @@ def create_app(
             triggered_at=outcome["triggered_at"],
             halted_portfolios=outcome["halted_portfolios"],
             event_subject="risk.kill_switch.triggered",
+        )
+
+    @app.post(
+        f"{INTERNAL_PREFIX}/connectivity",
+        response_model=ConnectivityResponse,
+        dependencies=[Auth],
+    )
+    def connectivity_endpoint(request: ConnectivityRequest) -> ConnectivityResponse:
+        now = clock()
+        reported_at = request.reported_at or now
+        if reported_at.astimezone(UTC) > now.astimezone(UTC):
+            raise ProblemError(
+                status=422,
+                kind="connectivity-invalid",
+                title="Invalid connectivity report",
+                detail="reported_at must not be in the future",
+            )
+        record = report_connectivity(
+            engine,
+            venue=request.venue,
+            connected=request.connected,
+            reported_at=reported_at,
+            detail=request.detail,
+        )
+        return ConnectivityResponse(
+            venue=record["venue"],
+            connected=record["connected"],
+            reported_at=record["reported_at"],
+            connectivity_ok=record["connected"],
         )
 
     @app.post(
