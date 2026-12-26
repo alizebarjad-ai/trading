@@ -141,6 +141,9 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
                     state=_alpaca_state(str(o.get("status", "accepted"))),
                     quantity=Decimal(str(o.get("qty", "0"))),
                     filled_quantity=Decimal(str(o.get("filled_qty", "0"))),
+                    avg_filled_price=Decimal(str(o.get("filled_avg_price")))
+                    if o.get("filled_avg_price")
+                    else None,
                     symbol=str(o.get("symbol", "")),
                     order_type=str(o.get("type", "market")),
                     reduce_only=bool(o.get("reduce_only", False)),

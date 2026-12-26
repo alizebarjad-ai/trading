@@ -26,6 +26,10 @@ from aat_risk.store import (
     release_kill_switch,
     trigger_kill_switch,
 )
+from aat_strategy_lab.research import ResearchConfig, run_research_cycle
+from aat_strategy_lab.store import activate_paper
+from aat_strategy_lab.store import list_strategies as list_strategy_rows
+from aat_strategy_lab.store import transition as transition_strategy
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -782,6 +786,198 @@ def create_app(
                 status=502, kind="execution-error", title="Execution error", detail=str(exc)
             ) from exc
         return result
+
+    # ---------------- docs/03 §2.4 strategy lab ----------------
+
+    @app.get(f"{API_PREFIX}/strategies", response_model=None)
+    def strategies_list(principal: PrincipalDep) -> dict[str, Any]:
+        _ = principal
+        return {"items": list_strategy_rows(db())}
+
+    @app.get(f"{API_PREFIX}/strategies/{{strategy_id}}/versions/{{version}}", response_model=None)
+    def strategy_version_detail(strategy_id: UUID, version: int, principal: PrincipalDep) -> dict[str, Any]:
+        _ = principal
+        eng = db()
+        with eng.connect() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT s.strategy_id, s.name, s.family, s.asset_class, s.origin, s.created_at, "
+                        "v.version, v.code_hash, v.entrypoint, v.params_schema, v.manifest, v.status, "
+                        "v.parent_version, v.created_by, v.created_at AS version_created_at "
+                        "FROM strategy.strategies s JOIN strategy.strategy_versions v "
+                        "ON v.strategy_id = s.strategy_id "
+                        "WHERE s.strategy_id = :sid AND v.version = :v"
+                    ),
+                    {"sid": str(strategy_id), "v": version},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise LookupError(f"strategy version not found: {strategy_id}:{version}")
+        item = dict(row)
+        for key in ("strategy_id",):
+            if item.get(key) is not None:
+                item[key] = str(item[key])
+        for key in ("created_at", "version_created_at"):
+            if item.get(key) is not None and hasattr(item[key], "isoformat"):
+                item[key] = item[key].isoformat()
+        return item
+
+    @app.get(f"{API_PREFIX}/strategies/{{strategy_id}}/versions/{{version}}/backtests", response_model=None)
+    def strategy_backtests(strategy_id: UUID, version: int, principal: PrincipalDep) -> dict[str, Any]:
+        _ = principal
+        eng = db()
+        with eng.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT run_id, strategy_id, version, universe, timeframes, period_start, period_end, "
+                        "data_version, cost_model, params, metrics, equity_curve_ref, is_oos, created_at "
+                        "FROM strategy.backtest_runs WHERE strategy_id = :sid AND version = :v "
+                        "ORDER BY created_at"
+                    ),
+                    {"sid": str(strategy_id), "v": version},
+                )
+                .mappings()
+                .all()
+            )
+        items = []
+        for r in rows:
+            item = dict(r)
+            for key in ("run_id", "strategy_id"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            for key in ("period_start", "period_end", "created_at"):
+                if item.get(key) is not None and hasattr(item[key], "isoformat"):
+                    item[key] = item[key].isoformat()
+            items.append(item)
+        return {"items": items}
+
+    @app.get(f"{API_PREFIX}/strategies/{{strategy_id}}/versions/{{version}}/validations", response_model=None)
+    def strategy_validations(strategy_id: UUID, version: int, principal: PrincipalDep) -> dict[str, Any]:
+        _ = principal
+        eng = db()
+        with eng.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT report_id, strategy_id, version, kind, input_runs, result, passed, created_at "
+                        "FROM strategy.validation_reports WHERE strategy_id = :sid AND version = :v "
+                        "ORDER BY created_at"
+                    ),
+                    {"sid": str(strategy_id), "v": version},
+                )
+                .mappings()
+                .all()
+            )
+        items = []
+        for r in rows:
+            item = dict(r)
+            for key in ("report_id", "strategy_id"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            if item.get("created_at") is not None and hasattr(item["created_at"], "isoformat"):
+                item["created_at"] = item["created_at"].isoformat()
+            if isinstance(item.get("input_runs"), list):
+                item["input_runs"] = [str(x) for x in item["input_runs"]]
+            items.append(item)
+        return {"items": items}
+
+    @app.post(f"{API_PREFIX}/strategies/research-runs", response_model=None, status_code=202)
+    def strategy_research_runs(
+        request: Request, body: dict[str, Any], principal: PrincipalDep
+    ) -> dict[str, Any]:
+        _require(principal, frozenset({"trader", "risk_admin", "admin"}))
+        symbols = body.get("symbols") or []
+        timeframe = str(body.get("timeframe") or "1h")
+        as_of_raw = body.get("as_of")
+        as_of = datetime.fromisoformat(str(as_of_raw).replace("Z", "+00:00")) if as_of_raw else clock()
+        cfg = ResearchConfig(
+            symbols=tuple(str(s) for s in symbols),
+            timeframe=timeframe,
+            as_of=as_of,
+            trials=int(body.get("trials") or 20),
+            persist=True,
+            use_llm=False,
+        )
+        try:
+            result = run_research_cycle(db(), cfg)
+        except Exception as exc:
+            raise ProblemError(
+                status=500, kind="research-run-failed", title="Research run failed", detail=str(exc)
+            ) from exc
+        return result
+
+    @app.post(
+        f"{API_PREFIX}/strategies/{{strategy_id}}/versions/{{version}}/activate",
+        response_model=None,
+        status_code=202,
+    )
+    def strategy_activate(
+        strategy_id: UUID,
+        version: int,
+        body: dict[str, Any],
+        principal: PrincipalDep,
+    ) -> dict[str, Any]:
+        _require(principal, frozenset({"trader", "risk_admin", "admin"}))
+        second = str(body.get("second_approver") or "")
+        if not second or second == principal.sub:
+            raise ProblemError(
+                status=422,
+                kind="activation-invalid",
+                title="Invalid activation",
+                detail="second_approver must be a distinct actor",
+            )
+        portfolio_id = str(body.get("portfolio_id") or "")
+        if not portfolio_id:
+            raise ProblemError(
+                status=422,
+                kind="activation-invalid",
+                title="Invalid activation",
+                detail="portfolio_id is required",
+            )
+        try:
+            deployment_id = activate_paper(
+                db(),
+                strategy_id=str(strategy_id),
+                version=version,
+                portfolio_id=portfolio_id,
+                activated_by=principal.sub,
+                second_approver=second,
+                params=body.get("params"),
+                capital_alloc=body.get("capital_alloc"),
+            )
+        except Exception as exc:
+            raise ProblemError(
+                status=422, kind="activation-failed", title="Activation failed", detail=str(exc)
+            ) from exc
+        return {"deployment_id": deployment_id, "status": "paper"}
+
+    @app.post(
+        f"{API_PREFIX}/strategies/{{strategy_id}}/versions/{{version}}/retire",
+        response_model=None,
+        status_code=202,
+    )
+    def strategy_retire(
+        strategy_id: UUID, version: int, body: dict[str, Any], principal: PrincipalDep
+    ) -> dict[str, Any]:
+        _require(principal, frozenset({"trader", "risk_admin", "admin"}))
+        reason = str(body.get("reason") or "")
+        try:
+            transition_strategy(
+                db(),
+                strategy_id=str(strategy_id),
+                version=version,
+                to_status="retired",
+                actor=principal.sub,
+            )
+        except Exception as exc:
+            raise ProblemError(
+                status=422, kind="retire-failed", title="Retire failed", detail=str(exc)
+            ) from exc
+        return {"strategy_id": str(strategy_id), "version": version, "status": "retired", "reason": reason}
 
     return app
 

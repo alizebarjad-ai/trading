@@ -174,6 +174,7 @@ class PaperBrokerAdapter:
                     state=order.state,
                     quantity=order.request.quantity,
                     filled_quantity=order.filled_quantity,
+                    avg_filled_price=order.fill.price if order.fill is not None else None,
                     symbol=order.request.symbol,
                     order_type=order.request.order_type,
                     reduce_only=order.request.reduce_only,

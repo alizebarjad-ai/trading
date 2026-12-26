@@ -58,6 +58,7 @@ class VenueOrderView:
     symbol: str
     order_type: str = "market"
     reduce_only: bool = False
+    avg_filled_price: Decimal | None = None
 
 
 @dataclass(frozen=True)

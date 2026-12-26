@@ -1143,6 +1143,7 @@ class ExecutionEngine:
             venue_open = self._adapter.open_orders(ref)
             venue_positions = self._adapter.positions(ref)
             summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
+            self._reconcile_fills(account_id, venue_open, now=now)
             with self._engine.connect() as conn:
                 db_open_rows = (
                     conn.execute(
@@ -1253,6 +1254,53 @@ class ExecutionEngine:
                     )
                 resolved += 1
         return resolved
+
+    def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
+        """Record fills observed at the venue (partial or full) that the DB has not yet seen.
+
+        Uses a deterministic venue_fill_id derived from the cumulative filled quantity so
+        repeated reconciliation runs do not create duplicate fills.
+        """
+        applied = 0
+        with self._engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.filled_quantity, o.reduce_only, o.order_type, d.idempotency_key "
+                        "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.account_id = :aid AND o.state IN ('ACKNOWLEDGED','PARTIALLY_FILLED')"
+                    ),
+                    {"aid": str(account_id)},
+                )
+                .mappings()
+                .all()
+            )
+        for r in rows:
+            order_id = UUID(str(r["order_id"]))
+            key = client_order_key(
+                reduce_only=bool(r["reduce_only"]),
+                order_type=str(r["order_type"]),
+                decision_ref=str(r["idempotency_key"]),
+                order_id=str(r["order_id"]),
+            )
+            match = next((v for v in venue_open if v.client_order_id == key), None)
+            if match is None or match.avg_filled_price is None:
+                continue
+            db_filled = Decimal(str(r["filled_quantity"]))
+            if match.filled_quantity <= db_filled:
+                continue
+            delta = match.filled_quantity - db_filled
+            fill = VenueFill(
+                venue_fill_id=f"recon:{order_id}:{match.filled_quantity}",
+                quantity=delta,
+                price=match.avg_filled_price,
+            )
+            try:
+                self._apply_fill(order_id, fill, now=now)
+                applied += 1
+            except Exception:
+                continue
+        return applied
 
     def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:
         inserted = 0
