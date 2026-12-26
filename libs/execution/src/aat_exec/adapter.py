@@ -15,6 +15,10 @@ class VenueTimeout(RuntimeError):
     """
 
 
+class VenueAPIError(RuntimeError):
+    """The venue could not be queried; absence of data is NOT proof of absence."""
+
+
 @dataclass(frozen=True)
 class OrderRequest:
     client_order_id: str

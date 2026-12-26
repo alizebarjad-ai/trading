@@ -18,6 +18,7 @@ from typing import Any
 from aat_exec.adapter import (
     OrderRequest,
     VenueAck,
+    VenueAPIError,
     VenueFill,
     VenueOrderView,
     VenuePositionView,
@@ -98,6 +99,13 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
             "APCA-API-SECRET-KEY": self._api_secret,
         }
 
+    def connected(self) -> bool:
+        try:
+            status, _ = self._request("GET", "/v2/account", headers=self._headers())
+        except VenueTimeout:
+            return False
+        return 200 <= status < 300
+
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         body: dict[str, Any] = {
             "client_order_id": request.client_order_id,
@@ -132,7 +140,9 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         status, data = self._request("GET", "/v2/orders?status=open", headers=self._headers())
-        if status >= 400 or not isinstance(data, list):
+        if status >= 400:
+            raise VenueAPIError(f"alpaca open_orders HTTP {status}")
+        if not isinstance(data, list):
             return ()
         out = []
         for o in data:
@@ -155,7 +165,9 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         status, data = self._request("GET", "/v2/positions", headers=self._headers())
-        if status >= 400 or not isinstance(data, list):
+        if status >= 400:
+            raise VenueAPIError(f"alpaca positions HTTP {status}")
+        if not isinstance(data, list):
             return ()
         out = []
         for p in data:
@@ -207,6 +219,15 @@ class OandaDemoAdapter(_BaseHttpAdapter):
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}"}
 
+    def connected(self) -> bool:
+        if not self._account_id or not self._token:
+            return False
+        try:
+            status, _ = self._request("GET", f"/v3/accounts/{self._account_id}", headers=self._headers())
+        except VenueTimeout:
+            return False
+        return 200 <= status < 300
+
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         units = request.quantity if request.side.lower() == "buy" else -request.quantity
         order_body: dict[str, Any] = {
@@ -251,7 +272,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             "GET", f"/v3/accounts/{self._account_id}/pendingOrders", headers=self._headers()
         )
         if status >= 400:
-            return ()
+            raise VenueAPIError(f"oanda open_orders HTTP {status}")
         out = []
         for o in data.get("orders") or []:
             out.append(
@@ -273,7 +294,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             "GET", f"/v3/accounts/{self._account_id}/positions", headers=self._headers()
         )
         if status >= 400:
-            return ()
+            raise VenueAPIError(f"oanda positions HTTP {status}")
         out = []
         for p in data.get("positions") or []:
             long_units = Decimal(str(p.get("long", {}).get("units", "0")))

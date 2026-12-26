@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
-from aat_core.contracts.risk import RiskCheckResult, RiskDecision, TradeIntent
+from aat_core.contracts.risk import RiskCheckResult, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import verify_decision
 from aat_risk.context_loader import ContextUnavailable, load_risk_context
 from aat_risk.kernel import evaluate, evaluate_decision
@@ -273,6 +273,13 @@ def create_app(
                             kind="decision-ref-conflict",
                             title="Decision reference conflict",
                             detail="decision_ref is already used by another portfolio",
+                        )
+                    if existing.intent_hash is not None and existing.intent_hash != trade_intent_hash(intent):
+                        raise ProblemError(
+                            status=409,
+                            kind="decision-intent-mismatch",
+                            title="Decision intent mismatch",
+                            detail="decision_ref is already used by a different trade intent",
                         )
                     return existing
                 try:

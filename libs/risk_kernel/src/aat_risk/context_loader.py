@@ -256,16 +256,16 @@ def _load_connectivity(conn: Connection, portfolio_id: UUID, now: datetime) -> b
     """
     rows = conn.execute(
         text(
-            "SELECT c.connected, c.reported_at FROM core.accounts a "
-            "JOIN risk.connectivity_status c ON c.venue = a.venue "
+            "SELECT a.account_id, c.connected, c.reported_at FROM core.accounts a "
+            "LEFT JOIN risk.connectivity_status c ON c.venue = a.venue "
             "WHERE a.portfolio_id = :pid"
         ),
         {"pid": str(portfolio_id)},
     ).all()
     if not rows:
         return False
-    for connected, reported_at in rows:
-        if not bool(connected):
+    for _account_id, connected, reported_at in rows:
+        if connected is None or reported_at is None or not bool(connected):
             return False
         age = (_as_utc(now) - _as_utc(reported_at)).total_seconds()
         if age < 0 or age > 300:

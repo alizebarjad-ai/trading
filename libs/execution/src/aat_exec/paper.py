@@ -69,7 +69,10 @@ class PaperBrokerAdapter:
         del now  # deterministic adapter: no wall-clock dependency
         existing = self._orders.get(request.client_order_id)
         if existing is not None and existing.ack is not None:
-            return existing.ack
+            if existing.state in {"CANCELED", "REJECTED", "EXPIRED"}:
+                del self._orders[request.client_order_id]
+            else:
+                return existing.ack
         if request.quantity <= 0:
             ack = VenueAck(
                 venue_order_id=self._next_id("rej"),

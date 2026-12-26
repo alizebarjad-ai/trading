@@ -30,7 +30,14 @@ from pydantic import Field
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
-from aat_exec.adapter import BrokerAdapter, OrderRequest, VenueAck, VenueFill, VenueTimeout
+from aat_exec.adapter import (
+    BrokerAdapter,
+    OrderRequest,
+    VenueAck,
+    VenueAPIError,
+    VenueFill,
+    VenueTimeout,
+)
 from aat_exec.errors import ExecutionError, StaleTransition
 from aat_exec.ids import uuid7
 from aat_exec.reconcile import OrderMirror, PositionMirror, ReconIssue, diff_open_orders, diff_positions
@@ -142,10 +149,7 @@ class ExecutionEngine:
             if existing is not None:
                 row = (
                     conn.execute(
-                        text(
-                            "SELECT order_id, state FROM trading.orders "
-                            "WHERE decision_id = :d AND reduce_only = FALSE"
-                        ),
+                        text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
                         {"d": str(existing["decision_id"])},
                     )
                     .mappings()
@@ -558,6 +562,7 @@ class ExecutionEngine:
                     if PositionState(str(pos_row["state"])) in {
                         PositionState.PENDING_PROTECTION,
                         PositionState.ERROR_UNPROTECTED,
+                        PositionState.OPEN_PROTECTED,
                     }:
                         needs_protection = True
             elif pos_row is not None:
@@ -679,7 +684,22 @@ class ExecutionEngine:
                 .first()
             )
             if existing is not None:
-                if str(existing["state"]) == OrderState.ACKNOWLEDGED.value:
+                existing_state = str(existing["state"])
+                if existing_state == OrderState.ACKNOWLEDGED.value:
+                    existing_qty = conn.execute(
+                        text("SELECT quantity FROM trading.orders WHERE order_id = :id"),
+                        {"id": str(existing["order_id"])},
+                    ).scalar()
+                    position_qty = conn.execute(
+                        text(
+                            "SELECT quantity FROM trading.positions WHERE account_id = :aid "
+                            "AND instrument_id = (SELECT instrument_id FROM trading.decisions WHERE decision_id = :did) "
+                            "AND strategy_id = (SELECT strategy_id FROM trading.decisions WHERE decision_id = :did) "
+                            "AND strategy_version = (SELECT strategy_version FROM trading.decisions WHERE decision_id = :did) "
+                            "AND state <> 'CLOSED' ORDER BY opened_at DESC LIMIT 1"
+                        ),
+                        {"aid": str(entry["account_id"]), "did": str(decision_id)},
+                    ).scalar()
                     position = (
                         conn.execute(
                             text(
@@ -707,7 +727,27 @@ class ExecutionEngine:
                             audit_action="position.protected",
                             payload={"protective_order_id": str(existing["order_id"])},
                         )
-                return
+                    # Resize the protective stop when the position quantity changed.
+                    if (
+                        existing_qty is not None
+                        and position_qty is not None
+                        and Decimal(str(existing_qty)) == Decimal(str(position_qty))
+                    ):
+                        return
+                    # Cancel the stale protective order before replacing it.
+                    self._adapter.cancel(key, now=now)
+                    transition_order_state(
+                        conn,
+                        order_id=UUID(str(existing["order_id"])),
+                        expected=OrderState.ACKNOWLEDGED,
+                        event=OrderEvent.CANCEL_ACK,
+                        occurred_at=now,
+                        audit_action="order.canceled",
+                        payload={"reason": "protective_resize"},
+                    )
+                    prot_order_id = uuid7(now)
+                else:
+                    return
             if entry["stop_price"] is None or entry["entry_ref_price"] is None:
                 return
             stop_price = Decimal(str(entry["stop_price"]))
@@ -994,10 +1034,7 @@ class ExecutionEngine:
             if existing is not None:
                 order = (
                     conn.execute(
-                        text(
-                            "SELECT order_id, state FROM trading.orders "
-                            "WHERE decision_id = :d AND reduce_only = FALSE"
-                        ),
+                        text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
                         {"d": str(existing["decision_id"])},
                     )
                     .mappings()
@@ -1165,8 +1202,19 @@ class ExecutionEngine:
         for acct in accounts:
             account_id = UUID(str(acct["account_id"]))
             ref = str(acct["venue_account_ref"])
-            venue_open = self._adapter.open_orders(ref)
-            venue_positions = self._adapter.positions(ref)
+            try:
+                venue_open = self._adapter.open_orders(ref)
+                venue_positions = self._adapter.positions(ref)
+            except VenueAPIError as exc:
+                issue = ReconIssue(
+                    issue_type="VENUE_API_ERROR",
+                    account_id=account_id,
+                    subject_id=str(account_id),
+                    severity="P1",
+                    detail={"error": str(exc)},
+                )
+                summary["issues"] += self._record_issues(account_id, venue, [issue], now=now)
+                continue
             summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
             self._reconcile_fills(account_id, venue_open, now=now)
             with self._engine.connect() as conn:
