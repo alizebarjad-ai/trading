@@ -1,0 +1,79 @@
+"""Strategy block library metadata (docs/07 §2, §7).
+
+Blocks are code templates, not free-form code. The deterministic generator
+composes a strategy from one of the approved families. Every family uses the
+same allowed imports (math only) and pure incremental indicator logic.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+ALLOWED_FAMILIES = ("trend_following", "momentum", "breakout", "mean_reversion")
+ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto")
+ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
+    "trend_following": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
+    "momentum": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
+    "breakout": ("donchian_channel", "rsi_filter", "atr_stop", "time_stop"),
+    "mean_reversion": ("rsi_reversion", "sma_filter", "atr_stop", "time_stop"),
+}
+
+PARAM_RANGES: dict[str, dict[str, Any]] = {
+    "ema_cross": {
+        "fast": {"type": "int", "low": 5, "high": 20, "default": 10, "step": 1},
+        "slow": {"type": "int", "low": 15, "high": 50, "default": 30, "step": 1},
+        "rsi_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "rsi_buy": {"type": "float", "low": 50.0, "high": 80.0, "default": 75.0, "step": 1.0},
+        "rsi_sell": {"type": "float", "low": 20.0, "high": 50.0, "default": 25.0, "step": 1.0},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 1.0, "high": 4.0, "default": 2.0, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 2.0, "high": 8.0, "default": 4.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 10, "high": 60, "default": 30, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
+    "breakout": {
+        "lookback": {"type": "int", "low": 10, "high": 60, "default": 20, "step": 5},
+        "rsi_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "rsi_buy": {"type": "float", "low": 50.0, "high": 85.0, "default": 80.0, "step": 1.0},
+        "rsi_sell": {"type": "float", "low": 15.0, "high": 50.0, "default": 20.0, "step": 1.0},
+        "ema_exit": {"type": "int", "low": 10, "high": 40, "default": 20, "step": 5},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 1.0, "high": 4.0, "default": 2.0, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 2.0, "high": 8.0, "default": 4.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 10, "high": 60, "default": 30, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
+    "mean_reversion": {
+        "rsi_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "oversold": {"type": "float", "low": 15.0, "high": 40.0, "default": 30.0, "step": 1.0},
+        "overbought": {"type": "float", "low": 60.0, "high": 85.0, "default": 70.0, "step": 1.0},
+        "ma_period": {"type": "int", "low": 20, "high": 100, "default": 50, "step": 5},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 1.0, "high": 4.0, "default": 2.0, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 6.0, "default": 2.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 5, "high": 40, "default": 15, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
+}
+
+FAMILY_TO_TEMPLATE = {
+    "trend_following": "ema_cross",
+    "momentum": "ema_cross",
+    "breakout": "breakout",
+    "mean_reversion": "mean_reversion",
+}
+
+
+def param_schema(template: str) -> dict[str, Any]:
+    """JSON-Schema-like parameter schema from the approved ranges."""
+    ranges = PARAM_RANGES[template]
+    properties: dict[str, Any] = {}
+    defaults: dict[str, Any] = {}
+    for name, spec in ranges.items():
+        properties[name] = {
+            "type": "integer" if spec["type"] == "int" else "number",
+            "minimum": spec["low"],
+            "maximum": spec["high"],
+        }
+        defaults[name] = spec["default"]
+    return {"type": "object", "properties": properties, "default": defaults, "additionalProperties": False}

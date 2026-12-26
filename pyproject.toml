@@ -15,6 +15,7 @@ dev = [
   "mypy>=1.11",
   "import-linter>=2.0",
   "hypothesis>=6.112",
+  "types-PyYAML>=6.0",
 ]
 
 [tool.uv.workspace]
@@ -29,6 +30,7 @@ members = [
   "libs/markets/forex",
   "libs/markets/equities",
   "libs/ml",
+  "libs/strategy_lab",
   "libs/intelligence",
   "apps/api",
 ]
@@ -39,7 +41,7 @@ default-groups = ["dev"]
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-extend-exclude = ["infra/migrations/versions"]
+extend-exclude = ["infra/migrations/versions", "strategies"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
@@ -53,7 +55,7 @@ python_version = "3.12"
 strict = true
 warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
-mypy_path = "$MYPY_CONFIG_FILE_DIR/libs/core:$MYPY_CONFIG_FILE_DIR/libs/intelligence:$MYPY_CONFIG_FILE_DIR/apps/api"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/libs/core:$MYPY_CONFIG_FILE_DIR/libs/intelligence:$MYPY_CONFIG_FILE_DIR/libs/strategy_lab:$MYPY_CONFIG_FILE_DIR/apps/api"
 
 [[tool.mypy.overrides]]
 module = ["langgraph.*", "langgraph"]
@@ -81,6 +83,7 @@ root_packages = [
   "aat_forex",
   "aat_equities",
   "aat_ml",
+  "aat_strategy_lab",
   "aat_intel",
   "aat_api",
 ]
@@ -131,6 +134,12 @@ name = "market engines do not depend on agents, api, or execution"
 type = "forbidden"
 source_modules = ["aat_crypto", "aat_yahoo", "aat_fred", "aat_sec", "aat_news", "aat_forex", "aat_equities"]
 forbidden_modules = ["aat_intel", "aat_api", "aat_risk", "aat_exec", "langgraph"]
+
+[[tool.importlinter.contracts]]
+name = "strategy lab never touches intelligence, risk kernel, execution, or api"
+type = "forbidden"
+source_modules = ["aat_strategy_lab"]
+forbidden_modules = ["aat_intel", "aat_risk", "aat_exec", "aat_api", "langgraph", "openai", "anthropic"]
 
 [[tool.importlinter.contracts]]
 name = "core stays free of LLM/agent frameworks"

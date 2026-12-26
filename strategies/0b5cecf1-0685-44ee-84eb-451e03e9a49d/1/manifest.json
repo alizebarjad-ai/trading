@@ -1,0 +1,23 @@
+{
+  "asset_class": "equity",
+  "entrypoint": "strategy.py:TradingStrategy",
+  "family": "breakout",
+  "generator": "strategy_generator:v1",
+  "name": "auto_breakout_equity",
+  "params": {
+    "atr_period": 14,
+    "atr_stop": 2.0,
+    "ema_exit": 20,
+    "lookback": 20,
+    "max_bars": 30,
+    "risk_per_trade": 0.01,
+    "rsi_buy": 80.0,
+    "rsi_period": 14,
+    "rsi_sell": 20.0,
+    "take_profit_atr": 4.0
+  },
+  "rationale": "{\"family\": \"breakout\", \"hypothesis\": {\"avg_total_return\": 30.749998905503848, \"avg_trend_fraction\": 0.2733333333333333, \"avg_volatility\": 0.02005280696704397, \"chosen_family\": \"breakout\"}}",
+  "strategy_id": "0b5cecf1-0685-44ee-84eb-451e03e9a49d",
+  "template": "breakout",
+  "version": 1
+}

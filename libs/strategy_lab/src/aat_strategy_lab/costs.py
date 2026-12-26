@@ -1,0 +1,94 @@
+"""Mandatory cost model for backtests (docs/07 §4, docs/08 §3)."""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+
+class CostModelError(ValueError):
+    """Raised when no valid cost model is supplied; backtest must fail."""
+
+
+@dataclass(frozen=True)
+class CostModel:
+    venue: str
+    asset_class: str
+    spread_bps: float
+    commission_bps: float
+    slippage_base_bps: float
+    slippage_k_sqrt: float
+    funding_bps_per_day: float = 0.0
+    reference_participation: float = 0.01
+
+    def as_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def one_way_bps(self, *, volume_participation: float | None = None) -> float:
+        participation = (
+            self.reference_participation if volume_participation is None else max(volume_participation, 0.0)
+        )
+        slippage = self.slippage_base_bps + self.slippage_k_sqrt * math.sqrt(participation)
+        return self.spread_bps / 2.0 + self.commission_bps + slippage
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CostModel:
+        required = (
+            "venue",
+            "asset_class",
+            "spread_bps",
+            "commission_bps",
+            "slippage_base_bps",
+            "slippage_k_sqrt",
+        )
+        missing = [key for key in required if key not in data]
+        if missing:
+            raise CostModelError(f"cost model missing fields: {missing}")
+        return cls(
+            venue=str(data["venue"]),
+            asset_class=str(data["asset_class"]),
+            spread_bps=float(data["spread_bps"]),
+            commission_bps=float(data["commission_bps"]),
+            slippage_base_bps=float(data["slippage_base_bps"]),
+            slippage_k_sqrt=float(data["slippage_k_sqrt"]),
+            funding_bps_per_day=float(data.get("funding_bps_per_day", 0.0)),
+            reference_participation=float(data.get("reference_participation", 0.01)),
+        )
+
+
+def cost_models_dir() -> Path:
+    return Path(__file__).resolve().parent / "cost_models"
+
+
+def load_cost_model(asset_class: str, venue: str | None = None) -> CostModel:
+    """Load a cost model from `cost_models/<asset_class>.json`.
+
+    Missing file or missing fields is a hard error: a backtest never runs without
+    an explicit cost model.
+    """
+    path = cost_models_dir() / f"{asset_class}.json"
+    if not path.exists():
+        raise CostModelError(f"no cost model for asset_class={asset_class} (expected {path.name})")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    model = CostModel.from_dict(data)
+    if venue is not None and model.venue != venue:
+        raise CostModelError(f"cost model venue {model.venue!r} does not match {venue!r}")
+    return model
+
+
+def stress_cost_model(
+    model: CostModel, *, spread_mult: float = 1.0, extra_slippage_bps: float = 0.0
+) -> CostModel:
+    return CostModel(
+        venue=model.venue,
+        asset_class=model.asset_class,
+        spread_bps=model.spread_bps * spread_mult,
+        commission_bps=model.commission_bps,
+        slippage_base_bps=model.slippage_base_bps + extra_slippage_bps,
+        slippage_k_sqrt=model.slippage_k_sqrt,
+        funding_bps_per_day=model.funding_bps_per_day,
+        reference_participation=model.reference_participation,
+    )

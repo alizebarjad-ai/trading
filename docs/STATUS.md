@@ -119,6 +119,28 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Google News RSS گاهی ۳۰۲/۴۰۴ موقت می‌دهد؛ کلاینت یک retry و فاصلهٔ ۱ ثانیه بین فیدها دارد.
 - زمان‌بندی خودکار syncها/بازآموزی (cron) در فاز ۵ اضافه می‌شود.
 
-## فازهای ۳ تا ۶
+## فاز ۳ — آزمایشگاه استراتژی — در جریان
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| اسکیمای `strategy` (استراتژی، نسخه، بک‌تست، گزارش اعتبارسنجی، استقرار) + چرخهٔ حیات با گذار مجاز و رویداد audit (`strategy.lifecycle.changed`) | تمام‌شده؛ migration `0009_strategy_lab` روی `aat_dev` و `aat_test` اجرا شد + تست یکپارچه | `infra/migrations/versions/0009_strategy_lab.py`, `libs/strategy_lab/src/aat_strategy_lab/store.py` |
+| کتابخانهٔ بلوک‌ها و مولد قطعی کد: سه خانوادهٔ مجاز (`trend_following` = EMA cross، `breakout` = کانال دانچیان، `mean_reversion` = RSI reversion) با پارامترهای محدود و JSON Schema؛ خروجی نسخه‌دار در `strategies/<id>/<version>/{strategy.py, params_schema.json, manifest.json, tests/}`؛ `code_hash` قطعی | تمام‌شده + تست واحد | `aat_strategy_lab/blocks.py`, `generator.py` |
+| سندباکس: AST scan (فقط import `math`؛ رد `os/sys/subprocess/socket/pathlib/requests/httpx/urllib`, `open/eval/exec/__import__`, dunder attributes) + اجرای محدود با builtinهای مجاز؛ اعتبارسنجی سیگنال خروجی استراتژی | تمام‌شده + تست واحد؛ جداسازی کانتینری به‌دلیل نبود Docker روی این دستگاه انجام نشد (ADR-0003) | `aat_strategy_lab/sandbox.py` |
+| موتور بک‌تست event-driven با تأخیر ۱ کندل، اجرای سیگنال در open بعدی، stop قبل از take-profit، حالت امن بعد از افت سرمایه، پشتیبانی چند نماد با تخصیص مساوی، متریک‌های بازده/Sharpe/Sortino/Calmar/MaxDD/ProfitFactor/CVaR/تمرکز | تمام‌شده + تست واحد، golden و no-lookahead | `aat_strategy_lab/engine.py`, `metrics.py` |
+| مدل هزینهٔ اجباری: نبود مدل = خطای اجرا؛ فایل‌های `cost_models/{equity,forex,crypto}.json` (اسپرد، کمیسیون، اسلیپیج `fixed + k×sqrt(participation)`، funding رمزارز) | تمام‌شده + تست واحد | `aat_strategy_lab/costs.py`, `cost_models/` |
+| بهینه‌سازی Optuna (TPE با seed، فاصله‌گذاری پارامترها، محدودیت fast<slow، پرچم overfit، گزارش بهترین/میانه) فقط روی دادهٔ in-sample | تمام‌شده + تست واحد؛ Optuna 5.1 به workspace اضافه شد | `aat_strategy_lab/optimizer.py` |
+| Walk-forward غلتان روی in-sample (پیش‌فرض ۳ فولد) با بهینه‌سازی مجدد در هر فولد و ارزیابی OOS؛ Monte Carlo bootstrap (۱۰۰۰ نمونه)؛ Stress (نوسان ×۲، اسپرد ×۳، قطع داده، شکاف قیمتی)؛ Sensitivity (±۱۰٪ پارامترها و ±۱ ATR با تشخیص cliff) | تمام‌شده + تست واحد/یکپارچه | `aat_strategy_lab/walkforward.py`, `montecarlo.py`, `stress.py`, `sensitivity.py` |
+| دروازه‌های G1–G12 با سیاست `policy.yaml` و محاسبهٔ قطعی؛ گزارش `combined` در `strategy.validation_reports`؛ فعال‌سازی Paper فقط با همهٔ Gها پاس و دو تأییدکنندهٔ متفاوت؛ فرضیه‌سازی قطعی از آماره‌های داده و چرخهٔ کامل تحقیق با CLI `python -m aat_strategy_lab research`، `list`، `activate-paper` | تمام‌شده + تست واحد/یکپارچه | `aat_strategy_lab/gates/`, `research.py`, `cli.py` |
+| تست‌ها: واحد، golden (اثر انگشت بک‌تست ثابت)، no-lookahead روی DataGateway واقعی با کندل‌های مسموم آینده، یکپارچه (چرخهٔ تحقیق + persist + گیت فعال‌سازی) | تمام‌شده؛ ۱۸۵ تست پاس؛ CI شامل `tests/golden` شد | `tests/unit/test_strategy_lab.py`, `tests/golden/`, `tests/integration/test_no_lookahead.py`, `tests/integration/test_strategy_lab_pipeline.py` |
+| اجرای واقعی روی `aat_dev`: `research --symbols AAPL --timeframe 1d --family trend_following --trials 12` (۶۱ معاملهٔ train، ۲۷ معاملهٔ OOS، بازده OOS ۳٫۷٪، Sharpe ۰٫۶۶) و `research --symbols AAPL,MSFT,NVDA --family breakout --trials 10` (۲۳۹ و ۱۴۱ معامله، بازده OOS ۹٫۶٪، Sharpe ۰٫۲۹؛ ۷ از ۱۲ دروازه پاس، G3/G6/G8/G9/G10 رد) | هر دو اجرا `optimized` شدند و فعال‌سازی Paper برایشان مسدود است چون همهٔ Gها پاس نشده‌اند | — |
+
+محدودیت‌ها و باقی‌ماندهٔ فاز ۳:
+- VectorBT نصب/آزموده نشد؛ موتور event-driven مرجع است (ADR-0003).
+- سندباکس کانتینری short-lived (بدون شبکه/secret، read-only) نیاز به Docker دارد و در فاز استقرار اضافه می‌شود؛ فعلاً AST scan + اجرای محدود درون‌پردازه‌ای است.
+- endpointهای بخش ۲٫۴ سند ۰۳ (`/strategies`, `/strategies/research-runs`, `activate`) در `apps/api` اضافه نشده‌اند؛ فعلاً از CLI استفاده می‌شود.
+- ایجنت `strategy_research_agent` با LLM Gateway سیم‌کشی نشده؛ فرضیه‌سازی فعلی قطعی است.
+- Survivorship (ترکیب تاریخی شاخص‌ها)، مدل funding متغیر رمزارز و مسیر Paper runtime در فاز ۵/۶ تکمیل می‌شود.
+
+## فازهای ۴ تا ۶
 
 شروع نشده‌اند.

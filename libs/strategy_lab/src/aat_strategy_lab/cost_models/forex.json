@@ -1,0 +1,10 @@
+{
+  "venue": "yahoo",
+  "asset_class": "forex",
+  "spread_bps": 2.0,
+  "commission_bps": 0.5,
+  "slippage_base_bps": 1.0,
+  "slippage_k_sqrt": 5.0,
+  "funding_bps_per_day": 0.0,
+  "reference_participation": 0.01
+}

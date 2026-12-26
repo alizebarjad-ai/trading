@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "default": {
+    "atr_period": 14,
+    "atr_stop": 2.0,
+    "fast": 10,
+    "max_bars": 30,
+    "risk_per_trade": 0.01,
+    "rsi_buy": 75.0,
+    "rsi_period": 14,
+    "rsi_sell": 25.0,
+    "slow": 30,
+    "take_profit_atr": 4.0
+  },
+  "properties": {
+    "atr_period": {
+      "maximum": 21,
+      "minimum": 7,
+      "type": "integer"
+    },
+    "atr_stop": {
+      "maximum": 4.0,
+      "minimum": 1.0,
+      "type": "number"
+    },
+    "fast": {
+      "maximum": 20,
+      "minimum": 5,
+      "type": "integer"
+    },
+    "max_bars": {
+      "maximum": 60,
+      "minimum": 10,
+      "type": "integer"
+    },
+    "risk_per_trade": {
+      "maximum": 0.02,
+      "minimum": 0.002,
+      "type": "number"
+    },
+    "rsi_buy": {
+      "maximum": 80.0,
+      "minimum": 50.0,
+      "type": "number"
+    },
+    "rsi_period": {
+      "maximum": 21,
+      "minimum": 7,
+      "type": "integer"
+    },
+    "rsi_sell": {
+      "maximum": 50.0,
+      "minimum": 20.0,
+      "type": "number"
+    },
+    "slow": {
+      "maximum": 50,
+      "minimum": 15,
+      "type": "integer"
+    },
+    "take_profit_atr": {
+      "maximum": 8.0,
+      "minimum": 2.0,
+      "type": "number"
+    }
+  },
+  "type": "object"
+}

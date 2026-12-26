@@ -1,0 +1,23 @@
+{
+  "asset_class": "equity",
+  "entrypoint": "strategy.py:TradingStrategy",
+  "family": "trend_following",
+  "generator": "strategy_generator:v1",
+  "name": "auto_trend_following_equity",
+  "params": {
+    "atr_period": 14,
+    "atr_stop": 2.0,
+    "fast": 10,
+    "max_bars": 30,
+    "risk_per_trade": 0.01,
+    "rsi_buy": 75.0,
+    "rsi_period": 14,
+    "rsi_sell": 25.0,
+    "slow": 30,
+    "take_profit_atr": 4.0
+  },
+  "rationale": "{\"family\": \"trend_following\", \"hypothesis\": {\"avg_total_return\": 18.93071798084947, \"avg_trend_fraction\": 0.48, \"avg_volatility\": 0.01766692922016665, \"chosen_family\": \"breakout\"}}",
+  "strategy_id": "d3083e42-60f3-4841-9b7c-d15d8617d564",
+  "template": "ema_cross",
+  "version": 1
+}

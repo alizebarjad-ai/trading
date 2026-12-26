@@ -1,0 +1,351 @@
+"""Event-driven backtest engine (docs/07 §4).
+
+Execution rules are deliberately conservative:
+- A signal produced at the close of bar i is filled at the open of bar i+1.
+- Entry/exit prices include one-way costs (half spread + commission + slippage).
+- If stop and take-profit are both inside one bar, the stop is assumed to hit first.
+- The strategy only sees bars up to the current index (no look-ahead).
+- A mandatory CostModel must be supplied; missing model is a hard error.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from aat_data.canonical import Bar, bars_data_version
+
+from aat_strategy_lab.costs import CostModel
+from aat_strategy_lab.metrics import compute_metrics
+from aat_strategy_lab.models import BacktestResult, Trade
+from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy
+
+DEFAULT_RISK_PER_TRADE = 0.01
+DEFAULT_MAX_DD_HALT = 0.25
+
+
+def classify_regime(closes: list[float], index: int) -> str:
+    """Simple deterministic regime label used for G11 (not a model prediction)."""
+    if index < 50:
+        return "sideways"
+    recent = closes[max(0, index - 19) : index + 1]
+    rets = [recent[j] / recent[j - 1] - 1.0 for j in range(1, len(recent)) if recent[j - 1] > 0]
+    vol = math.sqrt(sum(r * r for r in rets) / len(rets)) if rets else 0.0
+    sma20 = sum(closes[index - 19 : index + 1]) / 20.0
+    sma50 = sum(closes[index - 49 : index + 1]) / 50.0
+    if vol > 0.03:
+        return "high_volatility"
+    if sma20 > sma50 * 1.005:
+        return "bull"
+    if sma20 < sma50 * 0.995:
+        return "bear"
+    return "sideways"
+
+
+@dataclass
+class _Position:
+    side: str
+    entry_price: float
+    qty: float
+    stop: float
+    take_profit: float | None
+    entry_index: int
+    entry_ts: datetime
+    entry_equity: float
+    regime: str
+    funding_bps_per_day: float
+    bars_per_day: float
+
+
+def _validate_signal(signal: Any) -> dict[str, Any]:
+    if not isinstance(signal, dict):
+        raise SandboxError("strategy signal must be a dict or None")
+    direction = signal.get("direction")
+    if direction not in ("long", "short"):
+        raise SandboxError(f"invalid signal direction: {direction!r}")
+    stop_distance = float(signal.get("stop_distance", 0.0))
+    if stop_distance <= 0 or not math.isfinite(stop_distance):
+        raise SandboxError("stop_distance must be positive")
+    tp_raw = signal.get("take_profit_distance")
+    tp = None if tp_raw is None else float(tp_raw)
+    if tp is not None and (tp <= 0 or not math.isfinite(tp)):
+        raise SandboxError("take_profit_distance must be positive")
+    return {
+        "direction": direction,
+        "stop_distance": stop_distance,
+        "take_profit_distance": tp,
+        "rationale_code": str(signal.get("rationale_code", "")),
+    }
+
+
+def _run_symbol(
+    symbol: str,
+    bars: list[Bar],
+    strategy: Any,
+    params: dict[str, Any],
+    cost: CostModel,
+    allocation: float,
+    *,
+    max_dd_halt: float,
+) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
+    state: dict[str, Any] = {}
+    position: _Position | None = None
+    pending_entry: dict[str, Any] | None = None
+    pending_exit: str | None = None
+    equity = allocation
+    peak = allocation
+    halted = False
+    trades: list[Trade] = []
+    curve: list[tuple[datetime, float]] = []
+    closes: list[float] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    opens: list[float] = []
+    volumes: list[float] = []
+    risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
+    bars_per_day = float(params.get("bars_per_day", 1.0)) or 1.0
+    cost_rate = cost.one_way_bps() / 10000.0
+
+    def _close_position(bar: Bar, index: int, raw_price: float, reason: str) -> None:
+        nonlocal position, equity
+        assert position is not None
+        if position.side == "long":
+            exit_price = raw_price * (1.0 - cost_rate)
+            pnl = position.qty * (exit_price - position.entry_price)
+        else:
+            exit_price = raw_price * (1.0 + cost_rate)
+            pnl = position.qty * (position.entry_price - exit_price)
+        held = index - position.entry_index
+        funding = 0.0
+        if position.funding_bps_per_day > 0 and held > 0:
+            funding = (
+                position.qty
+                * position.entry_price
+                * position.funding_bps_per_day
+                / 10000.0
+                * (held / bars_per_day)
+            )
+        pnl -= funding
+        equity += pnl
+        trades.append(
+            Trade(
+                symbol=symbol,
+                side=position.side,
+                entry_ts=position.entry_ts,
+                exit_ts=bar.ts,
+                entry_price=position.entry_price,
+                exit_price=exit_price,
+                qty=position.qty,
+                pnl=pnl,
+                return_pct=pnl / position.entry_equity if position.entry_equity > 0 else 0.0,
+                pnl_pct_equity=pnl / position.entry_equity if position.entry_equity > 0 else 0.0,
+                bars_held=held,
+                exit_reason=reason,
+                regime=position.regime,
+                year=bar.ts.year,
+            )
+        )
+        position = None
+
+    for i, bar in enumerate(bars):
+        o, h, low, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
+        closes.append(c)
+        highs.append(h)
+        lows.append(low)
+        opens.append(o)
+        volumes.append(float(bar.volume or 0.0))
+
+        # 1) pending exit from the previous close executes at this open (adverse cost).
+        if pending_exit is not None and position is not None:
+            _close_position(bar, i, o, pending_exit)
+            pending_exit = None
+
+        # 2) pending entry from the previous close executes at this open.
+        if pending_entry is not None and position is None and not halted:
+            sig = pending_entry
+            stop_distance = sig["stop_distance"]
+            if sig["direction"] == "long":
+                entry_price = o * (1.0 + cost_rate)
+                stop = entry_price - stop_distance
+                tp = entry_price + sig["take_profit_distance"] if sig["take_profit_distance"] else None
+            else:
+                entry_price = o * (1.0 - cost_rate)
+                stop = entry_price + stop_distance
+                tp = entry_price - sig["take_profit_distance"] if sig["take_profit_distance"] else None
+            risk_amount = equity * risk_per_trade
+            qty = risk_amount / stop_distance if stop_distance > 0 else 0.0
+            if entry_price > 0:
+                qty = min(qty, equity / entry_price)
+            if qty > 0 and equity > 0:
+                position = _Position(
+                    side=sig["direction"],
+                    entry_price=entry_price,
+                    qty=qty,
+                    stop=stop,
+                    take_profit=tp,
+                    entry_index=i,
+                    entry_ts=bar.ts,
+                    entry_equity=equity,
+                    regime=classify_regime(closes, i),
+                    funding_bps_per_day=cost.funding_bps_per_day,
+                    bars_per_day=bars_per_day,
+                )
+            pending_entry = None
+
+        # 3) intrabar protective stop / take profit (stop is checked first, conservative).
+        if position is not None:
+            if position.side == "long":
+                if low <= position.stop:
+                    gap_price = o if o < position.stop else position.stop
+                    _close_position(bar, i, gap_price, "stop")
+                elif position.take_profit is not None and h >= position.take_profit:
+                    gap_price = o if o > position.take_profit else position.take_profit
+                    _close_position(bar, i, gap_price, "take_profit")
+            else:
+                if h >= position.stop:
+                    gap_price = o if o > position.stop else position.stop
+                    _close_position(bar, i, gap_price, "stop")
+                elif position.take_profit is not None and low <= position.take_profit:
+                    gap_price = o if o < position.take_profit else position.take_profit
+                    _close_position(bar, i, gap_price, "take_profit")
+
+        # 4) mark-to-market at close for the equity curve.
+        mark = equity
+        if position is not None:
+            if position.side == "long":
+                mark += position.qty * (c - position.entry_price)
+            else:
+                mark += position.qty * (position.entry_price - c)
+
+        # 5) strategy sees only history up to the current bar (inclusive close).
+        ctx: dict[str, Any] = {
+            "symbol": symbol,
+            "index": i,
+            "closes": closes,
+            "highs": highs,
+            "lows": lows,
+            "opens": opens,
+            "volumes": volumes,
+            "state": state,
+            "in_position": position is not None,
+            "side": position.side if position is not None else None,
+            "bars_held": (i - position.entry_index) if position is not None else 0,
+        }
+        raw_signal = strategy.on_bar(ctx)
+        if raw_signal is not None and position is None and not halted:
+            pending_entry = _validate_signal(raw_signal)
+        if position is not None:
+            raw_exit = strategy.on_position(ctx)
+            if raw_exit is not None:
+                if not isinstance(raw_exit, dict) or raw_exit.get("action") != "exit":
+                    raise SandboxError("on_position must return {'action': 'exit', ...} or None")
+                pending_exit = str(raw_exit.get("reason", "signal"))
+
+        # 6) safe mode: drawdown halt stops new entries.
+        if mark > peak:
+            peak = mark
+        if peak > 0 and (peak - mark) / peak >= max_dd_halt:
+            halted = True
+        curve.append((bar.ts, mark))
+
+    if position is not None and bars:
+        _close_position(bars[-1], len(bars) - 1, float(bars[-1].close), "end")
+        if curve:
+            curve[-1] = (bars[-1].ts, equity)
+    return trades, curve, halted
+
+
+def run_backtest(
+    bars_by_symbol: dict[str, list[Bar]],
+    strategy_code: str,
+    params: dict[str, Any],
+    cost_model: CostModel,
+    *,
+    initial_equity: float = 10000.0,
+    data_version: str = "",
+    strategy_id: str = "",
+    version: int = 0,
+    max_dd_halt: float = DEFAULT_MAX_DD_HALT,
+) -> BacktestResult:
+    if not isinstance(cost_model, CostModel):
+        raise ValueError("cost_model is required for every backtest")
+    if not bars_by_symbol:
+        raise ValueError("bars_by_symbol must not be empty")
+    symbols = sorted(symbols for symbols, bars in bars_by_symbol.items() if bars)
+    if not symbols:
+        raise ValueError("no bars in dataset")
+    allocation = initial_equity / len(symbols)
+    code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
+    all_trades: list[Trade] = []
+    per_symbol_curves: dict[str, list[tuple[datetime, float]]] = {}
+    halted_any = False
+    all_ts: set[datetime] = set()
+    for symbol in symbols:
+        strategy = instantiate_strategy(strategy_code, params)
+        trades, curve, halted = _run_symbol(
+            symbol,
+            bars_by_symbol[symbol],
+            strategy,
+            params,
+            cost_model,
+            allocation,
+            max_dd_halt=max_dd_halt,
+        )
+        all_trades.extend(trades)
+        per_symbol_curves[symbol] = curve
+        halted_any = halted_any or halted
+        all_ts.update(ts for ts, _ in curve)
+    timestamps = sorted(all_ts)
+    last_value = {symbol: allocation for symbol in symbols}
+    aggregated: list[tuple[datetime, float]] = []
+    index_by_symbol = {symbol: 0 for symbol in symbols}
+    curves = {symbol: per_symbol_curves[symbol] for symbol in symbols}
+    for ts in timestamps:
+        total = 0.0
+        for symbol in symbols:
+            curve = curves[symbol]
+            idx = index_by_symbol[symbol]
+            while idx < len(curve) and curve[idx][0] <= ts:
+                last_value[symbol] = curve[idx][1]
+                idx += 1
+            index_by_symbol[symbol] = idx
+            total += last_value[symbol]
+        aggregated.append((ts, total))
+    all_trades.sort(key=lambda t: (t.exit_ts, t.symbol))
+    metrics = compute_metrics(aggregated, all_trades, initial_equity)
+    start = aggregated[0][0]
+    end = aggregated[-1][0]
+    if not data_version:
+        h = hashlib.sha256()
+        for symbol in symbols:
+            h.update(symbol.encode())
+            h.update(bars_data_version(bars_by_symbol[symbol]).encode())
+        data_version = h.hexdigest()[:32]
+    return BacktestResult(
+        trades=all_trades,
+        equity_curve=aggregated,
+        metrics=metrics,
+        data_version=data_version,
+        symbols=symbols,
+        start=start,
+        end=end,
+        cost_model=cost_model.as_dict(),
+        params=dict(params),
+        halted=halted_any,
+        initial_equity=initial_equity,
+        code_hash=code_hash,
+    )
+
+
+def result_fingerprint(result: BacktestResult) -> str:
+    """Stable hash of metrics + trades; used by golden and reproducibility tests."""
+    material = {
+        "metrics": {k: v for k, v in result.metrics.items() if isinstance(v, int | float | str | list)},
+        "trades": [t.as_dict() for t in result.trades],
+        "equity": [(ts.isoformat(), round(v, 6)) for ts, v in result.equity_curve],
+    }
+    return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

@@ -1,0 +1,283 @@
+"""Unit tests for the strategy lab: generator, sandbox, engine, cost model and gates (docs/07)."""
+
+from __future__ import annotations
+
+import math
+import tempfile
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aat_data.canonical import Bar
+from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
+from aat_strategy_lab.data import Dataset
+from aat_strategy_lab.engine import result_fingerprint, run_backtest
+from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
+from aat_strategy_lab.generator import (
+    generate_strategy_code,
+    spec_from_family,
+    validate_params,
+    write_artifact,
+)
+from aat_strategy_lab.models import Trade
+from aat_strategy_lab.optimizer import optimize_params
+from aat_strategy_lab.research import check_no_lookahead
+from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy, scan_source
+from aat_strategy_lab.walkforward import run_walk_forward
+
+
+def make_bars(n: int = 400, *, start: datetime | None = None) -> list[Bar]:
+    t = start or datetime(2024, 1, 1, tzinfo=UTC)
+    price = 100.0
+    bars: list[Bar] = []
+    for i in range(n):
+        price *= 1.0 + 0.0015 + 0.006 * math.sin(i / 9.0) + 0.004 * math.sin(i / 3.7)
+        o = price * (1.0 - 0.001)
+        h = price * (1.0 + 0.003)
+        low = price * (1.0 - 0.003)
+        bars.append(
+            Bar(
+                ts=t + timedelta(days=i + 1),
+                open=Decimal(str(round(o, 4))),
+                high=Decimal(str(round(h, 4))),
+                low=Decimal(str(round(low, 4))),
+                close=Decimal(str(round(price, 4))),
+                volume=Decimal("100000"),
+            )
+        )
+    return bars
+
+
+def breakout_source() -> tuple[str, dict[str, Any], str]:
+    spec = spec_from_family("test_breakout", "breakout", "equity")
+    params = validate_params(
+        spec.template,
+        {"lookback": 15, "ema_exit": 15, "risk_per_trade": 0.01, "max_bars": 20},
+    )
+    return generate_strategy_code(spec), params, spec.template
+
+
+def test_generator_is_deterministic_and_passes_ast_scan() -> None:
+    spec = spec_from_family("det", "trend_following", "equity")
+    code1 = generate_strategy_code(spec)
+    code2 = generate_strategy_code(spec)
+    assert code1 == code2
+    assert scan_source(code1) == []
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        info = write_artifact(root, "abc", 1, spec)
+        assert (root / "abc" / "1" / "strategy.py").exists()
+        assert (root / "abc" / "1" / "params_schema.json").exists()
+        assert (root / "abc" / "1" / "manifest.json").exists()
+        assert (root / "abc" / "1" / "tests" / "test_strategy.py").exists()
+        assert info["code_hash"] == write_artifact(root, "xyz", 1, spec)["code_hash"]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "import os\n",
+        "from subprocess import run\n",
+        "open('/etc/passwd')\n",
+        "x = __import__('os')\n",
+        "x = ().__class__.__bases__\n",
+        "import socket\n",
+    ],
+)
+def test_ast_scan_rejects_forbidden_code(code: str) -> None:
+    assert scan_source(code) != []
+    with pytest.raises(SandboxError):
+        instantiate_strategy(code, {})
+
+
+def test_param_validation_rejects_bad_values() -> None:
+    with pytest.raises(ValueError):
+        validate_params("ema_cross", {"fast": 30, "slow": 10})
+    with pytest.raises(ValueError):
+        validate_params("ema_cross", {"atr_stop": 99.0})
+    with pytest.raises(ValueError):
+        validate_params("ema_cross", {"unknown_param": 1})
+    spec = spec_from_family("x", "breakout", "equity")
+    assert instantiate_strategy(generate_strategy_code(spec), {}).manifest()["entrypoint"] == (
+        "strategy.py:TradingStrategy"
+    )
+
+
+def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
+    model = load_cost_model("equity")
+    assert model.spread_bps > 0
+    assert stress_cost_model(model, spread_mult=3.0).spread_bps == pytest.approx(model.spread_bps * 3.0)
+    with pytest.raises(CostModelError):
+        load_cost_model("commodities")
+    with pytest.raises(ValueError):
+        run_backtest({"AAA": make_bars(60)}, "class TradingStrategy: pass", {}, None)  # type: ignore[arg-type]
+
+
+def test_backtest_is_reproducible_and_has_no_lookahead() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    cost = load_cost_model("equity")
+    first = run_backtest({"AAA": bars}, source, params, cost)
+    second = run_backtest({"AAA": bars}, source, params, cost)
+    assert result_fingerprint(first) == result_fingerprint(second)
+    assert first.trades, "expected breakout trades on the synthetic series"
+    assert all(t.qty > 0 for t in first.trades)
+    assert check_no_lookahead({"AAA": bars}, source, params, cost) is True
+
+    # Poison the future: bars after the cutoff change by x5; closed trades before it must not change.
+    all_ts = [b.ts for b in bars]
+    cutoff = all_ts[int(len(all_ts) * 0.85)]
+    poisoned: list[Bar] = []
+    for b in bars:
+        if b.ts <= cutoff:
+            poisoned.append(b)
+        else:
+            factor = Decimal("5")
+            poisoned.append(
+                Bar(
+                    ts=b.ts,
+                    open=b.open * factor,
+                    high=b.high * factor,
+                    low=b.low * factor,
+                    close=b.close * factor,
+                    volume=b.volume,
+                )
+            )
+    poisoned_result = run_backtest({"AAA": poisoned}, source, params, cost)
+    before = [(t.entry_ts, t.exit_ts, round(t.pnl, 8)) for t in first.trades if t.exit_ts <= cutoff]
+    after = [(t.entry_ts, t.exit_ts, round(t.pnl, 8)) for t in poisoned_result.trades if t.exit_ts <= cutoff]
+    assert before == after
+
+
+def test_higher_costs_never_increase_pnl() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    cheap = load_cost_model("equity")
+    expensive = CostModel(
+        venue="yahoo",
+        asset_class="equity",
+        spread_bps=50.0,
+        commission_bps=10.0,
+        slippage_base_bps=20.0,
+        slippage_k_sqrt=50.0,
+    )
+    r_cheap = run_backtest({"AAA": bars}, source, params, cheap)
+    r_exp = run_backtest({"AAA": bars}, source, params, expensive)
+    assert sum(t.pnl for t in r_exp.trades) <= sum(t.pnl for t in r_cheap.trades)
+    assert r_exp.metrics["final_equity"] <= r_cheap.metrics["final_equity"]
+
+
+def test_optimizer_and_walk_forward_respect_bounds() -> None:
+    bars = make_bars(450)
+    source, _, template = breakout_source()
+    cost = load_cost_model("equity")
+    opt = optimize_params({"AAA": bars}, source, template, cost, n_trials=4, seed=7)
+    validated = validate_params(template, opt.best_params)
+    assert opt.best_params == validated
+    assert opt.n_trials == 4
+    dataset = Dataset(
+        bars_by_symbol={"AAA": bars},
+        data_version="x",
+        asset_class="equity",
+        timeframes=("1d",),
+        start=bars[0].ts,
+        end=bars[-1].ts,
+    )
+    wf = run_walk_forward(
+        dataset, source=source, template=template, cost_model=cost, n_folds=2, trials_per_fold=2, seed=3
+    )
+    assert len(wf["windows"]) == 2
+    assert 0.0 <= wf["positive_fraction"] <= 1.0
+    assert "efficiency" in wf
+
+
+def _synthetic_trades() -> list[Trade]:
+    t0 = datetime(2020, 1, 1, tzinfo=UTC)
+    trades: list[Trade] = []
+    regimes = ["bull", "bear", "sideways", "high_volatility"]
+    symbols = ["AAA", "BBB", "CCC"]
+    years = [2020, 2021, 2022, 2023]
+    for i in range(16):
+        pnl = 120.0 if i % 4 != 3 else -60.0
+        trades.append(
+            Trade(
+                symbol=symbols[i % 3],
+                side="long",
+                entry_ts=t0 + timedelta(days=i * 30),
+                exit_ts=t0 + timedelta(days=i * 30 + 5),
+                entry_price=100.0,
+                exit_price=101.0,
+                qty=10.0,
+                pnl=pnl,
+                return_pct=pnl / 10000.0,
+                pnl_pct_equity=pnl / 10000.0,
+                bars_held=5,
+                exit_reason="signal",
+                regime=regimes[i % 4],
+                year=years[i % 4],
+            )
+        )
+    return trades
+
+
+def _passing_inputs() -> dict[str, Any]:
+    trades = _synthetic_trades()
+    return {
+        "policy": load_policy(),
+        "train_metrics": {"num_trades": 150, "max_drawdown": 0.05, "data_years": 10.0, "regime_cycles": 4},
+        "oos_metrics": {
+            "num_trades": 40,
+            "total_return": 0.18,
+            "profit_factor": 1.8,
+            "sharpe": 0.9,
+            "sortino": 1.1,
+            "calmar": 0.8,
+            "max_drawdown": 0.06,
+            "cvar_95": -0.008,
+            "worst_trade_pnl_pct": -0.012,
+            "data_years": 4.0,
+            "regime_cycles": 4,
+        },
+        "oos_trades": trades,
+        "walk_forward": {"efficiency": 0.75, "positive_fraction": 0.8},
+        "monte_carlo": {"p5_annual_return": -0.02, "p95_max_drawdown": 0.08},
+        "stress": {"passed": True, "max_loss": 0.08, "safe_mode_all": True},
+        "sensitivity": {"passed": True, "base_expectancy": 50.0, "all_positive": True, "cliff": False},
+        "technical_checks": {
+            "ast_scan": True,
+            "strategy_unit_tests": True,
+            "no_lookahead": True,
+            "reproducible": True,
+        },
+        "evidence_run_ids": ["r1", "r2"],
+    }
+
+
+def test_gates_all_pass_with_good_inputs_and_fail_when_one_gate_breaks() -> None:
+    inputs = _passing_inputs()
+    report = evaluate_gates(**inputs)
+    assert set(report["gates"]) == {f"G{i}" for i in range(1, 13)}
+    assert report["passed"] is True, report["failed_gates"]
+
+    bad_wf = dict(inputs)
+    bad_wf["walk_forward"] = {"efficiency": 0.1, "positive_fraction": 0.2}
+    report2 = evaluate_gates(**bad_wf)
+    assert report2["passed"] is False
+    assert "G5" in report2["failed_gates"]
+
+    bad_sens = dict(inputs)
+    bad_sens["sensitivity"] = {"passed": False, "base_expectancy": -1.0, "all_positive": False, "cliff": True}
+    report3 = evaluate_gates(**bad_sens)
+    assert "G8" in report3["failed_gates"]
+
+    bad_tech = dict(inputs)
+    bad_tech["technical_checks"] = {
+        "ast_scan": True,
+        "strategy_unit_tests": True,
+        "no_lookahead": False,
+        "reproducible": True,
+    }
+    report4 = evaluate_gates(**bad_tech)
+    assert "G12" in report4["failed_gates"]

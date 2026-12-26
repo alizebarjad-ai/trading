@@ -1,0 +1,128 @@
+"""Stress scenarios: volatility x2, spread x3, data gap and price gap (docs/07 §5 G7)."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from aat_data.canonical import Bar
+
+from aat_strategy_lab.costs import CostModel, stress_cost_model
+from aat_strategy_lab.engine import run_backtest
+
+
+def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) -> dict[str, list[Bar]]:
+    """Double return magnitude and range around the previous close."""
+    out: dict[str, list[Bar]] = {}
+    for symbol, bars in bars_by_symbol.items():
+        new_bars: list[Bar] = []
+        if not bars:
+            out[symbol] = []
+            continue
+        prev_close = float(bars[0].open)
+        for bar in bars:
+            o, h, low, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
+            ref = prev_close if prev_close > 0 else o
+            new_o = ref + factor * (o - ref)
+            new_c = ref + factor * (c - ref)
+            new_h = max(new_o, new_c) + factor * max(0.0, h - max(o, c))
+            new_l = min(new_o, new_c) - factor * max(0.0, min(o, c) - low)
+            new_c = max(new_c, 1e-8)
+            new_o = max(new_o, 1e-8)
+            new_h = max(new_h, new_o, new_c)
+            new_l = max(min(new_l, new_o, new_c), 1e-8)
+            new_bars.append(
+                Bar(
+                    ts=bar.ts,
+                    open=Decimal(str(round(new_o, 8))),
+                    high=Decimal(str(round(new_h, 8))),
+                    low=Decimal(str(round(new_l, 8))),
+                    close=Decimal(str(round(new_c, 8))),
+                    volume=bar.volume,
+                )
+            )
+            prev_close = new_c
+        out[symbol] = new_bars
+    return out
+
+
+def drop_data_gap(bars_by_symbol: dict[str, list[Bar]], fraction: float = 0.1) -> dict[str, list[Bar]]:
+    out: dict[str, list[Bar]] = {}
+    for symbol, bars in bars_by_symbol.items():
+        n = len(bars)
+        if n < 10:
+            out[symbol] = list(bars)
+            continue
+        gap = max(1, int(n * fraction))
+        start = int(n * 0.45)
+        out[symbol] = bars[:start] + bars[start + gap :]
+    return out
+
+
+def inject_price_gap(bars_by_symbol: dict[str, list[Bar]], fraction: float = 0.05) -> dict[str, list[Bar]]:
+    """Apply an adverse gap at 50% of the series (prices multiplied by 1 - fraction)."""
+    out: dict[str, list[Bar]] = {}
+    for symbol, bars in bars_by_symbol.items():
+        n = len(bars)
+        start = int(n * 0.5)
+        new_bars: list[Bar] = []
+        for i, bar in enumerate(bars):
+            if i < start:
+                new_bars.append(bar)
+                continue
+            factor = Decimal(str(round(1.0 - fraction, 6)))
+            new_bars.append(
+                Bar(
+                    ts=bar.ts,
+                    open=(bar.open * factor).quantize(Decimal("0.00000001")),
+                    high=(bar.high * factor).quantize(Decimal("0.00000001")),
+                    low=(bar.low * factor).quantize(Decimal("0.00000001")),
+                    close=(bar.close * factor).quantize(Decimal("0.00000001")),
+                    volume=bar.volume,
+                )
+            )
+        out[symbol] = new_bars
+    return out
+
+
+def run_stress(
+    bars_by_symbol: dict[str, list[Bar]],
+    *,
+    source: str,
+    params: dict[str, Any],
+    cost_model: CostModel,
+    tolerance: float = 0.15,
+    initial_equity: float = 10000.0,
+) -> dict[str, Any]:
+    scenarios: dict[str, dict[str, Any]] = {}
+
+    def _eval(name: str, bars: dict[str, list[Bar]], cost: CostModel) -> None:
+        result = run_backtest(bars, source, params, cost, initial_equity=initial_equity)
+        loss = max(0.0, -float(result.metrics["total_return"]))
+        max_dd = float(result.metrics["max_drawdown"])
+        safe_mode = result.halted or max_dd <= tolerance
+        passed = loss <= tolerance and safe_mode
+        scenarios[name] = {
+            "loss": loss,
+            "max_drawdown": max_dd,
+            "halted": result.halted,
+            "safe_mode": safe_mode,
+            "passed": passed,
+            "num_trades": int(result.metrics["num_trades"]),
+        }
+
+    _eval("volatility_x2", scale_volatility(bars_by_symbol, 2.0), cost_model)
+    _eval("spread_x3", bars_by_symbol, stress_cost_model(cost_model, spread_mult=3.0))
+    _eval("data_gap", drop_data_gap(bars_by_symbol), cost_model)
+    _eval("price_gap", inject_price_gap(bars_by_symbol), cost_model)
+    max_loss = max(s["loss"] for s in scenarios.values())
+    all_passed = all(s["passed"] for s in scenarios.values())
+    return {
+        "scenarios": scenarios,
+        "max_loss": max_loss,
+        "tolerance": tolerance,
+        "safe_mode_all": all(s["safe_mode"] for s in scenarios.values()),
+        "passed": all_passed,
+        "scenario_timestamps": {k: datetime.now().isoformat() for k in scenarios},
+    }

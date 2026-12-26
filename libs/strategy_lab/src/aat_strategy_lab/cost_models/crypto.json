@@ -1,0 +1,10 @@
+{
+  "venue": "bybit",
+  "asset_class": "crypto",
+  "spread_bps": 5.0,
+  "commission_bps": 5.5,
+  "slippage_base_bps": 3.0,
+  "slippage_k_sqrt": 12.0,
+  "funding_bps_per_day": 1.0,
+  "reference_participation": 0.01
+}

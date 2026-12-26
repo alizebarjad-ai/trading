@@ -1,0 +1,10 @@
+{
+  "venue": "yahoo",
+  "asset_class": "equity",
+  "spread_bps": 4.0,
+  "commission_bps": 1.0,
+  "slippage_base_bps": 2.0,
+  "slippage_k_sqrt": 10.0,
+  "funding_bps_per_day": 0.0,
+  "reference_participation": 0.01
+}

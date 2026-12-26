@@ -1,0 +1,26 @@
+# Validation gate policy (docs/07 §5). Changes require trader + risk_admin approval and audit.
+min_train_trades: 100
+min_oos_trades: 30
+min_data_years: 3.0
+min_regime_cycles: 2
+min_net_return: 0.0
+min_profit_factor: 1.1
+min_sharpe: 0.5
+min_sortino: 0.7
+min_calmar: 0.5
+max_drawdown: 0.10
+max_dd_vs_train: 1.5
+min_wfo_efficiency: 0.5
+min_wfo_positive_windows: 0.6
+mc_samples: 1000
+mc_p5_annual_return_min: -0.10
+mc_p95_max_dd_max: 0.15
+stress_max_loss: 0.15
+sensitivity_max_drop: 0.5
+concentration_asset_max: 0.40
+concentration_year_max: 0.60
+cvar_95_max: 0.015
+risk_per_trade_nominal: 0.01
+worst_trade_vs_risk: 2.0
+regime_min_count: 3
+regime_max_loss_share: 0.30

@@ -1,0 +1,139 @@
+"""CLI for the strategy research lab.
+
+  python -m aat_strategy_lab research --symbols AAPL --timeframe 1d --family trend_following --trials 20
+  python -m aat_strategy_lab list
+  python -m aat_strategy_lab activate-paper --strategy-id <id> --version 1 \
+      --portfolio-id <uuid> --activated-by trader --second-approver admin
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+from aat_core.db.session import make_engine
+from sqlalchemy import Engine
+
+from aat_strategy_lab.research import ResearchConfig, run_research_cycle
+from aat_strategy_lab.store import (
+    LifecycleError,
+    PaperActivationError,
+    activate_paper,
+    list_strategies,
+)
+
+
+def _load_dotenv(path: Path = Path(".env")) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key not in os.environ:
+            os.environ[key.strip()] = value.strip()
+
+
+def _engine() -> Engine:
+    _load_dotenv()
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise SystemExit("DATABASE_URL is not set")
+    return make_engine(url)
+
+
+def _parse_as_of(value: str | None) -> datetime:
+    if not value:
+        return datetime.now(UTC)
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+
+
+def cmd_research(args: argparse.Namespace) -> int:
+    symbols = tuple(s.strip() for s in args.symbols.split(",") if s.strip())
+    config = ResearchConfig(
+        symbols=symbols,
+        timeframe=args.timeframe,
+        as_of=_parse_as_of(args.as_of),
+        family=args.family,
+        trials=args.trials,
+        walk_forward_folds=args.walk_forward_folds,
+        seed=args.seed,
+        root=Path(args.root),
+        reports_root=Path(args.reports_root),
+    )
+    engine = _engine()
+    try:
+        summary = run_research_cycle(engine, config)
+    except Exception as exc:
+        print(f"[FAIL] research: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary, ensure_ascii=False), flush=True)
+    return 0
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    engine = _engine()
+    rows = list_strategies(engine)
+    print(json.dumps([{k: str(v) for k, v in row.items()} for row in rows], ensure_ascii=False))
+    return 0
+
+
+def cmd_activate_paper(args: argparse.Namespace) -> int:
+    engine = _engine()
+    try:
+        deployment_id = activate_paper(
+            engine,
+            strategy_id=args.strategy_id,
+            version=args.version,
+            portfolio_id=args.portfolio_id,
+            activated_by=args.activated_by,
+            second_approver=args.second_approver,
+            capital_alloc=args.capital_alloc,
+        )
+    except (PaperActivationError, LifecycleError) as exc:
+        print(f"[DENIED] {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps({"deployment_id": deployment_id, "mode": "paper", "status": "active"}))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="aat_strategy_lab", description="Strategy research lab")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    research = sub.add_parser("research", help="run one autonomous strategy research cycle")
+    research.add_argument("--symbols", default="AAPL")
+    research.add_argument("--timeframe", default="1d")
+    research.add_argument("--as-of", default=None)
+    research.add_argument("--family", default=None)
+    research.add_argument("--trials", type=int, default=15)
+    research.add_argument("--walk-forward-folds", type=int, default=3)
+    research.add_argument("--seed", type=int, default=42)
+    research.add_argument("--root", default="strategies")
+    research.add_argument("--reports-root", default="reports/strategy_runs")
+    research.set_defaults(func=cmd_research)
+
+    lst = sub.add_parser("list", help="list strategies and versions")
+    lst.set_defaults(func=cmd_list)
+
+    act = sub.add_parser("activate-paper", help="activate a validated strategy in paper mode")
+    act.add_argument("--strategy-id", required=True)
+    act.add_argument("--version", type=int, default=1)
+    act.add_argument("--portfolio-id", required=True)
+    act.add_argument("--activated-by", required=True)
+    act.add_argument("--second-approver", required=True)
+    act.add_argument("--capital-alloc", type=float, default=None)
+    act.set_defaults(func=cmd_activate_paper)
+
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
