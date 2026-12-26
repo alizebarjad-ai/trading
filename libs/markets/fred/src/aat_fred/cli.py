@@ -11,6 +11,7 @@ from pathlib import Path
 from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
+from aat_fred.calendar import sync_calendar
 from aat_fred.series import DEFAULT_SERIES
 from aat_fred.sync import sync_default_series
 
@@ -40,23 +41,36 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sync = sub.add_parser("sync", help="fetch series and write market_data.releases")
     sync.add_argument("--series", default=",".join(DEFAULT_SERIES))
+    sub.add_parser("calendar", help="fetch the FOMC meeting calendar")
     args = parser.parse_args(argv)
-    if args.command != "sync":
+    if args.command not in {"sync", "calendar"}:
         raise SystemExit(f"unknown command {args.command!r}")
 
     engine = _engine()
+    if args.command == "calendar":
+        try:
+            cal_res = sync_calendar(engine, now=datetime.now(UTC))
+        except Exception as exc:
+            print(f"[FAIL] calendar: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"[OK] calendar: events={cal_res['events']} upcoming={cal_res['upcoming']} "
+            f"inserted={cal_res['inserted']} first={cal_res['first']}",
+            flush=True,
+        )
+        return 0
     ids = tuple(s.strip() for s in args.series.split(",") if s.strip())
     failed = False
     for sid in ids:
         try:
-            res = sync_default_series(engine, series_ids=(sid,), now=datetime.now(UTC))[0]
+            series_res = sync_default_series(engine, series_ids=(sid,), now=datetime.now(UTC))[0]
         except Exception as exc:
             print(f"[FAIL] {sid}: {type(exc).__name__}: {exc}", file=sys.stderr)
             failed = True
             continue
         print(
-            f"[OK] {sid}: observations={res.observations} inserted={res.inserted} "
-            f"duplicates={res.duplicates} newest={res.newest}",
+            f"[OK] {sid}: observations={series_res.observations} inserted={series_res.inserted} "
+            f"duplicates={series_res.duplicates} newest={series_res.newest}",
             flush=True,
         )
     return 1 if failed else 0

@@ -15,6 +15,7 @@ production runs, in-memory in unit tests).
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Annotated, Any, TypedDict, cast
@@ -58,6 +59,12 @@ def _merge_messages(
     return merged
 
 
+def _merge_latencies(left: dict[str, int] | None, right: dict[str, int] | None) -> dict[str, int]:
+    merged: dict[str, int] = dict(left or {})
+    merged.update(right or {})
+    return merged
+
+
 class GraphState(TypedDict, total=False):
     graph_run_id: str
     instrument_id: str
@@ -65,6 +72,7 @@ class GraphState(TypedDict, total=False):
     timeframe: str
     stale_bars: int | None
     messages: Annotated[dict[str, AgentMessage], _merge_messages]
+    latencies: Annotated[dict[str, int], _merge_latencies]
     status: str
     error: str | None
     chief_message: AgentMessage | None
@@ -246,6 +254,29 @@ def _chief_message(
                 "cash_flow": fundamental.payload.get("cash_flow", {}),
                 "sector_rank": fundamental.payload.get("sector_rank"),
             }
+        news = results.get(AgentName.NEWS.value)
+        if news is not None and news.status is AgentStatus.OK:
+            events = news.payload.get("events", [])
+            contradictions = news.payload.get("contradictions", [])
+            payload["news"] = {
+                "event_count": len(events),
+                "contradictions": contradictions,
+                "top_event": events[0] if events else None,
+            }
+            if contradictions:
+                # docs/04 §6: contradicting important news lowers chief confidence.
+                reduced = round(float(payload["confidence"]) * 0.9, 6)
+                payload["confidence"] = reduced
+                summary = payload.get("summary")
+                if isinstance(summary, dict):
+                    summary["confidence"] = reduced
+        sentiment = results.get(AgentName.SENTIMENT.value)
+        if sentiment is not None and sentiment.status is AgentStatus.OK:
+            payload["sentiment"] = {
+                "score": sentiment.payload.get("score"),
+                "dispersion": sentiment.payload.get("dispersion"),
+                "anomaly": sentiment.payload.get("anomaly"),
+            }
         return AgentMessage(
             message_id=uuid4(),
             graph_run_id=ctx.graph_run_id,
@@ -257,7 +288,7 @@ def _chief_message(
                 as_of=ctx.as_of,
                 upstream_message_ids=[m.message_id for m in results.values()],
             ),
-            confidence=float(vote["confidence"]),
+            confidence=float(payload["confidence"]),
             horizon="days",
             payload=payload,
             rationale=None,
@@ -323,8 +354,10 @@ def build_graph(
 
         def make_node(a: AgentCallable) -> Callable[[GraphState], GraphState]:
             def node(state: GraphState) -> GraphState:
+                started = time.perf_counter()
                 msg = a(ctx)
-                return {"messages": {a.name: msg}}
+                latency_ms = int((time.perf_counter() - started) * 1000)
+                return {"messages": {a.name: msg}, "latencies": {a.name: latency_ms}}
 
             return node
 
@@ -342,8 +375,10 @@ def build_graph(
 
         def corr_node(state: GraphState) -> GraphState:
             upstream = dict(state.get("messages") or {})
+            started = time.perf_counter()
             msg = correlation_agent(replace(ctx, upstream=upstream))
-            return {"messages": {corr_name: msg}}
+            latency_ms = int((time.perf_counter() - started) * 1000)
+            return {"messages": {corr_name: msg}, "latencies": {corr_name: latency_ms}}
 
         builder.add_node(corr_name, corr_node)
         for target in targets:
@@ -367,7 +402,9 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     from aat_intel.agents.direction import DirectionModelAgent
     from aat_intel.agents.fundamental import FundamentalAgent
     from aat_intel.agents.macro import MacroAgent
+    from aat_intel.agents.news import NewsAgent
     from aat_intel.agents.regime import MarketRegimeAgent
+    from aat_intel.agents.sentiment import SentimentAgent
     from aat_intel.agents.technical import TechnicalAgent
 
     agents: list[AgentCallable] = [
@@ -375,6 +412,8 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
         MarketRegimeAgent(),
         DirectionModelAgent(),
         MacroAgent(),
+        NewsAgent(),
+        SentimentAgent(),
     ]
     if asset_class == "equity":
         agents.append(FundamentalAgent())

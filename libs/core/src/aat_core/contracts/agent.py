@@ -161,6 +161,43 @@ class FundamentalPayload(Contract):
     sector_rank: int | None = None
 
 
+class HistoricalAnalog(Contract):
+    """Event Impact Learning summary; only present when sample_size >= 30."""
+
+    mean_return: float
+    hit_rate: float = Field(ge=0, le=1)
+    sample_size: int = Field(ge=30)
+
+
+class NewsEvent(Contract):
+    news_id: str
+    title: str = Field(max_length=300)
+    source: str
+    importance: float = Field(ge=0, le=1)
+    sentiment: float = Field(ge=-1, le=1)
+    instruments: list[str] = Field(default_factory=list)
+    impact_horizon: str = Field(pattern="^(intraday|days|weeks)$")
+    event_class: str
+    historical_analog: HistoricalAnalog | None = None
+
+
+class NewsPayload(Contract):
+    """Output of news_agent (docs/04 §3)."""
+
+    events: list[NewsEvent] = Field(default_factory=list)
+    contradictions: list[str] = Field(default_factory=list)
+    window_days: int = Field(ge=1)
+
+
+class SentimentPayload(Contract):
+    """Output of sentiment_agent (docs/04 §3)."""
+
+    score: float = Field(ge=-1, le=1)
+    dispersion: float = Field(ge=0)
+    sources: list[str] = Field(default_factory=list)
+    anomaly: bool = False
+
+
 class DirectionalProbabilities(Contract):
     """Calibrated probabilities; never a bare up/down claim (architecture §4.1)."""
 

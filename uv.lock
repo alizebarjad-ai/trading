@@ -13,6 +13,7 @@ members = [
     "aat-fred",
     "aat-intel",
     "aat-ml",
+    "aat-news",
     "aat-sec",
     "aat-workspace",
     "aat-yahoo",
@@ -183,6 +184,25 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "polars", specifier = ">=1.0" },
     { name = "scikit-learn", specifier = ">=1.5" },
+]
+
+[[package]]
+name = "aat-news"
+version = "0.1.0"
+source = { editable = "libs/markets/news" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "httpx" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "httpx", specifier = ">=0.27" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
 ]
 
 [[package]]

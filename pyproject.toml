@@ -25,6 +25,7 @@ members = [
   "libs/markets/yahoo",
   "libs/markets/fred",
   "libs/markets/sec",
+  "libs/markets/news",
   "libs/markets/forex",
   "libs/markets/equities",
   "libs/ml",
@@ -76,6 +77,7 @@ root_packages = [
   "aat_yahoo",
   "aat_fred",
   "aat_sec",
+  "aat_news",
   "aat_forex",
   "aat_equities",
   "aat_ml",
@@ -116,6 +118,7 @@ forbidden_modules = [
   "aat_yahoo",
   "aat_fred",
   "aat_sec",
+  "aat_news",
   "aat_forex",
   "aat_equities",
   "aat_risk",
@@ -126,7 +129,7 @@ forbidden_modules = [
 [[tool.importlinter.contracts]]
 name = "market engines do not depend on agents, api, or execution"
 type = "forbidden"
-source_modules = ["aat_crypto", "aat_yahoo", "aat_fred", "aat_sec", "aat_forex", "aat_equities"]
+source_modules = ["aat_crypto", "aat_yahoo", "aat_fred", "aat_sec", "aat_news", "aat_forex", "aat_equities"]
 forbidden_modules = ["aat_intel", "aat_api", "aat_risk", "aat_exec", "langgraph"]
 
 [[tool.importlinter.contracts]]

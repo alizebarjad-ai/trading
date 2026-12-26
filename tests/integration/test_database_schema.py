@@ -69,7 +69,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
             f"{r[0]}.{r[1]}"
             for r in conn.execute(text("SELECT table_schema, table_name FROM information_schema.tables"))
         }
-    assert rev == "0007_audit_verifications"
+    assert rev == "0008_news_llm"
     assert {
         "core.investors",
         "core.portfolios",
@@ -91,6 +91,10 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "feature_store.feature_values",
         "intel.graph_runs",
         "intel.agent_runs",
+        "intel.news_items",
+        "intel.news_analysis",
+        "intel.event_impact_stats",
+        "ops.llm_usage",
         "ml.models",
         "ml.evaluations",
     } <= tables
@@ -146,7 +150,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0007_audit_verifications"
+    assert body["database"]["schema_revision"] == "0008_news_llm"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 

@@ -15,6 +15,7 @@ from sqlalchemy import Engine, text
 
 from aat_sec.companyfacts import (
     CIK_BY_SYMBOL,
+    SECTOR_BY_SYMBOL,
     HttpGet,
     fetch_companyfacts,
     http_get,
@@ -55,7 +56,15 @@ def sync_company(
     data = parse_companyfacts(body)
     metrics: dict[str, Any] = data["metrics"]
     filed = latest_filed(metrics)
-    chash = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    payload = {
+        **data,
+        "symbol": symbol,
+        "sector": SECTOR_BY_SYMBOL.get(symbol),
+        "latest_filed": filed,
+    }
+    # Hash the full payload (facts + symbol/sector metadata) so metadata changes
+    # produce a new release instead of being silently deduplicated.
+    chash = hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     published_at = published_after_filed(filed) if filed else now_utc
 
     run_id = str(uuid4())
@@ -96,11 +105,6 @@ def sync_company(
         ).scalar()
         if exists is None:
             release_id = str(uuid4())
-            payload = {
-                **data,
-                "symbol": symbol,
-                "latest_filed": filed,
-            }
             res = conn.execute(
                 text(
                     "INSERT INTO market_data.releases "

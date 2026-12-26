@@ -94,8 +94,20 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--no-persist", action="store_true", help="do not write intel.graph_runs rows")
     run.set_defaults(func=cmd_analyze)
 
+    impact = sub.add_parser("event-impact", help="Event Impact Learning: forward returns per event class")
+    impact.set_defaults(func=cmd_event_impact)
+
     args = parser.parse_args(argv)
     return int(args.func(args))
+
+
+def cmd_event_impact(args: argparse.Namespace) -> int:
+    from aat_intel.news.event_impact import compute_event_impact
+
+    engine = _engine()
+    result = compute_event_impact(engine)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
 
 
 if __name__ == "__main__":

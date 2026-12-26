@@ -41,6 +41,13 @@ class FakeGateway:
         ]
         return sorted(out, key=lambda r: r.published_at)
 
+    def get_latest_releases(self, *, kind: str, as_of: datetime) -> list[Release]:
+        latest: dict[str, Release] = {}
+        for r in self.releases:
+            if r.kind == kind and r.instrument_id is not None and r.published_at <= as_of:
+                latest[r.instrument_id] = r
+        return list(latest.values())
+
     def get_bars(
         self,
         *,
@@ -275,6 +282,73 @@ def test_fundamental_agent_computes_graham_valuation_and_metrics() -> None:
     assert msg.evidence and msg.evidence[0].kind == "filing"
     assert msg.input_refs.release_ids
     assert msg.model_ref == "sec_fundamentals:v1"
+
+
+def test_macro_agent_lists_upcoming_calendar_events() -> None:
+    gw = FakeGateway(_macro_releases())
+    cal = _release(
+        "macro_calendar",
+        {"name": "FOMC meeting", "date": "2026-12-09", "impact": "high"},
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    past = _release(
+        "macro_calendar",
+        {"name": "FOMC meeting", "date": "2026-10-28", "impact": "high"},
+        datetime(2026, 10, 1, tzinfo=UTC),
+    )
+    gw.releases.extend([cal, past])
+    msg = MacroAgent()(_ctx(gw))
+    assert msg.status is AgentStatus.OK
+    payload = MacroPayload.model_validate(msg.payload)
+    assert [e.date for e in payload.upcoming_events] == ["2026-12-09"]
+    assert payload.upcoming_events[0].impact == "high"
+
+
+def test_fundamental_agent_ranks_sector_peers() -> None:
+    instrument_id = "0194a0b1-0000-7000-8000-000000000101"
+    own = _sec_payload()
+    own["symbol"] = "AAPL"
+    own["sector"] = "Technology"
+    weak = _sec_payload()
+    weak["symbol"] = "WEAK"
+    weak["sector"] = "Technology"
+    # Lower growth than AAPL -> lower score.
+    for i, p in enumerate(weak["metrics"]["eps_diluted"]):
+        p["val"] = 1.5 if i < 4 else 1.2
+    stronger = _sec_payload()
+    stronger["symbol"] = "STRONG"
+    stronger["sector"] = "Technology"
+    for i, p in enumerate(stronger["metrics"]["eps_diluted"]):
+        p["val"] = 1.5 if i < 4 else 2.2
+    for i, p in enumerate(stronger["metrics"]["revenue"]):
+        p["val"] = (100e9 + i * 1e9) if i < 4 else (130e9 + i * 1e9)
+    other_sector = _sec_payload()
+    other_sector["symbol"] = "BANK"
+    other_sector["sector"] = "Financials"
+    other_sector["metrics"]["revenue"] = [
+        dict(p, val=p["val"] * 3) for p in other_sector["metrics"]["revenue"]
+    ]
+    pub = datetime(2026, 10, 31, tzinfo=UTC)
+    releases = [
+        _release("sec_fundamentals", own, pub, instrument_id),
+        _release("sec_fundamentals", weak, pub, "0194a0b1-0000-7000-8000-000000000102"),
+        _release("sec_fundamentals", stronger, pub, "0194a0b1-0000-7000-8000-000000000103"),
+        _release("sec_fundamentals", other_sector, pub, "0194a0b1-0000-7000-8000-000000000104"),
+    ]
+    gw = FakeGateway(releases, _bars(price=200.0))
+    ctx = AgentContext(
+        graph_run_id=uuid4(),
+        instrument_id=UUID(instrument_id),
+        timeframe="1h",
+        as_of=AS_OF,
+        stale_bars=0,
+        gateway=gw,  # type: ignore[arg-type]
+        asset_class="equity",
+    )
+    msg = FundamentalAgent()(ctx)
+    assert msg.status is AgentStatus.OK
+    payload = FundamentalPayload.model_validate(msg.payload)
+    assert payload.sector_rank == 2  # STRONG is 1st, AAPL 2nd; other sector excluded
 
 
 def test_fundamental_agent_degrades_for_non_equity_and_missing_data() -> None:

@@ -52,6 +52,7 @@ class RunReport:
     error: str | None
     chief_message: AgentMessage | None
     messages: dict[str, AgentMessage]
+    latencies: dict[str, int]
 
 
 def resolve_instrument(engine: Engine, symbol: str) -> InstrumentRef | None:
@@ -119,9 +120,10 @@ def _persist(engine: Engine, report: RunReport, instrument_id: str, timeframe: s
             conn.execute(
                 text(
                     "INSERT INTO intel.agent_runs "
-                    "(run_id, agent, graph_run_id, as_of, input_refs, output, schema_version, model_ref, status) "
+                    "(run_id, agent, graph_run_id, as_of, input_refs, output, schema_version, model_ref, "
+                    "status, latency_ms) "
                     "VALUES (:id, :agent, :graph, :as_of, CAST(:refs AS jsonb), CAST(:out AS jsonb), "
-                    ":sv, :model, :status) ON CONFLICT (run_id) DO NOTHING"
+                    ":sv, :model, :status, :latency) ON CONFLICT (run_id) DO NOTHING"
                 ),
                 {
                     "id": str(msg.message_id),
@@ -133,6 +135,7 @@ def _persist(engine: Engine, report: RunReport, instrument_id: str, timeframe: s
                     "sv": msg.schema_version,
                     "model": msg.model_ref,
                     "status": msg.status.value,
+                    "latency": report.latencies.get(msg.agent.value),
                 },
             )
 
@@ -202,6 +205,7 @@ def analyze(
         gateway=gateway,
         model_store=ModelStore(engine),
         asset_class=resolved_asset_class,
+        symbol=symbol,
     )
 
     def _run(g: AnalysisGraph) -> GraphState:
@@ -226,6 +230,7 @@ def analyze(
         error=state.get("error"),
         chief_message=chief,
         messages=messages,
+        latencies=dict(state.get("latencies") or {}),
     )
     if persist:
         _persist(engine, report, instrument_id, timeframe)

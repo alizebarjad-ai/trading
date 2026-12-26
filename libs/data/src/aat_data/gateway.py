@@ -41,9 +41,147 @@ class Release:
     payload: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class NewsRecord:
+    """One stored news item joined with its analysis (when analyzed)."""
+
+    news_id: str
+    source: str
+    source_url: str | None
+    title: str
+    body: str | None
+    published_at: datetime
+    received_at: datetime
+    trust_score: float
+    importance: float | None
+    instruments: list[str]
+    topics: list[str]
+    event_class: str | None
+    sentiment: float | None
+    impact_horizon: str | None
+    contradictions: list[str]
+    model_ref: str | None
+
+
+@dataclass(frozen=True)
+class EventImpact:
+    event_class: str
+    instrument_id: str
+    horizon: str
+    sample_size: int
+    mean_return: float
+    stdev_return: float
+    hit_rate: float
+
+
 class DataGateway:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
+
+    def get_latest_releases(self, *, kind: str, as_of: datetime) -> list[Release]:
+        """Newest release per instrument (kind with instrument_id set), visible at `as_of`."""
+        as_of_utc = to_utc(as_of)
+        sql = (
+            "SELECT DISTINCT ON (instrument_id) release_id, instrument_id, kind, published_at, "
+            "received_at, source, source_url, payload FROM market_data.releases "
+            "WHERE kind = :kind AND instrument_id IS NOT NULL AND published_at <= :as_of "
+            "AND received_at <= :as_of ORDER BY instrument_id, published_at DESC, received_at DESC"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), {"kind": kind, "as_of": as_of_utc}).mappings().all()
+        return [
+            Release(
+                release_id=str(r["release_id"]),
+                instrument_id=str(r["instrument_id"]),
+                kind=str(r["kind"]),
+                published_at=to_utc(r["published_at"]),
+                received_at=to_utc(r["received_at"]),
+                source=str(r["source"]),
+                source_url=r["source_url"],
+                payload=dict(r["payload"] or {}),
+            )
+            for r in rows
+        ]
+
+    def get_news(
+        self,
+        *,
+        as_of: datetime,
+        symbol: str | None = None,
+        since: datetime | None = None,
+        limit: int = 100,
+    ) -> list[NewsRecord]:
+        """News items visible at `as_of` (published and received before it), newest first.
+
+        A news item published or received after `as_of` is invisible, so news agents
+        can never read tomorrow's headlines. When `symbol` is given only items whose
+        analysis lists that symbol are returned.
+        """
+        as_of_utc = to_utc(as_of)
+        clauses = ["n.published_at <= :as_of", "n.received_at <= :as_of"]
+        params: dict[str, Any] = {"as_of": as_of_utc, "limit": limit}
+        if symbol is not None:
+            clauses.append("a.instruments @> ARRAY[:sym]::text[]")
+            params["sym"] = symbol
+        if since is not None:
+            clauses.append("n.published_at >= :since")
+            params["since"] = to_utc(since)
+        sql = (
+            "SELECT n.news_id, n.source, n.source_url, n.title, n.body, n.published_at, "
+            "n.received_at, n.trust_score, a.importance, a.instruments, a.topics, a.event_class, "
+            "a.sentiment, a.impact_horizon, a.contradictions, a.model_ref "
+            "FROM intel.news_items n LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
+            f"WHERE {' AND '.join(clauses)} ORDER BY n.published_at DESC LIMIT :limit"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [
+            NewsRecord(
+                news_id=str(r["news_id"]),
+                source=str(r["source"]),
+                source_url=r["source_url"],
+                title=str(r["title"]),
+                body=r["body"],
+                published_at=to_utc(r["published_at"]),
+                received_at=to_utc(r["received_at"]),
+                trust_score=float(r["trust_score"]),
+                importance=float(r["importance"]) if r["importance"] is not None else None,
+                instruments=list(r["instruments"] or []),
+                topics=list(r["topics"] or []),
+                event_class=r["event_class"],
+                sentiment=float(r["sentiment"]) if r["sentiment"] is not None else None,
+                impact_horizon=r["impact_horizon"],
+                contradictions=[str(c) for c in (r["contradictions"] or [])],
+                model_ref=r["model_ref"],
+            )
+            for r in rows
+        ]
+
+    def get_event_impact(self, *, event_class: str, instrument_id: str, horizon: str) -> EventImpact | None:
+        with self._engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT event_class, instrument_id, horizon, sample_size, mean_return, "
+                        "stdev_return, hit_rate FROM intel.event_impact_stats "
+                        "WHERE event_class = :e AND instrument_id = :i AND horizon = :h"
+                    ),
+                    {"e": event_class, "i": instrument_id, "h": horizon},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        return EventImpact(
+            event_class=str(row["event_class"]),
+            instrument_id=str(row["instrument_id"]),
+            horizon=str(row["horizon"]),
+            sample_size=int(row["sample_size"]),
+            mean_return=float(row["mean_return"]),
+            stdev_return=float(row["stdev_return"]),
+            hit_rate=float(row["hit_rate"]),
+        )
 
     def get_releases(
         self,
@@ -72,7 +210,7 @@ class DataGateway:
             params["start"] = to_utc(start)
         sql = (
             "SELECT release_id, instrument_id, kind, published_at, received_at, source, source_url, payload "
-            f"FROM market_data.releases WHERE {' AND '.join(clauses)} ORDER BY published_at ASC"
+            f"FROM market_data.releases WHERE {' AND '.join(clauses)} ORDER BY published_at ASC, received_at ASC, release_id ASC"
         )
         with self._engine.connect() as conn:
             rows = conn.execute(text(sql), params).mappings().all()

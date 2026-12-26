@@ -1,0 +1,382 @@
+"""News pipeline sync: fetch RSS -> dedupe -> store -> analyze -> contradictions.
+
+De-duplication (docs/04 §6):
+  1. exact: `content_hash = sha256(normalized title + '\\n' + normalized body)`
+     (UNIQUE in intel.news_items)
+  2. near-duplicate: 64-bit SimHash of token bigrams; an item is skipped when its
+     Hamming distance to an item received in the last 24 hours is <= 3.
+
+Raw RSS bodies are stored in `market_data.raw_payloads` under a `news:<feed>`
+ingest run. All rows carry `published_at` and `received_at` (look-ahead filter).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from aat_data.canonical import content_hash, to_utc
+from sqlalchemy import Engine, text
+
+from aat_news.analysis import (
+    LLM_SYSTEM_PROMPT,
+    AnalysisResult,
+    analyze_text,
+    parse_llm_json,
+    untrusted_block,
+    validate_llm_fields,
+)
+from aat_news.rss import (
+    TRUST,
+    FeedItem,
+    HttpGet,
+    NewsError,
+    fetch_google_news,
+    fetch_sec_press,
+    http_get,
+    normalize,
+    parse_rss,
+)
+
+DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,AAPL,MSFT,NVDA,SPY,QQQ"
+DEFAULT_LIMIT = 10
+SIMHASH_MAX_DISTANCE = 3
+SIMHASH_WINDOW_HOURS = 24
+CONTRADICTION_MIN_IMPORTANCE = 0.6
+CONTRADICTION_MIN_SENTIMENT = 0.15
+CONTRADICTION_WINDOW_HOURS = 24
+
+
+@dataclass(frozen=True)
+class NewsSyncResult:
+    feeds: int
+    fetched: int
+    inserted: int
+    duplicates_exact: int
+    duplicates_near: int
+    analyzed: int
+    errors: list[str]
+
+
+def seed_hash(text_value: str) -> str:
+    return content_hash(f"{normalize(text_value)}")
+
+
+def simhash(text_value: str) -> int:
+    tokens = normalize(text_value).split()
+    bigrams = [f"{a} {b}" for a, b in itertools.pairwise(tokens)] or tokens
+    if not bigrams:
+        return 0
+    vector = [0] * 64
+    for gram in bigrams:
+        digest = hashlib.md5(gram.encode("utf-8")).digest()
+        value = int.from_bytes(digest[:8], "big")
+        for bit in range(64):
+            vector[bit] += 1 if (value >> bit) & 1 else -1
+    result = 0
+    for bit in range(64):
+        if vector[bit] > 0:
+            result |= 1 << bit
+    return result
+
+
+def hamming(a: int, b: int) -> int:
+    return (a ^ b).bit_count()
+
+
+def _symbols(engine: Engine) -> list[str]:
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT DISTINCT symbol FROM market_data.instruments ORDER BY symbol")).all()
+    return [str(r[0]) for r in rows]
+
+
+def _recent_simhashes(engine: Engine, now: datetime) -> list[int]:
+    since = now - timedelta(hours=SIMHASH_WINDOW_HOURS)
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT title, body FROM intel.news_items WHERE received_at >= :since AND published_at <= :now"
+            ),
+            {"since": since, "now": now},
+        ).all()
+    return [simhash(f"{r[0]} {r[1] or ''}") for r in rows]
+
+
+def _insert_items(
+    engine: Engine,
+    items: list[FeedItem],
+    *,
+    now: datetime,
+    raw: tuple[str, str, str, str] | None = None,
+) -> tuple[int, int, int]:
+    """Insert new items; returns (inserted, exact_dups, near_dups)."""
+    if not items and raw is None:
+        return (0, 0, 0)
+    inserted = exact_dup = near_dup = 0
+    simhashes = _recent_simhashes(engine, now)
+    run_id = str(uuid4())
+    with engine.begin() as conn:
+        if raw is not None:
+            dataset, source, url, body = raw
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.ingest_runs "
+                    "(ingest_run_id, dataset, source, started_at, finished_at, rows_written, data_version, status) "
+                    "VALUES (:id, :dataset, :source, :now, :now, 0, :dv, 'success')"
+                ),
+                {
+                    "id": run_id,
+                    "dataset": dataset,
+                    "source": source,
+                    "now": now,
+                    "dv": content_hash(body)[:32],
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.raw_payloads "
+                    "(payload_id, source, dataset, url, fetched_at, content_hash, body, ingest_run_id) "
+                    "VALUES (:pid, :source, :dataset, :url, :now, :hash, :body, :run)"
+                ),
+                {
+                    "pid": str(uuid4()),
+                    "source": source,
+                    "dataset": dataset,
+                    "url": url,
+                    "now": now,
+                    "hash": content_hash(body),
+                    "body": body,
+                    "run": run_id,
+                },
+            )
+        for item in items:
+            chash = seed_hash(f"{item.title}\n{item.body}")
+            duplicate = conn.execute(
+                text("SELECT 1 FROM intel.news_items WHERE content_hash = :h"), {"h": chash}
+            ).scalar()
+            if duplicate is not None:
+                exact_dup += 1
+                continue
+            sh = simhash(f"{item.title} {item.body}")
+            if any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
+                near_dup += 1
+                continue
+            res = conn.execute(
+                text(
+                    "INSERT INTO intel.news_items "
+                    "(news_id, source, source_url, title, body, published_at, received_at, content_hash, "
+                    "language, trust_score) "
+                    "VALUES (:id, :source, :url, :title, :body, :pub, :recv, :hash, 'en', :trust) "
+                    "ON CONFLICT (content_hash) DO NOTHING"
+                ),
+                {
+                    "id": str(uuid4()),
+                    "source": item.source,
+                    "url": item.source_url,
+                    "title": item.title,
+                    "body": item.body,
+                    "pub": item.published_at,
+                    "recv": now,
+                    "hash": chash,
+                    "trust": item.trust_score,
+                },
+            )
+            if res.rowcount:
+                inserted += 1
+                simhashes.append(sh)
+        if raw is not None:
+            conn.execute(
+                text("UPDATE market_data.ingest_runs SET rows_written = :n WHERE ingest_run_id = :id"),
+                {"n": inserted, "id": run_id},
+            )
+    return (inserted, exact_dup, near_dup)
+
+
+def _llm_enrich(
+    llm: Any,
+    *,
+    title: str,
+    body: str,
+    fallback: AnalysisResult,
+    symbols: list[str],
+) -> AnalysisResult:
+    """Ask the LLM gateway to refine the analysis; fall back to rules on any error."""
+    if not getattr(llm, "available", lambda: False)():
+        return fallback
+    prompt = untrusted_block(title, body)
+    try:
+        result = llm.chat(agent="news_pipeline", system=LLM_SYSTEM_PROMPT, prompt=prompt)
+    except Exception:
+        return fallback
+    data = parse_llm_json(result.text)
+    if data is None:
+        return fallback
+    return validate_llm_fields(data, fallback=fallback, symbols=symbols, model=result.model)
+
+
+def analyze_pending(
+    engine: Engine,
+    *,
+    llm: Any | None = None,
+) -> int:
+    """Analyze all news items that have no row in intel.news_analysis yet."""
+    symbols = _symbols(engine)
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT n.news_id, n.title, n.body, n.trust_score FROM intel.news_items n "
+                    "LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
+                    "WHERE a.news_id IS NULL ORDER BY n.published_at"
+                )
+            )
+            .mappings()
+            .all()
+        )
+    analyzed = 0
+    with engine.begin() as conn:
+        for r in rows:
+            trust = float(r["trust_score"])
+            body = r["body"] or ""
+            result = analyze_text(r["title"], body, symbols=symbols, trust_score=trust)
+            if llm is not None:
+                result = _llm_enrich(llm, title=r["title"], body=body, fallback=result, symbols=symbols)
+            conn.execute(
+                text(
+                    "INSERT INTO intel.news_analysis "
+                    "(news_id, importance, instruments, topics, event_class, sentiment, impact_horizon, "
+                    "contradictions, model_ref) "
+                    "VALUES (:id, :imp, :inst, :topics, :ec, :sent, :hor, '{}'::uuid[], :ref) "
+                    "ON CONFLICT (news_id) DO NOTHING"
+                ),
+                {
+                    "id": r["news_id"],
+                    "imp": result.importance,
+                    "inst": result.instruments,
+                    "topics": result.topics,
+                    "ec": result.event_class,
+                    "sent": result.sentiment,
+                    "hor": result.impact_horizon,
+                    "ref": result.model_ref,
+                },
+            )
+            analyzed += 1
+    mark_contradictions(engine)
+    return analyzed
+
+
+def mark_contradictions(engine: Engine) -> int:
+    """Flag pairs of important, opposite-sentiment news for the same instrument within 24h."""
+    with engine.begin() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT a.news_id, n.published_at, a.instruments, a.sentiment, a.importance "
+                    "FROM intel.news_analysis a JOIN intel.news_items n ON n.news_id = a.news_id "
+                    "WHERE a.importance >= :min_imp AND abs(a.sentiment) >= :min_sent "
+                    "ORDER BY n.published_at"
+                ),
+                {"min_imp": CONTRADICTION_MIN_IMPORTANCE, "min_sent": CONTRADICTION_MIN_SENTIMENT},
+            )
+            .mappings()
+            .all()
+        )
+        by_id: dict[str, list[str]] = {str(r["news_id"]): [] for r in rows}
+        window = timedelta(hours=CONTRADICTION_WINDOW_HOURS)
+        for i, a in enumerate(rows):
+            for b in rows[i + 1 :]:
+                if b["published_at"] - a["published_at"] > window:
+                    break
+                if float(a["sentiment"]) * float(b["sentiment"]) >= 0:
+                    continue
+                shared = set(a["instruments"] or []) & set(b["instruments"] or [])
+                if not shared:
+                    continue
+                by_id[str(a["news_id"])].append(str(b["news_id"]))
+                by_id[str(b["news_id"])].append(str(a["news_id"]))
+        updated = 0
+        for news_id, others in by_id.items():
+            if others:
+                conn.execute(
+                    text(
+                        "UPDATE intel.news_analysis SET contradictions = CAST(:c AS uuid[]) "
+                        "WHERE news_id = :id"
+                    ),
+                    {"c": "{" + ",".join(others) + "}", "id": news_id},
+                )
+                updated += 1
+    return updated
+
+
+def sync_news(
+    engine: Engine,
+    *,
+    symbols: list[str] | None = None,
+    now: datetime | None = None,
+    get: HttpGet = http_get,
+    limit: int = DEFAULT_LIMIT,
+    llm: Any | None = None,
+    throttle_s: float = 1.0,
+) -> NewsSyncResult:
+    """Fetch Google News per symbol + SEC press releases, store, analyze."""
+    now_utc = to_utc(now or datetime.now(UTC))
+    syms = symbols if symbols is not None else _symbols(engine)
+    real_http = get is http_get
+    feeds = 0
+    fetched = inserted = exact = near = 0
+    errors: list[str] = []
+
+    def _fetch(feed_name: str, fetcher: Callable[[], tuple[str, str]]) -> list[FeedItem]:
+        nonlocal feeds, fetched, inserted, exact, near
+        try:
+            url, body = fetcher()
+        except NewsError as exc:
+            errors.append(f"{feed_name}: {exc}")
+            return []
+        feeds += 1
+        try:
+            items = parse_rss(body, source=feed_name, now=now_utc, source_url=url, limit=limit)
+        except NewsError as exc:
+            errors.append(f"{feed_name}: {exc}")
+            return []
+        fetched += len(items)
+        ins, ex, nr = _insert_items(
+            engine,
+            items,
+            now=now_utc,
+            raw=(f"news:{feed_name}", feed_name, url, body),
+        )
+        inserted += ins
+        exact += ex
+        near += nr
+        return items
+
+    for symbol in syms:
+
+        def _google(s: str = symbol) -> tuple[str, str]:
+            return fetch_google_news(s, get=get)
+
+        _fetch("google_news", _google)
+        if real_http and throttle_s > 0:
+            time.sleep(throttle_s)
+    _fetch("sec_press", lambda: fetch_sec_press(get=get))
+    analyzed = analyze_pending(engine, llm=llm)
+    return NewsSyncResult(
+        feeds=feeds,
+        fetched=fetched,
+        inserted=inserted,
+        duplicates_exact=exact,
+        duplicates_near=near,
+        analyzed=analyzed,
+        errors=errors,
+    )
+
+
+def trust_for(source: str) -> float:
+    return TRUST.get(source, 0.5)

@@ -29,6 +29,13 @@ CIK_BY_SYMBOL: dict[str, str] = {
     "NVDA": "0001045810",
 }
 
+# Sector label per synced company; used to rank peers within the same sector.
+SECTOR_BY_SYMBOL: dict[str, str] = {
+    "AAPL": "Technology",
+    "MSFT": "Technology",
+    "NVDA": "Technology",
+}
+
 # canonical metric -> candidate us-gaap tags (first non-empty wins)
 TAG_CANDIDATES: dict[str, tuple[str, ...]] = {
     "revenue": (

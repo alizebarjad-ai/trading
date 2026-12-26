@@ -1,0 +1,22 @@
+[project]
+name = "aat-news"
+version = "0.1.0"
+description = "Public RSS news ingestion with de-duplication and deterministic analysis (news pipeline)"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "aat-core",
+  "aat-data",
+  "httpx>=0.27",
+  "sqlalchemy>=2.0",
+]
+
+[tool.uv.sources]
+aat-core = { workspace = true }
+aat-data = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aat_news"]

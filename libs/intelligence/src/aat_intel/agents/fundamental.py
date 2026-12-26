@@ -102,6 +102,43 @@ def _yoy(latest: float | None, prev: float | None) -> float | None:
     return (latest - prev) / abs(prev)
 
 
+def _peer_score(payload: dict[str, Any]) -> float | None:
+    """Composite fundamental score for sector ranking (growth positive, leverage negative)."""
+    result = compute_fundamentals(payload, None)
+    if isinstance(result, str):
+        return None
+    data = result[0]
+    revenue_yoy = data["growth"].get("revenue_yoy")
+    eps_yoy = data["growth"].get("eps_yoy")
+    debt_to_equity = data["debt"].get("debt_to_equity")
+    if revenue_yoy is None and eps_yoy is None:
+        return None
+    return 0.4 * float(revenue_yoy or 0.0) + 0.4 * float(eps_yoy or 0.0) - 0.2 * float(debt_to_equity or 0.0)
+
+
+def _sector_rank(gateway: Any, ctx: AgentContext, latest_payload: dict[str, Any]) -> int | None:
+    """Rank among synced peers in the same sector by `_peer_score` (1 = best)."""
+    sector = latest_payload.get("sector")
+    if not sector or gateway is None:
+        return None
+    peers = [r for r in gateway.get_latest_releases(kind=RELEASE_KIND, as_of=ctx.as_of)]
+    same_sector: dict[str, float] = {}
+    for rel in peers:
+        if rel.payload.get("sector") != sector:
+            continue
+        score = _peer_score(rel.payload)
+        if score is None:
+            continue
+        key = str(rel.payload.get("symbol") or rel.instrument_id)
+        same_sector[key] = score
+    own_symbol = latest_payload.get("symbol")
+    own_key = str(own_symbol or ctx.instrument_id)
+    if own_key not in same_sector or len(same_sector) < 2:
+        return None
+    own_score = same_sector[own_key]
+    return 1 + sum(1 for s in same_sector.values() if s > own_score)
+
+
 def compute_fundamentals(
     payload: dict[str, Any], price: Decimal | None
 ) -> tuple[dict[str, Any], float, str] | str:
@@ -210,6 +247,10 @@ class FundamentalAgent:
             )
         payload, confidence, rationale = result
 
+        rank = _sector_rank(ctx.gateway, ctx, latest.payload)
+        if rank is not None:
+            payload["sector_rank"] = rank
+            rationale = f"{rationale} sector_rank={rank}"[:500]
         age_days = (ctx.as_of - latest.published_at).days
         if age_days > 200:
             confidence = round(max(0.05, confidence * 0.6), 4)

@@ -31,6 +31,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
 
+from tests.fixtures_news import seed_news
 from tests.fixtures_releases import seed_releases
 
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
@@ -129,8 +130,9 @@ def seeded(engine: Engine) -> dict[str, str]:
         entry = train_symbol(engine, symbol, TF, now=AS_OF + timedelta(days=1))
         assert "skipped" not in entry["regime_hmm"], entry["regime_hmm"]
         assert "skipped" not in entry["direction_lgbm"], entry["direction_lgbm"]
-    # Macro (FRED) and AAPL fundamentals (SEC) visible at AS_OF through the real sync code.
+    # Macro (FRED), AAPL fundamentals (SEC) and news visible at AS_OF.
     seed_releases(engine, now=AS_OF)
+    seed_news(engine, now=AS_OF, symbols=list(SYMBOLS))
     return ids
 
 
@@ -148,12 +150,16 @@ def test_analysis_produces_structured_output_for_each_market(
         AgentName.MARKET_REGIME.value,
         AgentName.DIRECTION_MODEL.value,
         AgentName.MACRO.value,
+        AgentName.NEWS.value,
+        AgentName.SENTIMENT.value,
         AgentName.CORRELATION.value,
     }
     if symbol == "AAPL":
         expected_agents.add(AgentName.FUNDAMENTAL.value)
     assert set(report.messages) == expected_agents
     assert report.messages[AgentName.MACRO.value].status is AgentStatus.OK
+    assert report.messages[AgentName.NEWS.value].status is AgentStatus.OK
+    assert report.messages[AgentName.SENTIMENT.value].status is AgentStatus.OK
     if symbol == "AAPL":
         assert report.messages[AgentName.FUNDAMENTAL.value].status is AgentStatus.OK
     tech = TechnicalPayload.model_validate(report.messages[AgentName.TECHNICAL.value].payload)
@@ -195,7 +201,10 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
             {"id": report.graph_run_id},
         ).one()
         agent_rows = conn.execute(
-            text("SELECT agent, status FROM intel.agent_runs WHERE graph_run_id = :id ORDER BY agent"),
+            text(
+                "SELECT agent, status, latency_ms FROM intel.agent_runs "
+                "WHERE graph_run_id = :id ORDER BY agent"
+            ),
             {"id": report.graph_run_id},
         ).all()
         checkpoints = conn.execute(
@@ -208,13 +217,18 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert run.status == "ok"
     assert run.stale_bars == 0
     assert run.chief_message["payload"]["direction"] in {"up", "down", "flat"}
-    assert [tuple(r) for r in agent_rows] == [
+    assert [(r[0], r[1]) for r in agent_rows] == [
         (AgentName.CORRELATION.value, "ok"),
         (AgentName.DIRECTION_MODEL.value, "ok"),
         (AgentName.MACRO.value, "ok"),
         (AgentName.MARKET_REGIME.value, "ok"),
+        (AgentName.NEWS.value, "ok"),
+        (AgentName.SENTIMENT.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]
+    # Latency is recorded for every agent run.
+    assert all(r.latency_ms is not None and r.latency_ms >= 0 for r in agent_rows)
+    assert report.latencies[AgentName.TECHNICAL.value] >= 0
     # one checkpoint per super-step: freshness gate, fan-out, chief -> at least 3
     assert checkpoints >= 3
     assert steps >= 3

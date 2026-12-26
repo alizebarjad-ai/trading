@@ -21,7 +21,7 @@ from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import AgentMessage, EvidenceRef, MacroPayload
+from aat_core.contracts.agent import AgentMessage, EvidenceRef, MacroEvent, MacroPayload
 from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
@@ -211,6 +211,19 @@ class MacroAgent:
                 horizon="weeks",
             )
         payload, confidence, rationale, used = result
+        # Upcoming scheduled events from the macro calendar (visible at as_of).
+        calendar = ctx.gateway.get_releases(kind="macro_calendar", as_of=ctx.as_of, instrument_id=None)
+        upcoming: list[MacroEvent] = []
+        for rel in calendar:
+            day = str(rel.payload.get("date") or "")
+            name = str(rel.payload.get("name") or "")
+            impact = str(rel.payload.get("impact") or "high")
+            if not day or not name or impact not in {"high", "medium", "low"}:
+                continue
+            if day >= ctx.as_of.date().isoformat():
+                upcoming.append(MacroEvent(date=day, name=name, impact=impact))
+        upcoming.sort(key=lambda e: e.date)
+        payload["upcoming_events"] = [e.model_dump(mode="json") for e in upcoming[:5]]
         evidence = [
             EvidenceRef(
                 kind="macro_release",

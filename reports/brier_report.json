@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-25T22:18:45.748041+00:00",
+  "generated_at": "2026-12-26T10:57:46.221245+00:00",
   "report": "out-of-sample Brier, calibration and accuracy on the chronological test split",
   "entries": [
     {
@@ -7,8 +7,8 @@
       "timeframe": "1d",
       "bars": 1999,
       "regime_hmm": {
-        "model_id": "656ed4c9-2bdd-4c67-9228-d451b133dad0",
-        "version": 15,
+        "model_id": "4d78f4f5-82c7-4f11-a2b4-7a17d0d63139",
+        "version": 25,
         "model_ref": "hmm:gaussian:5:v1:70702c39",
         "n_obs": 1979,
         "state_to_regime": {
@@ -20,58 +20,58 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "9d244a06-3a55-441e-be84-f96d7d3dbe92",
-        "version": 12,
+        "model_id": "ba08273f-f431-4284-b5da-7c2dd361bcd8",
+        "version": 22,
         "model_ref": "lgbm:multiclass:isotonic:v1:70702c39",
-        "evaluation_id": "5499cd01-e543-40ed-8237-d665d50f576f",
+        "evaluation_id": "294122d0-b003-4768-a4ed-7bd193eb0422",
         "splits": {
           "train": 1186,
           "calibration": 395,
           "test": 397
         },
         "metrics": {
-          "brier_raw": 0.706588,
-          "brier_calibrated": 0.677588,
+          "brier_raw": 0.710036,
+          "brier_calibrated": 0.6892,
           "brier_climatology": 0.662865,
-          "brier_skill_score": -0.022211,
+          "brier_skill_score": -0.039729,
           "brier_per_class_raw": {
-            "down": 0.247291,
-            "flat": 0.213585,
-            "up": 0.245712
+            "down": 0.248286,
+            "flat": 0.212321,
+            "up": 0.249428
           },
           "brier_per_class_calibrated": {
-            "down": 0.238269,
-            "flat": 0.207118,
-            "up": 0.232201
+            "down": 0.244775,
+            "flat": 0.207899,
+            "up": 0.236526
           },
-          "accuracy_raw": 0.382872,
-          "accuracy_calibrated": 0.375315,
-          "log_loss_raw": 1.170233,
-          "log_loss_calibrated": 1.601714,
+          "accuracy_raw": 0.390428,
+          "accuracy_calibrated": 0.360202,
+          "log_loss_raw": 1.183876,
+          "log_loss_calibrated": 1.934287,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 319,
-              "mean_confidence": 0.3819,
-              "accuracy": 0.3542
+              "count": 322,
+              "mean_confidence": 0.3864,
+              "accuracy": 0.3602
             },
             {
               "bin": "0.47-0.60",
-              "count": 62,
-              "mean_confidence": 0.5037,
-              "accuracy": 0.4355
+              "count": 55,
+              "mean_confidence": 0.5288,
+              "accuracy": 0.3818
             },
             {
               "bin": "0.60-0.73",
-              "count": 13,
-              "mean_confidence": 0.6492,
-              "accuracy": 0.5385
+              "count": 2,
+              "mean_confidence": 0.663,
+              "accuracy": 0.0
             },
             {
               "bin": "0.73-0.87",
-              "count": 3,
-              "mean_confidence": 0.7675,
-              "accuracy": 0.6667
+              "count": 18,
+              "mean_confidence": 0.788,
+              "accuracy": 0.3333
             },
             {
               "bin": "0.87-1.00",
@@ -111,8 +111,8 @@
       "timeframe": "1d",
       "bars": 1999,
       "regime_hmm": {
-        "model_id": "9a150234-2f54-411e-b131-6609002ca8ff",
-        "version": 16,
+        "model_id": "6394da7b-3d22-4c6f-8a76-90fae1be756c",
+        "version": 26,
         "model_ref": "hmm:gaussian:5:v1:5d34c5c4",
         "n_obs": 1979,
         "state_to_regime": {
@@ -124,58 +124,58 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "2d78711e-c49e-4b2e-a19f-a5c69386c099",
-        "version": 13,
+        "model_id": "4fb4a003-76f8-472d-9226-2ae13c372582",
+        "version": 23,
         "model_ref": "lgbm:multiclass:isotonic:v1:5d34c5c4",
-        "evaluation_id": "8b7d4834-a144-48b1-9dc7-df50b662452b",
+        "evaluation_id": "872ba545-cc03-43f7-9533-d5778f4dd96e",
         "splits": {
           "train": 1186,
           "calibration": 395,
           "test": 397
         },
         "metrics": {
-          "brier_raw": 0.736492,
-          "brier_calibrated": 0.679034,
+          "brier_raw": 0.730159,
+          "brier_calibrated": 0.67237,
           "brier_climatology": 0.671426,
-          "brier_skill_score": -0.011331,
+          "brier_skill_score": -0.001406,
           "brier_per_class_raw": {
-            "down": 0.252823,
-            "flat": 0.232935,
-            "up": 0.250735
+            "down": 0.261866,
+            "flat": 0.222841,
+            "up": 0.245452
           },
           "brier_per_class_calibrated": {
-            "down": 0.234604,
-            "flat": 0.217733,
-            "up": 0.226697
+            "down": 0.23617,
+            "flat": 0.210879,
+            "up": 0.225321
           },
-          "accuracy_raw": 0.347607,
-          "accuracy_calibrated": 0.342569,
-          "log_loss_raw": 1.215569,
-          "log_loss_calibrated": 1.115282,
+          "accuracy_raw": 0.355164,
+          "accuracy_calibrated": 0.357683,
+          "log_loss_raw": 1.196303,
+          "log_loss_calibrated": 1.180524,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
               "count": 347,
-              "mean_confidence": 0.3728,
-              "accuracy": 0.3343
+              "mean_confidence": 0.3762,
+              "accuracy": 0.3602
             },
             {
               "bin": "0.47-0.60",
-              "count": 35,
-              "mean_confidence": 0.5193,
-              "accuracy": 0.4571
+              "count": 37,
+              "mean_confidence": 0.533,
+              "accuracy": 0.3784
             },
             {
               "bin": "0.60-0.73",
               "count": 11,
-              "mean_confidence": 0.6369,
-              "accuracy": 0.2727
+              "mean_confidence": 0.6427,
+              "accuracy": 0.1818
             },
             {
               "bin": "0.73-0.87",
-              "count": 4,
-              "mean_confidence": 0.7398,
-              "accuracy": 0.25
+              "count": 2,
+              "mean_confidence": 0.8307,
+              "accuracy": 0.5
             },
             {
               "bin": "0.87-1.00",
@@ -215,8 +215,8 @@
       "timeframe": "1d",
       "bars": 3119,
       "regime_hmm": {
-        "model_id": "894527bb-5c00-4d1f-8b81-a832b49557b2",
-        "version": 17,
+        "model_id": "3f31816b-1ce8-4d9a-9c3c-06a27642867b",
+        "version": 27,
         "model_ref": "hmm:gaussian:5:v1:0c186cbc",
         "n_obs": 3099,
         "state_to_regime": {
@@ -228,52 +228,52 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "6d021400-8fe5-4625-8a8e-256cbde3edeb",
-        "version": 14,
+        "model_id": "8b8c3283-8097-4971-9a31-7573f2baf5d3",
+        "version": 24,
         "model_ref": "lgbm:multiclass:isotonic:v1:0c186cbc",
-        "evaluation_id": "19dd9a33-9691-43a3-918b-076117724e04",
+        "evaluation_id": "0f0702f7-a463-4c1b-a976-c56662a9bd41",
         "splits": {
           "train": 1858,
           "calibration": 619,
           "test": 621
         },
         "metrics": {
-          "brier_raw": 0.67736,
-          "brier_calibrated": 0.637742,
+          "brier_raw": 0.666626,
+          "brier_calibrated": 0.638501,
           "brier_climatology": 0.645029,
-          "brier_skill_score": 0.011297,
+          "brier_skill_score": 0.01012,
           "brier_per_class_raw": {
-            "down": 0.267018,
-            "flat": 0.160178,
-            "up": 0.250163
+            "down": 0.258449,
+            "flat": 0.165063,
+            "up": 0.243113
           },
           "brier_per_class_calibrated": {
-            "down": 0.248937,
-            "flat": 0.155756,
-            "up": 0.233049
+            "down": 0.246574,
+            "flat": 0.159351,
+            "up": 0.232576
           },
-          "accuracy_raw": 0.400966,
-          "accuracy_calibrated": 0.410628,
-          "log_loss_raw": 1.106156,
-          "log_loss_calibrated": 1.043077,
+          "accuracy_raw": 0.42351,
+          "accuracy_calibrated": 0.396135,
+          "log_loss_raw": 1.08984,
+          "log_loss_calibrated": 1.397564,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 479,
-              "mean_confidence": 0.4018,
-              "accuracy": 0.3946
+              "count": 411,
+              "mean_confidence": 0.3967,
+              "accuracy": 0.3455
             },
             {
               "bin": "0.47-0.60",
-              "count": 137,
-              "mean_confidence": 0.5076,
-              "accuracy": 0.4745
+              "count": 193,
+              "mean_confidence": 0.5058,
+              "accuracy": 0.4974
             },
             {
               "bin": "0.60-0.73",
-              "count": 5,
-              "mean_confidence": 0.6383,
-              "accuracy": 0.2
+              "count": 14,
+              "mean_confidence": 0.6153,
+              "accuracy": 0.5
             },
             {
               "bin": "0.73-0.87",
@@ -283,9 +283,9 @@
             },
             {
               "bin": "0.87-1.00",
-              "count": 0,
-              "mean_confidence": null,
-              "accuracy": null
+              "count": 3,
+              "mean_confidence": 1.0,
+              "accuracy": 0.3333
             }
           ],
           "class_counts": {
@@ -319,8 +319,8 @@
       "timeframe": "1d",
       "bars": 3119,
       "regime_hmm": {
-        "model_id": "40926716-7007-4ca2-9948-25e385c88634",
-        "version": 18,
+        "model_id": "6628e229-70e9-4eb8-9672-edfc2bee9861",
+        "version": 28,
         "model_ref": "hmm:gaussian:5:v1:5fe12f68",
         "n_obs": 3099,
         "state_to_regime": {
@@ -332,64 +332,64 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "1082b632-2b54-46fb-aef3-629c6b09027a",
-        "version": 15,
+        "model_id": "a183db5b-b988-4f14-87e8-1e1e021f7e4f",
+        "version": 25,
         "model_ref": "lgbm:multiclass:isotonic:v1:5fe12f68",
-        "evaluation_id": "7b3290d3-9de1-492c-b678-0fa5a09dc122",
+        "evaluation_id": "60fa0058-5377-495a-bfe6-1af1d17e4e77",
         "splits": {
           "train": 1858,
           "calibration": 619,
           "test": 621
         },
         "metrics": {
-          "brier_raw": 0.666916,
-          "brier_calibrated": 0.635577,
+          "brier_raw": 0.657412,
+          "brier_calibrated": 0.635842,
           "brier_climatology": 0.643597,
-          "brier_skill_score": 0.012461,
+          "brier_skill_score": 0.012049,
           "brier_per_class_raw": {
-            "down": 0.258094,
-            "flat": 0.162159,
-            "up": 0.246664
+            "down": 0.253495,
+            "flat": 0.16038,
+            "up": 0.243537
           },
           "brier_per_class_calibrated": {
-            "down": 0.245046,
-            "flat": 0.153136,
-            "up": 0.237395
+            "down": 0.245267,
+            "flat": 0.155469,
+            "up": 0.235106
           },
-          "accuracy_raw": 0.42351,
-          "accuracy_calibrated": 0.396135,
-          "log_loss_raw": 1.087764,
-          "log_loss_calibrated": 1.086362,
+          "accuracy_raw": 0.425121,
+          "accuracy_calibrated": 0.415459,
+          "log_loss_raw": 1.07074,
+          "log_loss_calibrated": 1.243649,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 451,
-              "mean_confidence": 0.3963,
-              "accuracy": 0.3902
+              "count": 374,
+              "mean_confidence": 0.4088,
+              "accuracy": 0.3877
             },
             {
               "bin": "0.47-0.60",
-              "count": 163,
-              "mean_confidence": 0.5137,
-              "accuracy": 0.4172
+              "count": 229,
+              "mean_confidence": 0.5237,
+              "accuracy": 0.4498
             },
             {
               "bin": "0.60-0.73",
-              "count": 7,
-              "mean_confidence": 0.65,
-              "accuracy": 0.2857
+              "count": 13,
+              "mean_confidence": 0.6274,
+              "accuracy": 0.4615
             },
             {
               "bin": "0.73-0.87",
-              "count": 0,
-              "mean_confidence": null,
-              "accuracy": null
+              "count": 3,
+              "mean_confidence": 0.8002,
+              "accuracy": 0.6667
             },
             {
               "bin": "0.87-1.00",
-              "count": 0,
-              "mean_confidence": null,
-              "accuracy": null
+              "count": 2,
+              "mean_confidence": 1.0,
+              "accuracy": 1.0
             }
           ],
           "class_counts": {
@@ -423,8 +423,8 @@
       "timeframe": "1d",
       "bars": 3119,
       "regime_hmm": {
-        "model_id": "98b0b049-d38e-4093-aa12-c712a637f01d",
-        "version": 19,
+        "model_id": "3e60c41f-5448-497e-b8f9-00811630a88c",
+        "version": 29,
         "model_ref": "hmm:gaussian:5:v1:6ca84a23",
         "n_obs": 3099,
         "state_to_regime": {
@@ -436,64 +436,64 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "b69c93f7-e824-4d67-9e2d-fc145412c5b7",
-        "version": 16,
+        "model_id": "3ed209b8-1023-46c3-b873-b7b82745fd19",
+        "version": 26,
         "model_ref": "lgbm:multiclass:isotonic:v1:6ca84a23",
-        "evaluation_id": "98549b99-b0e0-4798-924a-fbf04639c6a2",
+        "evaluation_id": "a84e34cb-4613-4d1a-87ef-7cc356295da9",
         "splits": {
           "train": 1858,
           "calibration": 619,
           "test": 621
         },
         "metrics": {
-          "brier_raw": 0.659689,
-          "brier_calibrated": 0.646292,
+          "brier_raw": 0.66503,
+          "brier_calibrated": 0.641123,
           "brier_climatology": 0.651195,
-          "brier_skill_score": 0.007529,
+          "brier_skill_score": 0.015467,
           "brier_per_class_raw": {
-            "down": 0.22689,
-            "flat": 0.170278,
-            "up": 0.26252
+            "down": 0.230281,
+            "flat": 0.170692,
+            "up": 0.264057
           },
           "brier_per_class_calibrated": {
-            "down": 0.219675,
-            "flat": 0.17002,
-            "up": 0.256597
+            "down": 0.219678,
+            "flat": 0.169452,
+            "up": 0.251993
           },
-          "accuracy_raw": 0.433172,
-          "accuracy_calibrated": 0.41868,
-          "log_loss_raw": 1.082789,
-          "log_loss_calibrated": 1.515119,
+          "accuracy_raw": 0.417069,
+          "accuracy_calibrated": 0.410628,
+          "log_loss_raw": 1.085604,
+          "log_loss_calibrated": 1.197879,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 265,
-              "mean_confidence": 0.4236,
-              "accuracy": 0.4075
+              "count": 348,
+              "mean_confidence": 0.4287,
+              "accuracy": 0.4052
             },
             {
               "bin": "0.47-0.60",
-              "count": 320,
-              "mean_confidence": 0.5051,
-              "accuracy": 0.4344
+              "count": 247,
+              "mean_confidence": 0.5159,
+              "accuracy": 0.4211
             },
             {
               "bin": "0.60-0.73",
-              "count": 24,
-              "mean_confidence": 0.6573,
-              "accuracy": 0.3333
+              "count": 20,
+              "mean_confidence": 0.6342,
+              "accuracy": 0.3
             },
             {
               "bin": "0.73-0.87",
-              "count": 9,
-              "mean_confidence": 0.801,
-              "accuracy": 0.3333
+              "count": 4,
+              "mean_confidence": 0.8051,
+              "accuracy": 0.75
             },
             {
               "bin": "0.87-1.00",
-              "count": 3,
-              "mean_confidence": 0.9655,
-              "accuracy": 0.6667
+              "count": 2,
+              "mean_confidence": 0.9996,
+              "accuracy": 0.5
             }
           ],
           "class_counts": {
@@ -527,8 +527,8 @@
       "timeframe": "1d",
       "bars": 4272,
       "regime_hmm": {
-        "model_id": "0c7e2cf6-ecea-4547-b5e6-06888d383a87",
-        "version": 20,
+        "model_id": "7cbc2c8d-2410-4fca-832c-42f264b3811e",
+        "version": 30,
         "model_ref": "hmm:gaussian:5:v1:c9d62833",
         "n_obs": 4252,
         "state_to_regime": {
@@ -540,52 +540,52 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "415359f2-7bdb-43a4-a0fb-3054cea7a362",
-        "version": 17,
+        "model_id": "f43a6623-8d91-4e10-b6a6-39557901c1a7",
+        "version": 27,
         "model_ref": "lgbm:multiclass:isotonic:v1:c9d62833",
-        "evaluation_id": "a5b29637-154c-45cc-84e3-fb70f33958ea",
+        "evaluation_id": "ae265c31-7986-4981-8386-15e44fb5174c",
         "splits": {
           "train": 2550,
           "calibration": 850,
           "test": 851
         },
         "metrics": {
-          "brier_raw": 0.659201,
-          "brier_calibrated": 0.653374,
+          "brier_raw": 0.670076,
+          "brier_calibrated": 0.654895,
           "brier_climatology": 0.653896,
-          "brier_skill_score": 0.000798,
+          "brier_skill_score": -0.001528,
           "brier_per_class_raw": {
-            "down": 0.227413,
-            "flat": 0.185226,
-            "up": 0.246562
+            "down": 0.230858,
+            "flat": 0.191302,
+            "up": 0.247917
           },
           "brier_per_class_calibrated": {
-            "down": 0.225708,
-            "flat": 0.185528,
-            "up": 0.242139
+            "down": 0.228545,
+            "flat": 0.185281,
+            "up": 0.241069
           },
-          "accuracy_raw": 0.403055,
-          "accuracy_calibrated": 0.39953,
-          "log_loss_raw": 1.085809,
-          "log_loss_calibrated": 1.11535,
+          "accuracy_raw": 0.384254,
+          "accuracy_calibrated": 0.411281,
+          "log_loss_raw": 1.104265,
+          "log_loss_calibrated": 1.192805,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 774,
-              "mean_confidence": 0.4258,
-              "accuracy": 0.3915
+              "count": 718,
+              "mean_confidence": 0.4182,
+              "accuracy": 0.4081
             },
             {
               "bin": "0.47-0.60",
-              "count": 75,
-              "mean_confidence": 0.4869,
-              "accuracy": 0.48
+              "count": 130,
+              "mean_confidence": 0.4884,
+              "accuracy": 0.4308
             },
             {
               "bin": "0.60-0.73",
-              "count": 2,
-              "mean_confidence": 0.6902,
-              "accuracy": 0.5
+              "count": 3,
+              "mean_confidence": 0.6209,
+              "accuracy": 0.3333
             },
             {
               "bin": "0.73-0.87",
@@ -631,8 +631,8 @@
       "timeframe": "1d",
       "bars": 4272,
       "regime_hmm": {
-        "model_id": "9ffaf9e4-ab0c-4393-a8d8-16c506d2fe82",
-        "version": 21,
+        "model_id": "c4d5f744-ea8e-4c37-8eaf-bcebf9586dde",
+        "version": 31,
         "model_ref": "hmm:gaussian:5:v1:3665aabf",
         "n_obs": 4252,
         "state_to_regime": {
@@ -644,64 +644,64 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "8e7477e8-8ed2-4076-b80f-4fa3b05b727a",
-        "version": 18,
+        "model_id": "af5c2a0a-24c1-4a06-a0dc-57fe67558876",
+        "version": 28,
         "model_ref": "lgbm:multiclass:isotonic:v1:3665aabf",
-        "evaluation_id": "67590f49-2722-4000-9d81-90d2a4a3d946",
+        "evaluation_id": "c94982b6-3808-4027-a407-67066824d684",
         "splits": {
           "train": 2550,
           "calibration": 850,
           "test": 851
         },
         "metrics": {
-          "brier_raw": 0.666677,
-          "brier_calibrated": 0.653975,
+          "brier_raw": 0.699952,
+          "brier_calibrated": 0.655735,
           "brier_climatology": 0.654792,
-          "brier_skill_score": 0.001248,
+          "brier_skill_score": -0.00144,
           "brier_per_class_raw": {
-            "down": 0.231639,
-            "flat": 0.185069,
-            "up": 0.249969
+            "down": 0.242923,
+            "flat": 0.190304,
+            "up": 0.266724
           },
           "brier_per_class_calibrated": {
-            "down": 0.228962,
-            "flat": 0.183383,
-            "up": 0.24163
+            "down": 0.229212,
+            "flat": 0.18546,
+            "up": 0.241063
           },
-          "accuracy_raw": 0.388954,
-          "accuracy_calibrated": 0.385429,
-          "log_loss_raw": 1.099237,
-          "log_loss_calibrated": 1.189192,
+          "accuracy_raw": 0.378378,
+          "accuracy_calibrated": 0.384254,
+          "log_loss_raw": 1.150849,
+          "log_loss_calibrated": 1.080976,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 763,
-              "mean_confidence": 0.4053,
-              "accuracy": 0.3866
+              "count": 721,
+              "mean_confidence": 0.4106,
+              "accuracy": 0.3786
             },
             {
               "bin": "0.47-0.60",
-              "count": 82,
-              "mean_confidence": 0.4934,
-              "accuracy": 0.3537
+              "count": 118,
+              "mean_confidence": 0.4822,
+              "accuracy": 0.3983
             },
             {
               "bin": "0.60-0.73",
-              "count": 1,
-              "mean_confidence": 0.6053,
-              "accuracy": 1.0
+              "count": 12,
+              "mean_confidence": 0.6491,
+              "accuracy": 0.5833
             },
             {
               "bin": "0.73-0.87",
-              "count": 3,
-              "mean_confidence": 0.7904,
-              "accuracy": 0.6667
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
             },
             {
               "bin": "0.87-1.00",
-              "count": 2,
-              "mean_confidence": 0.9354,
-              "accuracy": 0.5
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
             }
           ],
           "class_counts": {
@@ -735,8 +735,8 @@
       "timeframe": "1d",
       "bars": 4272,
       "regime_hmm": {
-        "model_id": "3da9aba9-7263-4a25-923b-c3ccc97bd4db",
-        "version": 22,
+        "model_id": "d7f03b18-cebf-47b4-a38d-4c58cb11fb54",
+        "version": 32,
         "model_ref": "hmm:gaussian:5:v1:f525f542",
         "n_obs": 4252,
         "state_to_regime": {
@@ -748,58 +748,58 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "65af9620-4c47-4c81-9822-87aa6f7c063a",
-        "version": 19,
+        "model_id": "8bf73c8a-2a52-4627-b288-78cb08ce110d",
+        "version": 29,
         "model_ref": "lgbm:multiclass:isotonic:v1:f525f542",
-        "evaluation_id": "1f4f75b3-aee7-4bbd-8226-35b619b376ad",
+        "evaluation_id": "fa8fec80-c025-454c-978b-51f68a335881",
         "splits": {
           "train": 2550,
           "calibration": 850,
           "test": 851
         },
         "metrics": {
-          "brier_raw": 0.663812,
-          "brier_calibrated": 0.64697,
+          "brier_raw": 0.681907,
+          "brier_calibrated": 0.64511,
           "brier_climatology": 0.643732,
-          "brier_skill_score": -0.00503,
+          "brier_skill_score": -0.002141,
           "brier_per_class_raw": {
-            "down": 0.242331,
-            "flat": 0.170691,
-            "up": 0.250791
+            "down": 0.246657,
+            "flat": 0.176396,
+            "up": 0.258853
           },
           "brier_per_class_calibrated": {
-            "down": 0.235308,
-            "flat": 0.165729,
-            "up": 0.245933
+            "down": 0.233181,
+            "flat": 0.166783,
+            "up": 0.245146
           },
-          "accuracy_raw": 0.390129,
-          "accuracy_calibrated": 0.405405,
-          "log_loss_raw": 1.090629,
-          "log_loss_calibrated": 1.102162,
+          "accuracy_raw": 0.380729,
+          "accuracy_calibrated": 0.40188,
+          "log_loss_raw": 1.120511,
+          "log_loss_calibrated": 1.099558,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 743,
-              "mean_confidence": 0.4195,
-              "accuracy": 0.4065
+              "count": 781,
+              "mean_confidence": 0.4164,
+              "accuracy": 0.4033
             },
             {
               "bin": "0.47-0.60",
-              "count": 100,
-              "mean_confidence": 0.5036,
-              "accuracy": 0.39
+              "count": 66,
+              "mean_confidence": 0.5139,
+              "accuracy": 0.3788
             },
             {
               "bin": "0.60-0.73",
-              "count": 6,
-              "mean_confidence": 0.6574,
+              "count": 4,
+              "mean_confidence": 0.6482,
               "accuracy": 0.5
             },
             {
               "bin": "0.73-0.87",
-              "count": 2,
-              "mean_confidence": 0.8184,
-              "accuracy": 0.5
+              "count": 0,
+              "mean_confidence": null,
+              "accuracy": null
             },
             {
               "bin": "0.87-1.00",
@@ -839,8 +839,8 @@
       "timeframe": "1d",
       "bars": 4272,
       "regime_hmm": {
-        "model_id": "cc23eb02-b4b3-437d-9a66-d7a4cb2686c9",
-        "version": 23,
+        "model_id": "691fc6eb-04c9-4931-b98c-618a29df8292",
+        "version": 33,
         "model_ref": "hmm:gaussian:5:v1:db825eca",
         "n_obs": 4252,
         "state_to_regime": {
@@ -852,58 +852,58 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "543ecd97-0bb0-43e5-8b57-762f78888d89",
-        "version": 20,
+        "model_id": "55ce5e36-f560-4af5-82dc-b2971a759d47",
+        "version": 30,
         "model_ref": "lgbm:multiclass:isotonic:v1:db825eca",
-        "evaluation_id": "db1968ba-cef8-468b-8c82-05e7acdc8e10",
+        "evaluation_id": "2206643f-14cb-46c3-9e77-f424d0b7e873",
         "splits": {
           "train": 2550,
           "calibration": 850,
           "test": 851
         },
         "metrics": {
-          "brier_raw": 0.656294,
-          "brier_calibrated": 0.643256,
+          "brier_raw": 0.665464,
+          "brier_calibrated": 0.65184,
           "brier_climatology": 0.64639,
-          "brier_skill_score": 0.004848,
+          "brier_skill_score": -0.008431,
           "brier_per_class_raw": {
-            "down": 0.232787,
-            "flat": 0.171604,
-            "up": 0.251903
+            "down": 0.234219,
+            "flat": 0.174213,
+            "up": 0.257031
           },
           "brier_per_class_calibrated": {
-            "down": 0.224423,
-            "flat": 0.17294,
-            "up": 0.245893
+            "down": 0.226018,
+            "flat": 0.176958,
+            "up": 0.248864
           },
-          "accuracy_raw": 0.407756,
-          "accuracy_calibrated": 0.443008,
-          "log_loss_raw": 1.078995,
-          "log_loss_calibrated": 1.095871,
+          "accuracy_raw": 0.396005,
+          "accuracy_calibrated": 0.423032,
+          "log_loss_raw": 1.095776,
+          "log_loss_calibrated": 1.404855,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 533,
-              "mean_confidence": 0.4289,
-              "accuracy": 0.4559
+              "count": 495,
+              "mean_confidence": 0.4203,
+              "accuracy": 0.3919
             },
             {
               "bin": "0.47-0.60",
-              "count": 312,
-              "mean_confidence": 0.5084,
-              "accuracy": 0.4199
+              "count": 292,
+              "mean_confidence": 0.5021,
+              "accuracy": 0.4623
             },
             {
               "bin": "0.60-0.73",
-              "count": 6,
-              "mean_confidence": 0.6655,
-              "accuracy": 0.5
+              "count": 55,
+              "mean_confidence": 0.6226,
+              "accuracy": 0.5091
             },
             {
               "bin": "0.73-0.87",
-              "count": 0,
-              "mean_confidence": null,
-              "accuracy": null
+              "count": 9,
+              "mean_confidence": 0.7912,
+              "accuracy": 0.3333
             },
             {
               "bin": "0.87-1.00",
@@ -943,8 +943,8 @@
       "timeframe": "1d",
       "bars": 4272,
       "regime_hmm": {
-        "model_id": "b78730fd-14a2-4bf5-a387-2531efbf5f8a",
-        "version": 24,
+        "model_id": "53c35b51-41c8-4e1c-8cc4-6b19487a1eeb",
+        "version": 34,
         "model_ref": "hmm:gaussian:5:v1:1c86d5b7",
         "n_obs": 4252,
         "state_to_regime": {
@@ -956,58 +956,58 @@
         }
       },
       "direction_lgbm": {
-        "model_id": "de0337cf-484d-47ed-a9cc-8c2574e78565",
-        "version": 21,
+        "model_id": "f204f4c6-a4fa-4696-809b-a1505f828bd1",
+        "version": 31,
         "model_ref": "lgbm:multiclass:isotonic:v1:1c86d5b7",
-        "evaluation_id": "a6822d30-793c-42f8-b420-7cd30159438c",
+        "evaluation_id": "925d37fa-fb3f-4700-8c22-59db0a0a2ed4",
         "splits": {
           "train": 2550,
           "calibration": 850,
           "test": 851
         },
         "metrics": {
-          "brier_raw": 0.665452,
-          "brier_calibrated": 0.647477,
+          "brier_raw": 0.670105,
+          "brier_calibrated": 0.646021,
           "brier_climatology": 0.646363,
-          "brier_skill_score": -0.001723,
+          "brier_skill_score": 0.000529,
           "brier_per_class_raw": {
-            "down": 0.226644,
-            "flat": 0.181892,
-            "up": 0.256915
+            "down": 0.227371,
+            "flat": 0.183634,
+            "up": 0.2591
           },
           "brier_per_class_calibrated": {
-            "down": 0.220595,
-            "flat": 0.179495,
-            "up": 0.247387
+            "down": 0.22069,
+            "flat": 0.180145,
+            "up": 0.245187
           },
           "accuracy_raw": 0.390129,
-          "accuracy_calibrated": 0.432432,
-          "log_loss_raw": 1.093896,
-          "log_loss_calibrated": 1.141287,
+          "accuracy_calibrated": 0.437133,
+          "log_loss_raw": 1.103329,
+          "log_loss_calibrated": 1.067996,
           "calibration_bins": [
             {
               "bin": "0.33-0.47",
-              "count": 599,
-              "mean_confidence": 0.4473,
-              "accuracy": 0.4257
+              "count": 539,
+              "mean_confidence": 0.442,
+              "accuracy": 0.4137
             },
             {
               "bin": "0.47-0.60",
-              "count": 249,
-              "mean_confidence": 0.4876,
-              "accuracy": 0.4538
+              "count": 308,
+              "mean_confidence": 0.4874,
+              "accuracy": 0.4805
             },
             {
               "bin": "0.60-0.73",
               "count": 3,
-              "mean_confidence": 0.6379,
-              "accuracy": 0.0
+              "mean_confidence": 0.657,
+              "accuracy": 0.3333
             },
             {
               "bin": "0.73-0.87",
-              "count": 0,
-              "mean_confidence": null,
-              "accuracy": null
+              "count": 1,
+              "mean_confidence": 0.7689,
+              "accuracy": 0.0
             },
             {
               "bin": "0.87-1.00",

@@ -32,6 +32,7 @@ class AgentContext:
     gateway: DataGateway | None = None
     model_store: ModelStore | None = None
     asset_class: str | None = None
+    symbol: str | None = None
 
 
 class AgentCallable(Protocol):

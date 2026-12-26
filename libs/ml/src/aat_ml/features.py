@@ -13,12 +13,16 @@ FEATURE_COLUMNS: list[str] = [
     "ret_1",
     "ret_5",
     "ret_10",
+    "ret_20",
     "sma_gap",
     "ema_gap",
     "atr_pct",
     "vol_20",
     "range_pct",
     "vol_ratio",
+    "rsi_14",
+    "macd_hist",
+    "bb_width",
 ]
 
 REGIME_FEATURES: list[str] = ["ret_1", "vol_20"]
@@ -65,5 +69,45 @@ def feature_frame(bars: list[Bar]) -> pl.DataFrame:
         .otherwise(1.0)
         .alias("vol_ratio"),
     )
+    # Added features: 20-bar return, RSI(14), MACD histogram and Bollinger width.
+    delta = pl.col("close") - pl.col("close").shift(1)
+    df = df.with_columns(
+        (pl.col("close") / pl.col("close").shift(20) - 1.0).alias("ret_20"),
+        pl.col("close").ewm_mean(span=12, adjust=False).alias("_ema12"),
+        pl.col("close").ewm_mean(span=26, adjust=False).alias("_ema26"),
+        pl.col("close").rolling_std(window_size=20).alias("_bb_std"),
+        pl.when(delta > 0).then(delta).otherwise(0.0).rolling_mean(window_size=14).alias("_gain14"),
+        pl.when(delta < 0).then(-delta).otherwise(0.0).rolling_mean(window_size=14).alias("_loss14"),
+    )
+    rsi_expr = (
+        pl.when(pl.col("_loss14").is_null() | pl.col("_gain14").is_null())
+        .then(pl.lit(None, dtype=pl.Float64))
+        .when(pl.col("_loss14") == 0)
+        .then(pl.when(pl.col("_gain14") == 0).then(50.0).otherwise(100.0))
+        .otherwise(100.0 - 100.0 / (1.0 + pl.col("_gain14") / pl.col("_loss14")))
+    )
+    df = df.with_columns(
+        rsi_expr.alias("rsi_14"),
+        (pl.col("_ema12") - pl.col("_ema26")).alias("_macd"),
+        (pl.col("_bb_std") / pl.col("_sma_20")).alias("bb_width"),
+    )
+    df = df.with_columns(
+        pl.col("_macd").ewm_mean(span=9, adjust=False).alias("_macd_signal"),
+    )
+    df = df.with_columns((pl.col("_macd") - pl.col("_macd_signal")).alias("macd_hist"))
+    df = df.drop(
+        [
+            "_sma_20",
+            "_ema_20",
+            "_atr_14",
+            "_ema12",
+            "_ema26",
+            "_bb_std",
+            "_gain14",
+            "_loss14",
+            "_macd",
+            "_macd_signal",
+        ]
+    )
     df = df.with_columns((pl.col("close").shift(-1) / pl.col("close") - 1.0).alias("fwd_ret"))
-    return df.drop(["_sma_20", "_ema_20", "_atr_14"])
+    return df

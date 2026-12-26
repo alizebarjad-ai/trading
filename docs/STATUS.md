@@ -58,7 +58,7 @@
 
 محدودیت‌ها: Yahoo تایم‌فریم `4h` ندارد (فقط `1m`، `5m`، `15m`، `1h`، `1d`). تاریخچهٔ درون‌روزی یاهو محدود است: `1m` حدود ۲۸ روز، `5m` و `15m` حدود ۵۸ روز، `1h` حدود ۲ سال. کندل‌های درون‌روزی فارکس در Yahoo گاهی زمان‌های نامنظم دارند (مثلاً ۰۷:۴۹). قیمت‌ها تنظیم‌شده برای split/سود سهام نیستند (ستون `adjclose` استفاده نشده). قیمت فارکس از فید Yahoo آینه‌ای است، نه بروکر واقعی.
 
-## فاز ۲ — هوش مصنوعی و تحلیل چندجانبه — در جریان
+## فاز ۲ — هوش مصنوعی و تحلیل چندجانبه — تمام‌شده
 
 | مورد | وضعیت | محل |
 |---|---|---|
@@ -80,31 +80,44 @@
 | گراف: `fan-out → correlation_agent → chief`؛ ذخیرهٔ ماتریس در `feature_store` با نام `correlation_v1` (توسط سرویس، نه ایجنت) | تمام‌شده + تست یکپارچه | `aat_intel/graph/build.py`, `aat_intel/service.py`, `aat_data/features.py` |
 | موتور دادهٔ کلان `aat_fred`: دریافت سری‌های FRED از CSV عمومی (بدون کلید) برای `FEDFUNDS`، `ECBDFR`، `CPIAUCSL`، `UNRATE`، `DGS10`، `DGS2`، `T10Y2Y` و ثبت در `market_data.releases` (`kind=fred_series`، `instrument_id=NULL`) با `published_at` = روز بعد از تاریخ مشاهده، `received_at` و `content_hash`؛ تکرارپذیر (dedupe) | تمام‌شده + تست واحد و یکپارچه؛ روی `aat_dev` اجرا شد: ۵۴٬۴۹۴ ردیف (۷ سری) | `libs/markets/fred/src/aat_fred/`, CLI `python -m aat_fred sync` |
 | موتور دادهٔ بنیادی `aat_sec`: دریافت `companyfacts` از SEC EDGAR برای AAPL، MSFT، NVDA (CIK ثابت)، استخراج ۸ شاخص (revenue، net_income، eps_diluted، equity، liabilities، assets، operating_cash_flow، shares_outstanding)، ذخیرهٔ پاسخ خام در `raw_payloads` و خلاصه در `market_data.releases` (`kind=sec_fundamentals`، هر نماد) با `published_at` = روز بعد از `filed`؛ تکرارپذیر | تمام‌شده + تست واحد و یکپارچه؛ روی `aat_dev` اجرا شد: ۳ ردیف (AAPL/MSFT/NVDA) | `libs/markets/sec/src/aat_sec/`, CLI `python -m aat_sec sync`؛ `SEC_USER_AGENT` برای تماس واقعی |
-| ایجنت `macro_agent`: خواندن `fred_series`های قابل مشاهده در `as_of` از طریق `DataGateway.get_releases`، محاسبهٔ `regime_bias` (risk_on/risk_off/neutral)، `policy_stance` (fed/ecb: hawkish/dovish/neutral)، `key_rates` و `upcoming_events` (خالی، چون منبع تقویم نداریم)؛ قرارداد `MacroPayload`؛ در نبود سری‌های لازم `degraded` | تمام‌شده + تست واحد و یکپارچه | `libs/intelligence/src/aat_intel/agents/macro.py` |
-| ایجنت `fundamental_agent` (فقط سهام): خواندن جدیدترین `sec_fundamentals` قابل مشاهده در `as_of` برای همان ابزار، محاسبهٔ ارزش منصفانه با عدد گراهام (`sqrt(22.5 × EPS × BVPS)`) و `margin_of_safety` نسبت به آخرین close، رشد درآمد/EPS سالانه/دوره‌ای، بدهی، جریان نقد عملیاتی و `sector_rank=null` (بدون دادهٔ همتا)؛ قرارداد `FundamentalPayload`؛ برای غیر سهم یا نبود داده `degraded` | تمام‌شده + تست واحد و یکپارچه | `libs/intelligence/src/aat_intel/agents/fundamental.py` |
+| ایجنت `macro_agent`: خواندن `fred_series`های قابل مشاهده در `as_of` از طریق `DataGateway.get_releases`، محاسبهٔ `regime_bias` (risk_on/risk_off/neutral)، `policy_stance` (fed/ecb: hawkish/dovish/neutral)، `key_rates` و `upcoming_events` از `macro_calendar` (رویدادهای با تاریخ ≥ `as_of`)؛ قرارداد `MacroPayload`؛ در نبود سری‌های لازم `degraded` | تمام‌شده + تست واحد و یکپارچه؛ روی `aat_dev` ۵ رویداد FOMC آینده برگشت (`2027-01-27` تا `2027-07-28`) | `libs/intelligence/src/aat_intel/agents/macro.py` |
+| ایجنت `fundamental_agent` (فقط سهام): خواندن جدیدترین `sec_fundamentals` قابل مشاهده در `as_of` برای همان ابزار، محاسبهٔ ارزش منصفانه با عدد گراهام (`sqrt(22.5 × EPS × BVPS)`) و `margin_of_safety` نسبت به آخرین close، رشد درآمد/EPS سالانه/دوره‌ای، بدهی، جریان نقد عملیاتی و `sector_rank` از دادهٔ همتای هم‌بخش سینک‌شده (رتبه بین سهام‌های همان بخش بر اساس امتیاز ترکیبی ارزش/رشد/بدهی؛ اگر کمتر از ۲ همتا باشد `null`)؛ قرارداد `FundamentalPayload`؛ برای غیر سهم یا نبود داده `degraded` | تمام‌شده + تست واحد و یکپارچه؛ روی `aat_dev` برای AAPL مقدار `sector_rank=3` بین NVDA/MSFT/AAPL | `libs/intelligence/src/aat_intel/agents/fundamental.py`, `libs/markets/sec/src/aat_sec/` (`SECTOR_BY_SYMBOL`) |
+| تقویم کلان: دریافت صفحهٔ FOMC از federalreserve.gov در `aat_fred calendar`، استخراج تاریخ جلسات، ذخیره در `market_data.releases` (`kind=macro_calendar`، `published_at=received_at=زمان دریافت`) | تمام‌شده + تست؛ روی `aat_dev`: ۵۴ رویداد، ۸ رویداد آینده درج شد | `libs/markets/fred/src/aat_fred/calendar.py` |
+| ایجنت‌های `news_agent` و `sentiment_agent`: خواندن اخبار و تحلیل‌های قابل مشاهده در `as_of` (`received_at`/`published_at`) برای نماد؛ `news_agent` رویدادها و تعارض‌ها را برمی‌گرداند؛ `sentiment_agent` امتیاز وزن‌دار بر اساس اهمیت/تازگی، پراکندگی و `anomaly`؛ قراردادهای `NewsPayload` و `SentimentPayload` | تمام‌شده + تست واحد و یکپارچه | `libs/intelligence/src/aat_intel/agents/news.py`, `sentiment.py` |
+| LLM Gateway: provider مستقل OpenAI-compatible با `LLM_GATEWAY_URL`/`LLM_GATEWAY_TOKEN`، فهرست مجاز مدل (`LLM_ALLOWED_MODELS`)، بودجهٔ روزانه از `ops.llm_usage` (`LLM_DAILY_BUDGET_USD`)، circuit breaker، لاگ هر تماس؛ بدون تنظیمات `available()==False` و پایپ‌لاین خبر با قواعد قطعی کار می‌کند؛ متن نامعتبر داخل `<<<UNTRUSTED_DATA>>>` و اعتبارسنجی JSON | تمام‌شده + تست یکپارچه (fake provider)؛ روی `aat_dev` کلید provider تنظیم نشده، پس حالت قطعی فعال است | `libs/intelligence/src/aat_intel/llm_gateway.py` |
+| News Pipeline (`aat_news`): دریافت Google News RSS هر نماد (trust 0.50) و SEC press RSS (trust 0.95)، dedupe با `content_hash` (متن normalize‌شده) و SimHash 64-bit (فاصله ≤3، پنجرهٔ ۲۴ساعته)، تحلیل قطعی `news_rules:v1+sentiment_lexicon:v1` (رویداد، جهت، importance، نمادها) + غنی‌سازی اختیاری LLM، تشخیص تناقض بین اخبار هم‌رویداد، ذخیره در `intel.news_items` و `intel.news_analysis`؛ CLI `python -m aat_news sync` | تمام‌شده + تست واحد/یکپارچه (fixtures بدون شبکه)؛ روی `aat_dev` تماس واقعی: ۱۱ فید، ۱۱۰ آیتم، ۹۷ درج، ۱۳ تکراری دقیق، ۹۷ تحلیل؛ در مجموع ۱۰۷ آیتم در DB | `libs/markets/news/src/aat_news/` |
+| Event Impact Learning: محاسبهٔ بازده آیندهٔ قیمت پس از رویدادهای خبری روی کندل‌های `1h` (افق‌های `1h/1d/5d`) و ذخیره در `intel.event_impact_stats` فقط با `sample_size>=30`؛ CLI `python -m aat_intel event-impact`؛ `DataGateway.get_event_impact` برای خواندن آمار | تمام‌شده + تست یکپارچه؛ روی `aat_dev`: ۶۸ رویداد، ۲۰ گروه، ۰ ذخیره (هیچ گروهی به ۳۰ نمونه نرسید)؛ بنابراین `historical_analog` فعلاً `null` | `libs/intelligence/src/aat_intel/news/event_impact.py` |
+| اتصال news/sentiment به گراف: در fan-out برای همهٔ دارایی‌ها؛ در chief فقط به‌عنوان context (بدون تغییر رأی عددی)؛ تعارض sentiment خبر با رأی در `conflicts`؛ تناقض خبری confidence chief را ۱۰٪ کاهش می‌دهد (و `summary.confidence` هم به‌روز می‌شود)؛ ثبت `latency_ms` هر ایجنت با `perf_counter` در `intel.agent_runs` | تمام‌شده + تست واحد/یکپارچه؛ اجرای واقعی `aat_intel analyze --symbols AAPL,BTC-USD,EUR-USD --timeframe 1d` همگی `ok` (۸ ایجنت برای AAPL، ۷ برای BTC/EUR)؛ `latency_ms` پر شد | `aat_intel/graph/build.py`, `service.py`, `cli.py` |
+| فیچرهای بیشتر مدل جهت: `ret_20`، `rsi_14`، `macd_hist`، `bb_width` علاوه بر ۹ فیچر قبلی (بدون تغییر اسکیمای DB) + بازآموزی با `python -m aat_ml train --timeframes 1d` | تمام‌شده + تست؛ روی `aat_dev` هر ۱۰ نماد بازآموزی شد | `libs/ml/src/aat_ml/features.py` |
 | اتصال به گراف: `macro_agent` برای همهٔ دارایی‌ها و `fundamental_agent` فقط برای `asset_class=equity` در fan-out؛ خلاصهٔ `macro` و `fundamental` در پیلود chief و ثبت تعارض `regime_bias` مخالف جهت رأی در `conflicts`؛ رأی عددی اصلی تغییر نمی‌کند؛ `asset_class` در `service.analyze` از DB خوانده می‌شود | تمام‌شده + تست واحد و یکپارچه؛ اجرای واقعی `aat_intel analyze --timeframe 1d` روی `aat_dev`: AAPL (۶ ایجنت `ok`، `revenue_yoy=0.1506`، `eps_yoy=0.2038`)، BTC-USD و EUR-USD (۵ ایجنت `ok`، بدون fundamental)؛ `regime_bias=neutral`، `policy_stance` fed/ecb hawkish، منحنی 10Y-2Y = 0.19 | `libs/intelligence/src/aat_intel/graph/build.py`, `service.py`, `agents/base.py` |
 | اجرای واقعی روی دادهٔ ۱۰ نماد (۲ رمزارز، ۳ فارکس، ۵ سهم/ETF) `1d` | ۱۰ اجرای `ok` با `correlation_agent`؛ بالاترین همبستگی: SPY/QQQ = ۰٫۹۶؛ ۱۰ ردیف `correlation_v1` در `feature_store`؛ `intel.graph_runs` و `intel.agent_runs` پر شدند؛ checkpoint در PostgreSQL | — |
 
 ### نتیجهٔ آموزش واقعی روی `aat_dev` (`1d`، ۱۰ نماد)
 
-HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM برای هر ۱۰ نماد آموزش دید؛ Brier کالیبره در split آزمون (۲۰٪ آخر، خارج از نمونه):
+HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM با فیچرهای جدید (`ret_20`، `rsi_14`، `macd_hist`، `bb_width`) برای هر ۱۰ نماد بازآموزی شد؛ Brier کالیبره در split آزمون (۲۰٪ آخر، خارج از نمونه):
 
-| نماد | Brier کالیبره | Brier خام | Brier اقلیم‌شناسی | BSS | دقت کالیبره |
-|---|---|---|---|---|---|
-| BTC-USD | ۰٫۶۷۷۶ | ۰٫۷۰۶۶ | ۰٫۶۶۲۹ | −۰٫۰۲۲ | ۰٫۳۷۵ |
-| ETH-USD | ۰٫۶۷۹۰ | ۰٫۷۳۶۵ | ۰٫۶۷۱۴ | −۰٫۰۱۱ | ۰٫۳۴۳ |
-| EUR-USD | ۰٫۶۳۷۷ | ۰٫۶۷۷۴ | ۰٫۶۴۵۰ | +۰٫۰۱۱ | ۰٫۴۱۱ |
-| GBP-USD | ۰٫۶۳۵۶ | ۰٫۶۶۶۹ | ۰٫۶۴۳۶ | +۰٫۰۱۲ | ۰٫۳۹۶ |
-| USD-JPY | ۰٫۶۴۶۳ | ۰٫۶۵۹۷ | ۰٫۶۵۱۲ | +۰٫۰۰۸ | ۰٫۴۱۹ |
-| AAPL | ۰٫۶۵۳۴ | ۰٫۶۵۹۲ | ۰٫۶۵۳۹ | +۰٫۰۰۱ | ۰٫۴۰۰ |
-| MSFT | ۰٫۶۵۴۰ | ۰٫۶۶۶۷ | ۰٫۶۵۴۸ | +۰٫۰۰۱ | ۰٫۳۸۵ |
-| NVDA | ۰٫۶۴۷۰ | ۰٫۶۶۳۸ | ۰٫۶۴۳۷ | −۰٫۰۰۵ | ۰٫۴۰۵ |
-| SPY | ۰٫۶۴۳۳ | ۰٫۶۵۶۳ | ۰٫۶۴۶۴ | +۰٫۰۰۵ | ۰٫۴۴۳ |
-| QQQ | ۰٫۶۴۷۵ | ۰٫۶۶۵۵ | ۰٫۶۴۶۴ | −۰٫۰۰۲ | ۰٫۴۳۲ |
+| نماد | Brier کالیبره (جدید) | Brier کالیبره (قبل) | Brier خام | Brier اقلیم‌شناسی | BSS | دقت کالیبره |
+|---|---|---|---|---|---|---|
+| BTC-USD | ۰٫۶۸۹۲ | ۰٫۶۷۷۶ | ۰٫۷۱۰۰ | ۰٫۶۶۲۹ | −۰٫۰۴۰ | ۰٫۳۶۰ |
+| ETH-USD | ۰٫۶۷۲۴ | ۰٫۶۷۹۰ | ۰٫۷۳۰۲ | ۰٫۶۷۱۴ | −۰٫۰۰۱ | ۰٫۳۵۸ |
+| EUR-USD | ۰٫۶۳۸۵ | ۰٫۶۳۷۷ | ۰٫۶۶۶۶ | ۰٫۶۴۵۰ | +۰٫۰۱۰ | ۰٫۳۹۶ |
+| GBP-USD | ۰٫۶۳۵۸ | ۰٫۶۳۵۶ | ۰٫۶۵۷۴ | ۰٫۶۴۳۶ | +۰٫۰۱۲ | ۰٫۴۱۵ |
+| USD-JPY | ۰٫۶۴۱۱ | ۰٫۶۴۶۳ | ۰٫۶۶۵۰ | ۰٫۶۵۱۲ | +۰٫۰۱۵ | ۰٫۴۱۱ |
+| AAPL | ۰٫۶۵۴۹ | ۰٫۶۵۳۴ | ۰٫۶۷۰۱ | ۰٫۶۵۳۹ | −۰٫۰۰۲ | ۰٫۴۱۱ |
+| MSFT | ۰٫۶۵۵۷ | ۰٫۶۵۴۰ | ۰٫۷۰۰۰ | ۰٫۶۵۴۸ | −۰٫۰۰۱ | ۰٫۳۸۴ |
+| NVDA | ۰٫۶۴۵۱ | ۰٫۶۴۷۰ | ۰٫۶۸۱۹ | ۰٫۶۴۳۷ | −۰٫۰۰۲ | ۰٫۴۰۲ |
+| SPY | ۰٫۶۵۱۸ | ۰٫۶۴۳۳ | ۰٫۶۶۵۵ | ۰٫۶۴۶۴ | −۰٫۰۰۸ | ۰٫۴۲۳ |
+| QQQ | ۰٫۶۴۶۰ | ۰٫۶۴۷۵ | ۰٫۶۷۰۱ | ۰٫۶۴۶۴ | +۰٫۰۰۱ | ۰٫۴۳۷ |
 
-گزارش کامل (سبدهای قابلیت اطمینان، Brier هر کلاس، log-loss، تقسیم‌ها و پارامترها) در `reports/brier_report.json`. تفسیر صادقانه: کالیبراسیون Brier را در همهٔ نمادها بهتر می‌کند، اما مدل جهت روی دادهٔ روزانه فقط روی فارکس و SPY/MSFT/AAPL اندکی بهتر از اقلیم‌شناسی است و روی BTC/ETH/NVDA/QQQ هنوز مهارت منفی دارد؛ این مدل‌ها نباید مبنای تصمیم معاملاتی باشند و باید با فیچرهای بیشتر و بازآموزی دوره‌ای بهتر شوند. در سه اجرای واقعی `aat_intel analyze --timeframe 1d` (BTC-USD، EUR-USD، SPY) هر چهار ایجنت `ok` بودند و رژیم از HMM آمد.
+گزارش کامل در `reports/brier_report.json`. تفسیر صادقانه: فیچرهای بیشتر بهبود یکنواخت ندادند؛ امتیاز بهتر در ۴ نماد (ETH-USD، USD-JPY، NVDA، QQQ)، بدتر در ۴ نماد (BTC-USD، AAPL، MSFT، SPY) و تقریباً بی‌تغییر در ۲ نماد (EUR-USD، GBP-USD). مدل جهت فقط روی فارکس مهارت مثبت دارد و روی سهام/ETF/رمزارز حدود اقلیم‌شناسی یا بدتر است؛ نباید مبنای تصمیم معاملاتی باشد. بهبود واقعی نیاز به فیچرهای بین‌بازاری/خبری و ارزیابی walk-forward دارد (باقی‌ماندهٔ خارج از فاز ۲).
 
-باقی‌ماندهٔ فاز ۲: ایجنت‌های `news`، `sentiment` (نیاز به منابع خبری)؛ LLM Gateway و News Pipeline و Event Impact Learning؛ تقویم رویدادهای کلان برای `upcoming_events` و دادهٔ همتا برای `sector_rank`؛ ثبت `agent_runs` با latency؛ بهبود مهارت مدل جهت (فیچرهای بیشتر، بازآموزی زمان‌بندی‌شده).
+محدودیت‌های شناخته‌شدهٔ فاز ۲:
+- FinBERT نصب نیست؛ تحلیل احساسات خبر با واژه‌نامهٔ قطعی (`sentiment_lexicon:v1`) انجام می‌شود. غنی‌سازی LLM فقط وقتی provider تنظیم باشد فعال است (روی `aat_dev` تنظیم نشده).
+- تقویم کلان فقط FOMC فدرال رزرو را پوشش می‌دهد (تقویم ECB/CPI/NFP اضافه نشده).
+- `sector_rank` فقط بین سهام‌های هم‌بخش که SEC sync شده‌اند معنا دارد (فعلاً سه سهم Technology).
+- Event Impact Learning هیچ آمار ذخیره‌شده‌ای ندارد چون نمونهٔ خبری هر گروه به ۳۰ نرسید؛ با انباشت خبر روزانه پر می‌شود.
+- Google News RSS گاهی ۳۰۲/۴۰۴ موقت می‌دهد؛ کلاینت یک retry و فاصلهٔ ۱ ثانیه بین فیدها دارد.
+- زمان‌بندی خودکار syncها/بازآموزی (cron) در فاز ۵ اضافه می‌شود.
 
 ## فازهای ۳ تا ۶
 
