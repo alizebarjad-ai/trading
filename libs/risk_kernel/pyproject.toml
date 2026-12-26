@@ -1,0 +1,19 @@
+[project]
+name = "aat-risk"
+version = "0.1.0"
+description = "Independent deterministic Risk & Compliance Kernel (docs/06)"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "aat-core",
+  "sqlalchemy>=2.0",
+]
+
+[tool.uv.sources]
+aat-core = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aat_risk"]

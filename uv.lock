@@ -14,6 +14,9 @@ members = [
     "aat-intel",
     "aat-ml",
     "aat-news",
+    "aat-portfolio",
+    "aat-risk",
+    "aat-risk-kernel-service",
     "aat-sec",
     "aat-strategy-lab",
     "aat-workspace",
@@ -204,6 +207,59 @@ requires-dist = [
     { name = "aat-data", editable = "libs/data" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[[package]]
+name = "aat-portfolio"
+version = "0.1.0"
+source = { editable = "libs/portfolio" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[[package]]
+name = "aat-risk"
+version = "0.1.0"
+source = { editable = "libs/risk_kernel" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "sqlalchemy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[[package]]
+name = "aat-risk-kernel-service"
+version = "0.1.0"
+source = { editable = "apps/risk-kernel" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-risk" },
+    { name = "fastapi" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-risk", editable = "libs/risk_kernel" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pydantic-settings", specifier = ">=2.4" },
+    { name = "uvicorn", specifier = ">=0.30" },
 ]
 
 [[package]]

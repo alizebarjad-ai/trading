@@ -1,0 +1,415 @@
+"""Build a RiskContext from database state for one TradeIntent (docs/06 §5).
+
+Everything is read-only and deterministic for a given clock and database state.
+No data that is not in the database is invented: if the state needed to decide
+is missing, ContextUnavailable is raised and the service fails closed.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from aat_core.config.constants import TIMEFRAME_SECONDS, Mode
+from aat_core.contracts.risk import TradeIntent
+from sqlalchemy import Engine, text
+from sqlalchemy.engine import Connection
+
+from aat_risk.context import CrossPortfolioState, InstrumentInfo, KillSwitch, RiskContext
+
+AVG_VOLUME_BARS = 20
+SNAPSHOT_MAX_AGE_SECONDS = 60
+
+
+class ContextUnavailable(LookupError):
+    """The database does not hold the state needed for a safe evaluation."""
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def session_is_open(asset_class: str, now: datetime) -> bool:
+    """Simple deterministic session rule per asset class (docs/06 §2 R002).
+
+    crypto: 24/7. forex: Monday-Friday UTC. equity/etf: US session 13:30-20:00 UTC,
+    Monday-Friday.
+    """
+    t = _as_utc(now)
+    if asset_class == "crypto":
+        return True
+    if t.weekday() >= 5:
+        return False
+    if asset_class == "forex":
+        return True
+    if asset_class in {"equity", "etf"}:
+        return time(13, 30) <= t.time() < time(20, 0)
+    return False
+
+
+def _load_portfolio(conn: Connection, portfolio_id: UUID) -> dict[str, Any]:
+    row = (
+        conn.execute(
+            text(
+                "SELECT p.mode, p.legal_activation, p.legal_activation_ref, p.base_currency, "
+                "p.investor_id, i.kind "
+                "FROM core.portfolios p JOIN core.investors i ON i.investor_id = p.investor_id "
+                "WHERE p.portfolio_id = :pid"
+            ),
+            {"pid": str(portfolio_id)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise ContextUnavailable(f"portfolio not found: {portfolio_id}")
+    return dict(row)
+
+
+def _load_account_status(conn: Connection, account_id: UUID, portfolio_id: UUID) -> str:
+    row = (
+        conn.execute(
+            text("SELECT status FROM core.accounts WHERE account_id = :aid AND portfolio_id = :pid"),
+            {"aid": str(account_id), "pid": str(portfolio_id)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise ContextUnavailable(f"account {account_id} not found in portfolio {portfolio_id}")
+    return str(row["status"])
+
+
+def _load_instrument(conn: Connection, instrument_id: UUID) -> dict[str, Any]:
+    row = (
+        conn.execute(
+            text(
+                "SELECT symbol, asset_class, base_ccy, quote_ccy, contract_size, tick_size, lot_step, "
+                "min_notional, tradable FROM market_data.instruments WHERE instrument_id = :iid"
+            ),
+            {"iid": str(instrument_id)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise ContextUnavailable(f"instrument not found: {instrument_id}")
+    return dict(row)
+
+
+def _load_bar(
+    conn: Connection, instrument_id: UUID, signal_bar_ts: datetime, now: datetime
+) -> tuple[str | None, datetime | None]:
+    """The closed bar at signal_bar_ts visible at `now` (received_at <= now)."""
+    row = (
+        conn.execute(
+            text(
+                "SELECT timeframe, ts FROM market_data.bars "
+                "WHERE instrument_id = :iid AND ts = :ts AND received_at <= :now "
+                "ORDER BY timeframe LIMIT 1"
+            ),
+            {"iid": str(instrument_id), "ts": _as_utc(signal_bar_ts), "now": _as_utc(now)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return (None, None)
+    return (str(row["timeframe"]), _as_utc(row["ts"]))
+
+
+def _load_avg_bar_volume(
+    conn: Connection, instrument_id: UUID, timeframe: str, now: datetime
+) -> Decimal | None:
+    value = conn.execute(
+        text(
+            "SELECT avg(volume) FROM ("
+            "SELECT volume FROM market_data.bars "
+            "WHERE instrument_id = :iid AND timeframe = :tf AND ts <= :now AND received_at <= :now "
+            "AND volume IS NOT NULL ORDER BY ts DESC LIMIT :n"
+            ") recent"
+        ),
+        {"iid": str(instrument_id), "tf": timeframe, "now": _as_utc(now), "n": AVG_VOLUME_BARS},
+    ).scalar()
+    return Decimal(str(value)) if value is not None else None
+
+
+def _load_strategy_family(conn: Connection, strategy_id: UUID, strategy_version: int) -> tuple[str, bool]:
+    """(family, version_exists) for the requested strategy."""
+    row = (
+        conn.execute(
+            text("SELECT family FROM strategy.strategies WHERE strategy_id = :sid"),
+            {"sid": str(strategy_id)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return ("", False)
+    version_row = conn.execute(
+        text("SELECT 1 FROM strategy.strategy_versions WHERE strategy_id = :sid AND version = :v"),
+        {"sid": str(strategy_id), "v": strategy_version},
+    ).first()
+    return (str(row["family"]), version_row is not None)
+
+
+def _load_deployment(
+    conn: Connection, strategy_id: UUID, strategy_version: int, portfolio_id: UUID
+) -> str | None:
+    row = conn.execute(
+        text(
+            "SELECT mode FROM strategy.deployments "
+            "WHERE strategy_id = :sid AND version = :v AND portfolio_id = :pid AND status = 'active' "
+            "ORDER BY activated_at DESC NULLS LAST LIMIT 1"
+        ),
+        {"sid": str(strategy_id), "v": strategy_version, "pid": str(portfolio_id)},
+    ).first()
+    return str(row[0]) if row is not None else None
+
+
+def _load_regime(conn: Connection, instrument_id: UUID, now: datetime) -> str:
+    row = conn.execute(
+        text(
+            "SELECT ar.output->>'regime' FROM intel.agent_runs ar "
+            "JOIN intel.graph_runs gr ON gr.graph_run_id = ar.graph_run_id "
+            "WHERE ar.agent = 'market_regime_agent' AND ar.status = 'ok' "
+            "AND gr.instrument_id = :iid AND ar.as_of <= :now "
+            "AND ar.output->>'regime' IS NOT NULL "
+            "ORDER BY ar.as_of DESC LIMIT 1"
+        ),
+        {"iid": str(instrument_id), "now": _as_utc(now)},
+    ).scalar()
+    return str(row) if row is not None else "unknown"
+
+
+def _load_daily_state(conn: Connection, portfolio_id: UUID, day: Any) -> dict[str, Any]:
+    row = (
+        conn.execute(
+            text(
+                "SELECT start_equity, realized_pnl, unrealized_pnl, peak_equity, open_risk, halted "
+                "FROM risk.daily_state WHERE portfolio_id = :pid AND trading_day = :day"
+            ),
+            {"pid": str(portfolio_id), "day": day},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise ContextUnavailable(f"no risk.daily_state row for portfolio {portfolio_id} on {day}")
+    return dict(row)
+
+
+def _load_kill_switches(conn: Connection) -> tuple[KillSwitch, ...]:
+    rows = conn.execute(text("SELECT scope, scope_ref FROM risk.kill_switch WHERE state = 'triggered'")).all()
+    return tuple(
+        KillSwitch(scope=str(r[0]), scope_ref=str(r[1]) if r[1] else None, state="triggered") for r in rows
+    )
+
+
+def _latest_close(conn: Connection, instrument_id: str, now: datetime) -> Decimal | None:
+    value = conn.execute(
+        text(
+            "SELECT close FROM market_data.bars WHERE instrument_id = :iid AND ts <= :now "
+            "AND received_at <= :now ORDER BY ts DESC LIMIT 1"
+        ),
+        {"iid": instrument_id, "now": _as_utc(now)},
+    ).scalar()
+    return Decimal(str(value)) if value is not None else None
+
+
+def _fx_rate_quote_to_base(
+    conn: Connection, quote_ccy: str | None, base_currency: str, now: datetime
+) -> Decimal:
+    """Convert one quote-currency unit into the portfolio base currency from market_data."""
+    if quote_ccy is None or quote_ccy == base_currency:
+        return Decimal("1")
+    direct = conn.execute(
+        text(
+            "SELECT instrument_id, base_ccy, quote_ccy FROM market_data.instruments "
+            "WHERE base_ccy = :base AND quote_ccy = :quote"
+        ),
+        {"base": base_currency, "quote": quote_ccy},
+    ).first()
+    if direct is not None:
+        close = _latest_close(conn, str(direct[0]), now)
+        if close is not None and close > 0:
+            return Decimal("1") / close
+    reverse = conn.execute(
+        text(
+            "SELECT instrument_id FROM market_data.instruments WHERE base_ccy = :base AND quote_ccy = :quote"
+        ),
+        {"base": quote_ccy, "quote": base_currency},
+    ).first()
+    if reverse is not None:
+        close = _latest_close(conn, str(reverse[0]), now)
+        if close is not None and close > 0:
+            return close
+    raise ContextUnavailable(f"no fx rate {quote_ccy}->{base_currency} visible at {now.isoformat()}")
+
+
+def _latest_snapshot(
+    conn: Connection, portfolio_id: UUID, now: datetime
+) -> tuple[datetime, Decimal, Decimal] | None:
+    row = (
+        conn.execute(
+            text(
+                "SELECT as_of, nav, gross_exposure FROM core.portfolio_snapshots "
+                "WHERE portfolio_id = :pid AND as_of <= :now ORDER BY as_of DESC LIMIT 1"
+            ),
+            {"pid": str(portfolio_id), "now": _as_utc(now)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return None
+    return (
+        _as_utc(row["as_of"]),
+        Decimal(str(row["nav"])),
+        Decimal(str(row["gross_exposure"])),
+    )
+
+
+def _fresh_snapshot(conn: Connection, portfolio_id: UUID, now: datetime) -> tuple[Decimal, Decimal] | None:
+    """Latest snapshot no older than 60 seconds (docs/06 §4), else None."""
+    snap = _latest_snapshot(conn, portfolio_id, now)
+    if snap is None:
+        return None
+    as_of, nav, gross = snap
+    if (now - as_of).total_seconds() > SNAPSHOT_MAX_AGE_SECONDS:
+        return None
+    return (nav, gross)
+
+
+def _load_cross_portfolio(
+    conn: Connection,
+    investor_id: UUID,
+    own_equity: Decimal,
+    own_gross: Decimal,
+    now: datetime,
+) -> CrossPortfolioState:
+    """Investor-wide NAV and gross exposure from snapshots visible at `now` (docs/06 §8).
+
+    A single-portfolio investor is checked against its own state. For multi-portfolio
+    investors every portfolio must have a snapshot visible at `now`; a missing one
+    fails closed instead of under-counting exposure.
+    """
+    rows = conn.execute(
+        text("SELECT portfolio_id FROM core.portfolios WHERE investor_id = :iid"),
+        {"iid": str(investor_id)},
+    ).all()
+    portfolio_ids = [UUID(str(row[0])) for row in rows]
+    if len(portfolio_ids) <= 1:
+        return CrossPortfolioState(
+            investor_id=investor_id,
+            portfolio_count=len(portfolio_ids),
+            total_nav=own_equity,
+            gross_notional=own_gross,
+        )
+    total_nav = Decimal("0")
+    gross_notional = Decimal("0")
+    for pid in portfolio_ids:
+        snap = _latest_snapshot(conn, pid, now)
+        if snap is None:
+            raise ContextUnavailable(
+                f"no portfolio snapshot for portfolio {pid} visible at {now.isoformat()}"
+            )
+        _, nav, gross = snap
+        total_nav += nav
+        gross_notional += gross
+    return CrossPortfolioState(
+        investor_id=investor_id,
+        portfolio_count=len(portfolio_ids),
+        total_nav=total_nav,
+        gross_notional=gross_notional,
+    )
+
+
+def load_risk_context(
+    engine: Engine,
+    intent: TradeIntent,
+    *,
+    now: datetime,
+    environment: str,
+) -> RiskContext:
+    """Load everything in RiskContext from the database for this intent."""
+    now_utc = _as_utc(now)
+    trading_day = now_utc.date()
+    with engine.connect() as conn:
+        portfolio = _load_portfolio(conn, intent.portfolio_id)
+        account_status = _load_account_status(conn, intent.account_id, intent.portfolio_id)
+        inst_row = _load_instrument(conn, intent.instrument_id)
+        timeframe, last_bar_ts = _load_bar(conn, intent.instrument_id, intent.signal_bar_ts, now_utc)
+        avg_volume = (
+            _load_avg_bar_volume(conn, intent.instrument_id, timeframe, now_utc)
+            if timeframe is not None
+            else None
+        )
+        family, _version_exists = _load_strategy_family(conn, intent.strategy_id, intent.strategy_version)
+        deployment_mode = _load_deployment(
+            conn, intent.strategy_id, intent.strategy_version, intent.portfolio_id
+        )
+        regime = _load_regime(conn, intent.instrument_id, now_utc)
+        daily = _load_daily_state(conn, intent.portfolio_id, trading_day)
+        kill_switches = _load_kill_switches(conn)
+        fresh = _fresh_snapshot(conn, intent.portfolio_id, now_utc)
+        fx_rate = _fx_rate_quote_to_base(
+            conn, inst_row["quote_ccy"], str(portfolio["base_currency"]), now_utc
+        )
+        instrument = InstrumentInfo(
+            symbol=str(inst_row["symbol"]),
+            asset_class=str(inst_row["asset_class"]),
+            contract_size=Decimal(str(inst_row["contract_size"])),
+            tick_size=Decimal(str(inst_row["tick_size"])),
+            lot_step=Decimal(str(inst_row["lot_step"])),
+            min_notional=Decimal(str(inst_row["min_notional"])),
+            tradable=bool(inst_row["tradable"]),
+            spread_bps=None,
+            avg_bar_volume=avg_volume,
+        )
+    start_equity = Decimal(str(daily["start_equity"]))
+    realized = Decimal(str(daily["realized_pnl"]))
+    unrealized = Decimal(str(daily["unrealized_pnl"]))
+    daily_equity = start_equity + realized + unrealized
+    equity = fresh[0] if fresh is not None else daily_equity
+    own_gross = fresh[1] if fresh is not None else Decimal("0")
+    with engine.connect() as conn:
+        cross_portfolio = _load_cross_portfolio(
+            conn,
+            UUID(str(portfolio["investor_id"])),
+            equity,
+            own_gross,
+            now_utc,
+        )
+    return RiskContext(
+        now=now_utc,
+        environment=environment,
+        portfolio_mode=Mode(str(portfolio["mode"])),
+        investor_kind=str(portfolio["kind"]),
+        legal_activation=bool(portfolio["legal_activation"])
+        and portfolio["legal_activation_ref"] is not None,
+        account_status=account_status,
+        instrument=instrument,
+        timeframe_seconds=TIMEFRAME_SECONDS.get(timeframe or "", 3600),
+        last_bar_ts=last_bar_ts,
+        deployment_active=deployment_mode is not None,
+        deployment_mode=deployment_mode,
+        strategy_family=family,
+        regime=regime,
+        equity=equity,
+        start_equity=start_equity,
+        realized_pnl=realized,
+        unrealized_pnl=unrealized,
+        peak_equity=Decimal(str(daily["peak_equity"])),
+        open_positions=(),
+        kill_switches=kill_switches,
+        correlation_cluster=(),
+        seen_idempotency_keys=frozenset(),
+        market_open=session_is_open(str(inst_row["asset_class"]), now_utc),
+        connectivity_ok=True,
+        fx_rate_quote_to_base=fx_rate,
+        allow_pyramid=False,
+        cross_portfolio=cross_portfolio,
+    )

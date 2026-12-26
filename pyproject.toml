@@ -31,8 +31,11 @@ members = [
   "libs/markets/equities",
   "libs/ml",
   "libs/strategy_lab",
+  "libs/portfolio",
+  "libs/risk_kernel",
   "libs/intelligence",
   "apps/api",
+  "apps/risk-kernel",
 ]
 
 [tool.uv]
@@ -55,7 +58,7 @@ python_version = "3.12"
 strict = true
 warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
-mypy_path = "$MYPY_CONFIG_FILE_DIR/libs/core:$MYPY_CONFIG_FILE_DIR/libs/intelligence:$MYPY_CONFIG_FILE_DIR/libs/strategy_lab:$MYPY_CONFIG_FILE_DIR/apps/api"
+mypy_path = "$MYPY_CONFIG_FILE_DIR/libs/core:$MYPY_CONFIG_FILE_DIR/libs/intelligence:$MYPY_CONFIG_FILE_DIR/libs/strategy_lab:$MYPY_CONFIG_FILE_DIR/libs/portfolio:$MYPY_CONFIG_FILE_DIR/libs/risk_kernel:$MYPY_CONFIG_FILE_DIR/apps/api:$MYPY_CONFIG_FILE_DIR/apps/risk-kernel"
 
 [[tool.mypy.overrides]]
 module = ["langgraph.*", "langgraph"]
@@ -84,8 +87,11 @@ root_packages = [
   "aat_equities",
   "aat_ml",
   "aat_strategy_lab",
+  "aat_portfolio",
+  "aat_risk",
   "aat_intel",
   "aat_api",
+  "aat_risk_service",
 ]
 include_external_packages = true
 
@@ -141,6 +147,59 @@ type = "forbidden"
 source_modules = ["aat_strategy_lab"]
 forbidden_modules = ["aat_intel", "aat_risk", "aat_exec", "aat_api", "langgraph", "openai", "anthropic"]
 ignored_imports = ["aat_strategy_lab.llm -> aat_intel.llm_gateway"]
+
+[[tool.importlinter.contracts]]
+name = "portfolio core only calls core and data, not agents, risk kernel, execution or LLM"
+type = "forbidden"
+source_modules = ["aat_portfolio"]
+forbidden_modules = [
+  "aat_intel",
+  "aat_ml",
+  "aat_strategy_lab",
+  "aat_api",
+  "aat_exec",
+  "aat_risk",
+  "aat_risk_service",
+  "langgraph",
+  "openai",
+  "anthropic",
+  "httpx",
+  "requests",
+]
+
+[[tool.importlinter.contracts]]
+name = "risk kernel is deterministic and independent of agents, LLM, data and execution"
+type = "forbidden"
+source_modules = ["aat_risk"]
+forbidden_modules = [
+  "aat_intel",
+  "aat_ml",
+  "aat_strategy_lab",
+  "aat_api",
+  "aat_exec",
+  "aat_portfolio",
+  "aat_data",
+  "langgraph",
+  "openai",
+  "anthropic",
+  "httpx",
+  "requests",
+]
+
+[[tool.importlinter.contracts]]
+name = "risk kernel service only calls the kernel, not agents, strategy lab or LLM"
+type = "forbidden"
+source_modules = ["aat_risk_service"]
+forbidden_modules = [
+  "aat_intel",
+  "aat_ml",
+  "aat_strategy_lab",
+  "aat_exec",
+  "aat_api",
+  "langgraph",
+  "openai",
+  "anthropic",
+]
 
 [[tool.importlinter.contracts]]
 name = "core stays free of LLM/agent frameworks"

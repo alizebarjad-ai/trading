@@ -142,6 +142,30 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - ایجنت `strategy_research_agent` به LLM Gateway وصل است؛ روی `aat_dev` هنوز `LLM_GATEWAY_URL`/`LLM_GATEWAY_TOKEN` تنظیم نشده، بنابراین اجراهای واقعی فعلاً از فرضیه‌سازی قطعی استفاده می‌کنند (با تنظیم provider، JSON ساختاری استفاده می‌شود).
 - Survivorship (ترکیب تاریخی شاخص‌ها)، مدل funding متغیر رمزارز و مسیر Paper runtime در فاز ۵/۶ تکمیل می‌شود.
 
-## فازهای ۴ تا ۶
+## فاز ۴ — مدیریت سرمایه و ریسک — در جریان
+
+| مورد | وضعیت | محل |
+|---|---|---|
+| هستهٔ قطعی ریسک (`aat_risk`): خط لولهٔ R001–R020 با ترتیب اجباری، توقف در اولین reject، حالت resize برای R009/R013/R014/R015/R016/R017، مسیر جداگانهٔ خروج (فقط R001–R006، R011، R012، R018-اسپرد) و ثبت `halted` برای R007/R008 بدون بستن خروج | تمام‌شده + تست واحد | `libs/risk_kernel/src/aat_risk/rules.py` |
+| سیاست ریسک: `RiskPolicy` از `core.risk_policies.params`، پیش‌فرض‌های سند ۰۶، hard floor (ریسک هر معامله ≤ ۰٫۵٪، اهرم ≤ ۰)، `create_policy` فقط افزایشی با audit (`risk.policy.changed`) | تمام‌شده + تست واحد و یکپارچه | `aat_risk/policy.py`, `aat_risk/store.py` |
+| حجم‌دهی مرجع (docs/06 §4): گرد کردن رو به پایین به `lot_step`، تبدیل ارز، بررسی `min_notional`؛ تست مرجع EURUSD → ۰٫۰۷ لات؛ تریلینگ استاپ فقط در جهت کاهش ریسک | تمام‌شده + تست واحد و property (Hypothesis: هرگز عبور از بودجهٔ ریسک) | `aat_risk/sizing.py`, `aat_risk/trailing.py` |
+| تصمیم امضاشده: `RiskDecision` با HMAC-SHA256، شناسهٔ قطعی `uuid5(portfolio_id:decision_ref)`، `decided_at` از ساعت تزریقی؛ persist تکرارپذیر در `risk.risk_decisions` (یک ردیف برای هر `decision_ref`) + audit `risk.decision.made` + علامت `halted` در `risk.daily_state` | تمام‌شده + تست واحد و یکپارچه | `aat_risk/kernel.py`, `aat_risk/store.py` |
+| Kill switch: فعال‌سازی با دامنهٔ global/portfolio/strategy (idempotent)، رفع فقط با دو تأییدکنندهٔ متفاوت و دلیل، audit `risk.kill_switch.triggered/released`؛ سیاست پیش‌فرض سراسری در migration `0010_risk_kernel` (schema `risk`: `risk_decisions`, `daily_state`, `kill_switch`) | migration روی `aat_dev` و `aat_test` اجرا شد + تست یکپارچه | `infra/migrations/versions/0010_risk_kernel.py`, `aat_risk/store.py` |
+| تست منفی R001–R020: برای هر قاعده حداقل یک سناریوی رد/resize و یک مرز دقیق؛ همهٔ سفارش‌های غیرمجاز رد می‌شوند | تمام‌شده؛ ۲۹ تست واحد/پراپرتی و ۷ تست یکپارچه پاس | `tests/unit/risk/test_rules_negative.py`, `test_sizing.py`, `test_kernel.py`, `tests/property/test_risk_invariants.py`, `tests/integration/test_risk_kernel_pipeline.py` |
+| سرویس مستقل `apps/risk-kernel` (پکیج `aat_risk_service`، فرایند جدا) با endpointهای داخلی بخش ۳ سند ۰۳: `POST /internal/risk/evaluate` (ورودی `TradeIntentDraft` → `RiskDecision` امضاشده، تکرار با همان کلید همان تصمیم ذخیره‌شده را برمی‌گرداند)، `POST /internal/risk/portfolio-check` (بررسی وزن‌های پیشنهادی با R015/R016/R017)، `POST /internal/risk/emergency-halt` (kill switch + `risk.daily_state.halted=true` + رویداد `risk.kill_switch.triggered` در `ops.outbox` + audit، همه در یک تراکنش و پاسخ پس از commit)، `POST /internal/risk/verify-signature` (امضا + انقضا با `max_decision_age_s` سیاست)؛ توکن سرویس اختیاری `INTERNAL_SERVICE_TOKEN` و کلید امضا `RISK_SIGNING_KEY`؛ پاسخ خطاها RFC 7807 | تمام‌شده + تست واحد و یکپارچه روی PostgreSQL واقعی (TestClient با ساعت و کلید تزریقی) | `apps/risk-kernel/src/aat_risk_service/{service,schemas,settings}.py`, `tests/unit/risk/test_service_helpers.py`, `tests/integration/test_risk_kernel_service.py` |
+| بارگذاری `RiskContext` از DB (`aat_risk.context_loader`): پرتفوی/سرمایه‌گذار/قانونی، حساب، ابزار، کندل بستهٔ `signal_bar_ts` با `received_at <= now` و میانگین حجم ۲۰ کندل، خانوادهٔ استراتژی، استقرار فعال، رژیم از `intel.agent_runs`، `risk.daily_state` روز، kill switchهای فعال، نرخ تبدیل ارز از `market_data.bars`، سشن بازار قطعی؛ نبود دادهٔ لازم = 422 `risk-context-unavailable` (fail-closed، بدون عدد ساختگی) | تمام‌شده + تست واحد (سشن) و یکپارچه؛ روی `aat_dev` و `aat_test` migration `0010` اعمال شد | `libs/risk_kernel/src/aat_risk/context_loader.py`, `libs/risk_kernel/src/aat_risk/store.py` (`load_decision`, `emergency_halt`) |
+
+| Portfolio core (`aat_portfolio`, `libs/portfolio`): snapshot NAV در `core.portfolio_snapshots` (migration `0011_portfolio_core`، idempotent با audit `portfolio.snapshot.recorded`)، NAV از `risk.daily_state`، PnL روزانه/هفتگی/ماهانه از snapshotها با فیلتر `as_of <= now` و `null` در نبود داده، جداسازی نقش‌ها (`admin`/`compliance` همه؛ `viewer`/`trader` فقط scope خود؛ binding بدون scope دسترسی ندارد؛ دادهٔ سرمایه‌گذار فقط `compliance`/`admin`) | تمام‌شده + تست واحد و یکپارچه روی PostgreSQL واقعی؛ migration روی `aat_dev` و `aat_test` اجرا شد | `libs/portfolio/src/aat_portfolio/{domain,store}.py`, `infra/migrations/versions/0011_portfolio_core.py`, `tests/unit/portfolio/test_portfolio_domain.py`, `tests/integration/test_portfolio_core.py` |
+| Cross-Portfolio Risk Controller (`aat_risk.cross_portfolio` + قاعدهٔ `R021 CROSS_PORTFOLIO_EXPOSURE`): Exposure تجمعی سرمایه‌گذار (مجموع `gross_exposure` همهٔ پرتفوی‌هایش از آخرین snapshot با `as_of <= now`) + notional سفارش جدید در برابر `total_nav × cross_portfolio_max_exposure_pct`؛ برابری با سقف مجاز؛ خروج از R021 معاف؛ `equity` از snapshot تازه‌تر از ۶۰ ثانیه اگر باشد؛ سرمایه‌گذار چندپرتفویی بدون snapshot کامل = 422 `risk-context-unavailable` (fail-closed) | تمام‌شده + تست واحد، یکپارچه و اتصال به `POST /internal/risk/evaluate` | `libs/risk_kernel/src/aat_risk/{cross_portfolio,rules,context,context_loader}.py`, `tests/unit/risk/test_cross_portfolio.py`, `tests/integration/test_risk_kernel_service.py` |
+
+تصمیم‌های اجرایی این برش‌ها در `docs/adr/0004-risk-kernel-implementation-decisions.md`، `docs/adr/0005-risk-kernel-service.md` و `docs/adr/0006-portfolio-core-and-cross-portfolio-controller.md` ثبت شد.
+
+باقی‌ماندهٔ فاز ۴:
+- watchdog و kill switch خودکار روی رویدادها؛ endpoint `POST /internal/risk/connectivity`.
+- endpoint `POST /internal/risk/connectivity` (اعلام قطع اتصال venue، سند ۰۶ §۶) و بارگذاری پوزیشن‌های باز/خوشهٔ همبستگی/اسپرد در `RiskContext` وقتی جدول‌های فاز ۵ اضافه شوند؛ فعلاً `open_positions` خالی و `spread_bps=None` است.
+- endpointهای عمومی بخش ۲٫۵ و ۲٫۶ سند ۰۳ (`/risk/status`, `/risk/policies`, `/risk/kill-switch`, `/investors/{id}/legal-activation`).
+- اجرای واقعی `RiskContext` روی دادهٔ `aat_dev` (پوزیشن‌های باز و استقرارهای فعال هنوز جدولی در فاز ۵ ندارند).
+
+## فازهای ۵ تا ۶
 
 شروع نشده‌اند.

@@ -19,13 +19,13 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: Type check
-        run:           uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/markets/yahoo/src libs/markets/fred/src libs/markets/sec/src libs/markets/news/src libs/markets/forex/src libs/markets/equities/src libs/intelligence/src libs/strategy_lab/src libs/ml/src apps/api/src
+        run:           uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/markets/yahoo/src libs/markets/fred/src libs/markets/sec/src libs/markets/news/src libs/markets/forex/src libs/markets/equities/src libs/intelligence/src libs/strategy_lab/src libs/portfolio/src libs/risk_kernel/src libs/ml/src apps/api/src apps/risk-kernel/src
       - name: Architecture contracts (import-linter)
         run: |
           uv run lint-imports
       - name: Forbidden AI imports in deterministic services (doc 01 §2)
         run: |
-          ! grep -rEn "langgraph|openai|anthropic" libs/core/src/aat_core/audit libs/core/src/aat_core/contracts
+          ! grep -rEn "langgraph|openai|anthropic" libs/core/src/aat_core/audit libs/core/src/aat_core/contracts libs/portfolio/src/aat_portfolio libs/risk_kernel/src/aat_risk apps/risk-kernel/src/aat_risk_service
       - name: Unit / contract / property tests
         run: uv run pytest tests/unit tests/contract tests/property tests/golden
       - name: Secret scan
