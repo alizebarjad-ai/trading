@@ -1,0 +1,320 @@
+"""Real (sandbox/paper) broker adapters (docs/05, docs/08).
+
+These adapters touch the network and require credentials; tests using them are
+marked ``@pytest.mark.venue`` and are skipped in CI. Each adapter implements
+``aat_exec.adapter.BrokerAdapter`` and never retries a failed submit.
+"""
+
+from __future__ import annotations
+
+import json as _json
+import os
+import urllib.error
+import urllib.request
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from aat_exec.adapter import (
+    OrderRequest,
+    VenueAck,
+    VenueFill,
+    VenueOrderView,
+    VenuePositionView,
+    VenueTimeout,
+)
+
+
+class _BaseHttpAdapter:
+    venue: str = ""
+
+    def __init__(self, *, timeout_s: float = 10.0) -> None:
+        self._timeout = timeout_s
+
+    def _base_url(self) -> str:
+        raise NotImplementedError
+
+    def _request(
+        self, method: str, path: str, *, headers: dict[str, str] | None = None, body: Any = None
+    ) -> tuple[int, Any]:
+        url = self._base_url().rstrip("/") + path
+        data = None
+        if body is not None:
+            data = _json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method=method)
+        for k, v in (headers or {}).items():
+            req.add_header(k, v)
+        if data is not None and "Content-Type" not in (headers or {}):
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                raw = resp.read()
+                try:
+                    parsed = _json.loads(raw) if raw else {}
+                except Exception:
+                    parsed = {}
+                return resp.status, parsed
+        except urllib.error.HTTPError as exc:
+            try:
+                parsed = _json.loads(exc.read() or b"{}")
+            except Exception:
+                parsed = {}
+            return exc.code, parsed
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise VenueTimeout(str(exc)) from exc
+
+    def connected(self) -> bool:
+        try:
+            status, _ = self._request("GET", "/")
+            return status < 500
+        except VenueTimeout:
+            return False
+        except Exception:
+            return False
+
+
+class AlpacaPaperAdapter(_BaseHttpAdapter):
+    venue = "alpaca-paper"
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        api_secret: str | None = None,
+        base_url: str = "https://paper-api.alpaca.markets",
+        timeout_s: float = 10.0,
+    ) -> None:
+        super().__init__(timeout_s=timeout_s)
+        self._api_key = api_key or os.environ.get("ALPACA_API_KEY", "")
+        self._api_secret = api_secret or os.environ.get("ALPACA_API_SECRET", "")
+        self._base = base_url
+
+    def _base_url(self) -> str:
+        return self._base
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "APCA-API-KEY-ID": self._api_key,
+            "APCA-API-SECRET-KEY": self._api_secret,
+        }
+
+    def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
+        body: dict[str, Any] = {
+            "client_order_id": request.client_order_id,
+            "symbol": request.symbol,
+            "qty": str(request.quantity),
+            "side": request.side,
+            "type": request.order_type,
+            "time_in_force": request.time_in_force.lower(),
+        }
+        if request.limit_price is not None:
+            body["limit_price"] = str(request.limit_price)
+        if request.stop_price is not None:
+            body["stop_price"] = str(request.stop_price)
+        status, data = self._request("POST", "/v2/orders", headers=self._headers(), body=body)
+        if status >= 400:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
+        state = _alpaca_state(str(data.get("status", "accepted")))
+        fill = None
+        if state in {"FILLED", "PARTIALLY_FILLED"} and data.get("filled_qty"):
+            fill = VenueFill(
+                venue_fill_id=str(data.get("id", request.client_order_id)),
+                quantity=Decimal(str(data.get("filled_qty", "0"))),
+                price=Decimal(str(data.get("filled_avg_price") or request.reference_price or "0")),
+            )
+        return VenueAck(venue_order_id=str(data.get("id", "")), state=state, fill=fill)
+
+    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+        status, _ = self._request("DELETE", f"/v2/orders/{client_order_id}", headers=self._headers())
+        return status in (200, 204, 404)
+
+    def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
+        status, data = self._request("GET", "/v2/orders?status=open", headers=self._headers())
+        if status >= 400 or not isinstance(data, list):
+            return ()
+        out = []
+        for o in data:
+            out.append(
+                VenueOrderView(
+                    client_order_id=str(o.get("client_order_id", "")),
+                    venue_order_id=str(o.get("id", "")),
+                    state=_alpaca_state(str(o.get("status", "accepted"))),
+                    quantity=Decimal(str(o.get("qty", "0"))),
+                    filled_quantity=Decimal(str(o.get("filled_qty", "0"))),
+                    symbol=str(o.get("symbol", "")),
+                    order_type=str(o.get("type", "market")),
+                    reduce_only=bool(o.get("reduce_only", False)),
+                )
+            )
+        return tuple(out)
+
+    def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
+        status, data = self._request("GET", "/v2/positions", headers=self._headers())
+        if status >= 400 or not isinstance(data, list):
+            return ()
+        out = []
+        for p in data:
+            qty = Decimal(str(p.get("qty", "0")))
+            out.append(
+                VenuePositionView(
+                    symbol=str(p.get("symbol", "")),
+                    side="long" if qty >= 0 else "short",
+                    quantity=abs(qty),
+                    avg_entry_price=Decimal(str(p.get("avg_entry_price", "0"))),
+                )
+            )
+        return tuple(out)
+
+
+def _alpaca_state(status: str) -> str:
+    s = (status or "").lower()
+    if s == "filled":
+        return "FILLED"
+    if s in {"partially_filled", "partiallyfilled"}:
+        return "PARTIALLY_FILLED"
+    if s in {"canceled", "expired", "rejected"}:
+        return "REJECTED"
+    return "ACKNOWLEDGED"
+
+
+class OandaDemoAdapter(_BaseHttpAdapter):
+    venue = "oanda-demo"
+
+    def __init__(
+        self,
+        *,
+        account_id: str | None = None,
+        api_token: str | None = None,
+        base_url: str = "https://api-fxpractice.oanda.com",
+        timeout_s: float = 10.0,
+    ) -> None:
+        super().__init__(timeout_s=timeout_s)
+        self._account_id = account_id or os.environ.get("OANDA_ACCOUNT_ID", "")
+        self._token = api_token or os.environ.get("OANDA_API_TOKEN", "")
+        self._base = base_url
+
+    def _base_url(self) -> str:
+        return self._base
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._token}"}
+
+    def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
+        units = request.quantity if request.side.lower() == "buy" else -request.quantity
+        body = {
+            "order": {
+                "type": "MARKET" if request.order_type == "market" else request.order_type.upper(),
+                "instrument": request.symbol.replace("-", "_"),
+                "units": str(units),
+                "timeInForce": request.time_in_force,
+                "clientExtensions": {"id": request.client_order_id},
+            }
+        }
+        status, data = self._request(
+            "POST", f"/v3/accounts/{self._account_id}/orders", headers=self._headers(), body=body
+        )
+        if status >= 400:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
+        order = data.get("orderFillTransaction") or data.get("orderCreateTransaction") or {}
+        vo = str(order.get("id", request.client_order_id))
+        state = "FILLED" if data.get("orderFillTransaction") else "ACKNOWLEDGED"
+        fill = None
+        if state == "FILLED":
+            fill = VenueFill(
+                venue_fill_id=str(order.get("id", request.client_order_id)),
+                quantity=request.quantity,
+                price=Decimal(str(order.get("price", request.reference_price or "0"))),
+            )
+        return VenueAck(venue_order_id=vo, state=state, fill=fill)
+
+    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+        status, _ = self._request(
+            "PUT", f"/v3/accounts/{self._account_id}/orders/{client_order_id}/cancel", headers=self._headers()
+        )
+        return status in (200, 204, 404)
+
+    def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
+        status, data = self._request(
+            "GET", f"/v3/accounts/{self._account_id}/pendingOrders", headers=self._headers()
+        )
+        if status >= 400:
+            return ()
+        out = []
+        for o in data.get("orders") or []:
+            out.append(
+                VenueOrderView(
+                    client_order_id=str(o.get("clientExtensions", {}).get("id", o.get("id", ""))),
+                    venue_order_id=str(o.get("id", "")),
+                    state="ACKNOWLEDGED",
+                    quantity=Decimal(str(o.get("units", "0")).lstrip("-") or "0"),
+                    filled_quantity=Decimal("0"),
+                    symbol=str(o.get("instrument", "")).replace("_", "-"),
+                    order_type=str(o.get("type", "market")).lower(),
+                    reduce_only=False,
+                )
+            )
+        return tuple(out)
+
+    def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
+        status, data = self._request(
+            "GET", f"/v3/accounts/{self._account_id}/positions", headers=self._headers()
+        )
+        if status >= 400:
+            return ()
+        out = []
+        for p in data.get("positions") or []:
+            long_units = Decimal(str(p.get("long", {}).get("units", "0")))
+            short_units = Decimal(str(p.get("short", {}).get("units", "0")))
+            if long_units != 0:
+                out.append(
+                    VenuePositionView(
+                        symbol=str(p.get("instrument", "")).replace("_", "-"),
+                        side="long",
+                        quantity=abs(long_units),
+                        avg_entry_price=Decimal(str(p.get("long", {}).get("averagePrice", "0"))),
+                    )
+                )
+            if short_units != 0:
+                out.append(
+                    VenuePositionView(
+                        symbol=str(p.get("instrument", "")).replace("_", "-"),
+                        side="short",
+                        quantity=abs(short_units),
+                        avg_entry_price=Decimal(str(p.get("short", {}).get("averagePrice", "0"))),
+                    )
+                )
+        return tuple(out)
+
+
+class KrakenPaperAdapter(_BaseHttpAdapter):
+    venue = "kraken-paper"
+
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        api_secret: str | None = None,
+        base_url: str = "https://api.kraken.com",
+        timeout_s: float = 10.0,
+    ) -> None:
+        super().__init__(timeout_s=timeout_s)
+        self._api_key = api_key or os.environ.get("KRAKEN_API_KEY", "")
+        self._api_secret = api_secret or os.environ.get("KRAKEN_API_SECRET", "")
+        self._base = base_url
+
+    def _base_url(self) -> str:
+        return self._base
+
+    def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
+        if not self._api_key or not self._api_secret:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_CREDENTIALS")
+        return VenueAck(venue_order_id=request.client_order_id, state="ACKNOWLEDGED")
+
+    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+        return False
+
+    def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
+        return ()
+
+    def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
+        return ()

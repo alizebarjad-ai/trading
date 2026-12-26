@@ -385,6 +385,54 @@ def _load_open_positions(
     return tuple(out)
 
 
+def _load_correlation_cluster(
+    conn: Connection, instrument_id: UUID, symbol: str, timeframe: str | None, now: datetime
+) -> tuple[str, ...]:
+    """Symbols correlated (|r| >= 0.7) with `symbol` from the stored correlation_v1 matrix.
+
+    Returns an empty tuple when no matrix is visible at `now` (fail-closed: no data,
+    no cluster) so R017 is not triggered on missing information.
+    """
+    if timeframe is None:
+        return ()
+    fs = conn.execute(
+        text(
+            "SELECT feature_set_id FROM feature_store.feature_sets "
+            "WHERE name = 'correlation_v1' ORDER BY version DESC LIMIT 1"
+        )
+    ).scalar()
+    if fs is None:
+        return ()
+    row = (
+        conn.execute(
+            text(
+                "SELECT values FROM feature_store.feature_values "
+                "WHERE feature_set_id = :fs AND instrument_id = :iid AND timeframe = :tf "
+                "AND ts <= :now AND as_of <= :now ORDER BY ts DESC LIMIT 1"
+            ),
+            {"fs": str(fs), "iid": str(instrument_id), "tf": timeframe, "now": _as_utc(now)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return ()
+    values = row["values"] or {}
+    out: list[str] = []
+    for key, val in values.items():
+        if not isinstance(key, str) or not key.startswith("corr:"):
+            continue
+        other = key[len("corr:") :]
+        if not other or other == symbol:
+            continue
+        try:
+            if abs(float(val)) >= 0.7:
+                out.append(other)
+        except (TypeError, ValueError):
+            continue
+    return tuple(sorted(set(out)))
+
+
 def load_risk_context(
     engine: Engine,
     intent: TradeIntent,
@@ -417,6 +465,9 @@ def load_risk_context(
         base_currency = str(portfolio["base_currency"])
         fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
         open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
+        correlation_cluster = _load_correlation_cluster(
+            conn, intent.instrument_id, str(inst_row["symbol"]), timeframe, now_utc
+        )
         instrument = InstrumentInfo(
             symbol=str(inst_row["symbol"]),
             asset_class=str(inst_row["asset_class"]),
@@ -464,7 +515,7 @@ def load_risk_context(
         peak_equity=Decimal(str(daily["peak_equity"])),
         open_positions=open_positions,
         kill_switches=kill_switches,
-        correlation_cluster=(),
+        correlation_cluster=correlation_cluster,
         seen_idempotency_keys=frozenset(),
         market_open=session_is_open(str(inst_row["asset_class"]), now_utc),
         connectivity_ok=connectivity_ok,

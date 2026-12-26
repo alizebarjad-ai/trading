@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     exit_decision_max_age_s: int = Field(default=5, validation_alias="EXIT_DECISION_MAX_AGE_S")
     service_name: str = "execution"
     service_version: str = "0.1.0"
+    risk_kernel_url: str | None = Field(default=None, validation_alias="RISK_KERNEL_URL")
+    risk_kernel_token: SecretStr | None = Field(default=None, validation_alias="RISK_KERNEL_SERVICE_TOKEN")
 
 
 @lru_cache(maxsize=1)

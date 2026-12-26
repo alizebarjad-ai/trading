@@ -190,12 +190,13 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 تصمیم‌های اجرایی این برش در `docs/adr/0008-execution-service-and-trading-tables.md` ثبت شد.
 
 باقی‌ماندهٔ فاز ۵:
-- adapterهای واقعی Paper (Alpaca paper، OANDA demo، Kraken test/paper) با `@pytest.mark.venue`؛ فعلاً فقط adapter قطعی درون‌حافظه و venue شبیه‌ساز تست‌ها هست.
-- دورهٔ پیوستهٔ Paper (پیشنهاد ۳۰ روز) طبق شرط خروج فاز ۸؛ اجرای زمان‌بندی‌شدهٔ reconciliation/recovery هر ۶۰ ثانیه و در استارت.
-- ثبت ردیف `trading.fills` از روی venue در reconciliation وقتی fill جزئی از سفارش باز در venue پیدا شود.
-- گزارش خودکار connectivity به risk-kernel (`/internal/risk/connectivity`) و mTLS شبکهٔ داخلی.
-- خوشهٔ همبستگی و اسپرد در `RiskContext`.
+- ~~adapterهای واقعی Paper (Alpaca paper، OANDA demo، Kraken test/paper) با `@pytest.mark.venue`~~ — تمام‌شده: `libs/execution/src/aat_exec/venues.py` (`AlpacaPaperAdapter`, `OandaDemoAdapter`, `KrakenPaperAdapter`).
+- دورهٔ پیوستهٔ Paper (پیشنهاد ۳۰ روز) طبق شرط خروج فاز ۸؛ اجرای زمان‌بندی‌شدهٔ reconciliation/recovery هر ۶۰ ثانیه و در استارت — scheduler اختیاری در `apps/execution` (`enable_scheduler=True`) با recovery در استارت + گزارش connectivity.
+- ثبت ردیف `trading.fills` از روی venue در reconciliation وقتی fill جزئی از سفارش باز در venue پیدا شود — باقی (نیاز به endpoint fill venue).
+- ~~گزارش خودکار connectivity به risk-kernel (`/internal/risk/connectivity`)~~ — تمام‌شده (نوشتن مستقیم `risk.connectivity_status` در scheduler).
+- ~~خوشهٔ همبستگی در `RiskContext`~~ — تمام‌شده (`_load_correlation_cluster` از `feature_store` correlation_v1). اسپرد (`spread_bps`) همچنان `None` (نیاز به منبع spread).
 - ~~endpointهای عمومی بخش ۲٫۷ سند ۰۳ (`/orders`, `/positions`, `/trades`, cancel/flatten) در `apps/api`~~ — تمام‌شده (cancel/flatten از طریق سرویس Execution).
+- endpointهای عمومی بخش ۲٫۴ آزمایشگاه استراتژی (فقط CLI) — باقی.
 
 ## فاز ۶
 

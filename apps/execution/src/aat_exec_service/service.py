@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import hmac
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from aat_core.config.constants import IntentType
@@ -71,6 +74,8 @@ def create_app(
     adapter: BrokerAdapter | None = None,
     signing_key: bytes | None = None,
     now_fn: Callable[[], datetime] | None = None,
+    enable_scheduler: bool = False,
+    reconciliation_interval_s: int = 60,
 ) -> FastAPI:
     cfg = settings or get_settings()
     if engine is None:
@@ -82,13 +87,76 @@ def create_app(
     broker: BrokerAdapter = adapter if adapter is not None else PaperBrokerAdapter()
     runner = ExecutionEngine(engine, broker)
 
-    app = FastAPI(title="AAT Execution (internal)", version=cfg.service_version)
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> Any:
+        task: asyncio.Task[None] | None = None
+        if enable_scheduler:
+
+            async def _loop() -> None:
+                # startup recovery first
+                with contextlib.suppress(Exception):
+                    runner.recover_on_startup(now=clock())
+                # report initial connectivity
+                try:
+                    from sqlalchemy import text
+
+                    with engine.begin() as conn:
+                        conn.execute(
+                            text(
+                                "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
+                                "VALUES (:v, :c, :at, CAST(:d AS jsonb)) "
+                                "ON CONFLICT (venue) DO UPDATE SET connected = EXCLUDED.connected, "
+                                "reported_at = EXCLUDED.reported_at, detail = EXCLUDED.detail"
+                            ),
+                            {
+                                "v": broker.venue,
+                                "c": bool(broker.connected()),
+                                "at": clock(),
+                                "d": "{}",
+                            },
+                        )
+                except Exception:
+                    pass
+                while True:
+                    await asyncio.sleep(max(1, int(reconciliation_interval_s)))
+                    with contextlib.suppress(Exception):
+                        runner.run_reconciliation(now=clock())
+                    try:
+                        from sqlalchemy import text
+
+                        with engine.begin() as conn:
+                            conn.execute(
+                                text(
+                                    "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
+                                    "VALUES (:v, :c, :at, CAST(:d AS jsonb)) "
+                                    "ON CONFLICT (venue) DO UPDATE SET connected = EXCLUDED.connected, "
+                                    "reported_at = EXCLUDED.reported_at, detail = EXCLUDED.detail"
+                                ),
+                                {
+                                    "v": broker.venue,
+                                    "c": bool(broker.connected()),
+                                    "at": clock(),
+                                    "d": "{}",
+                                },
+                            )
+                    except Exception:
+                        pass
+
+            task = asyncio.create_task(_loop())
+        yield
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+
+    app = FastAPI(title="AAT Execution (internal)", version=cfg.service_version, lifespan=lifespan)
     app.state.settings = cfg
     app.state.engine = engine
     app.state.adapter = broker
     app.state.signing_key = key
     app.state.now_fn = clock
     app.state.engine_runner = runner
+    app.state.scheduler_enabled = enable_scheduler
 
     @app.exception_handler(ProblemError)
     async def _problem_handler(request: Request, exc: ProblemError) -> JSONResponse:
