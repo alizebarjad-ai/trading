@@ -62,9 +62,18 @@ def create_app(
     def status(request: Request, r: Annotated[CommandCenterRepository, Depends(get_repository)]) -> StatusOut:
         cfg: Settings = request.app.state.settings
         reachable = r.ping()
+        chain_verified: bool | None = None
         if reachable:
             revision = r.schema_revision()
             head_seq, head_hash = r.audit_head()
+            verification = r.audit_verification()
+            if verification is not None:
+                chain_verified = (
+                    verification.ok
+                    and head_seq is not None
+                    and verification.to_seq == head_seq
+                    and verification.to_hash == head_hash
+                )
             services = [
                 ServiceStatusOut(
                     service=s.service,
@@ -86,7 +95,7 @@ def create_app(
             as_of=datetime.now(UTC),
             services=services,
             database=DatabaseStatusOut(reachable=reachable, schema_revision=revision),
-            audit=AuditStatusOut(head_seq=head_seq, head_hash=head_hash, chain_verified=None),
+            audit=AuditStatusOut(head_seq=head_seq, head_hash=head_hash, chain_verified=chain_verified),
             kill_switch=None,
         )
 

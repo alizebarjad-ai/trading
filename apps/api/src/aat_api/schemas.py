@@ -25,7 +25,8 @@ class DatabaseStatusOut(BaseModel):
 class AuditStatusOut(BaseModel):
     head_seq: int | None
     head_hash: str | None
-    # Chain verification job ships with the ops worker (later phase). None = not verified yet.
+    # Latest audit chain verification job result. None = never verified; False = last
+    # verification failed or does not cover the current head.
     chain_verified: bool | None = None
 
 

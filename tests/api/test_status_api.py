@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from aat_api.main import create_app
-from aat_api.repository import RepositoryUnavailable, ServiceHeartbeat
+from aat_api.repository import AuditChainVerification, RepositoryUnavailable, ServiceHeartbeat
 from aat_api.settings import Settings
 from fastapi.testclient import TestClient
 
@@ -18,9 +18,16 @@ def make_settings() -> Settings:
 
 
 class FakeRepo:
-    def __init__(self, *, reachable: bool = True, fail_overview: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        reachable: bool = True,
+        fail_overview: bool = False,
+        verification: AuditChainVerification | None = None,
+    ) -> None:
         self.reachable = reachable
         self.fail_overview = fail_overview
+        self.verification = verification
 
     def ping(self) -> bool:
         return self.reachable
@@ -33,6 +40,9 @@ class FakeRepo:
 
     def audit_head(self) -> tuple[int, str]:
         return (0, "0" * 64)
+
+    def audit_verification(self) -> AuditChainVerification | None:
+        return self.verification
 
     def market_summary(self) -> dict[str, dict[str, Any]]:
         if self.fail_overview:
@@ -68,11 +78,25 @@ def test_status_reports_real_state_and_null_for_unshipped_parts() -> None:
     assert body["audit"]["head_seq"] == 0
 
 
+def test_status_chain_verified_true_when_latest_verification_covers_head() -> None:
+    repo = FakeRepo(verification=AuditChainVerification(1, T0, 0, "0" * 64, 0, True))
+    body = client_for(repo).get("/api/v1/status").json()
+    assert body["audit"]["chain_verified"] is True
+
+
+def test_status_chain_not_verified_when_failed_or_head_moved() -> None:
+    failed = FakeRepo(verification=AuditChainVerification(1, T0, 0, "0" * 64, 1, False))
+    assert client_for(failed).get("/api/v1/status").json()["audit"]["chain_verified"] is False
+    stale = FakeRepo(verification=AuditChainVerification(1, T0, 0, "f" * 64, 0, True))
+    assert client_for(stale).get("/api/v1/status").json()["audit"]["chain_verified"] is False
+
+
 def test_status_when_database_is_down_has_no_invented_data() -> None:
     body = client_for(FakeRepo(reachable=False)).get("/api/v1/status").json()
     assert body["database"] == {"reachable": False, "schema_revision": None}
     assert body["services"] == []
     assert body["audit"]["head_seq"] is None
+    assert body["audit"]["chain_verified"] is None
 
 
 def test_overview_marks_unavailable_sections() -> None:

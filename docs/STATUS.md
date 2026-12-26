@@ -11,13 +11,16 @@
 | migrationهای اولیه: `core`, `market_data`, `audit`, `ops` | روی PostgreSQL 18 محلی اجرا و تست شد. TimescaleDB نصب نیست؛ جدول `bars` فعلاً جدول معمولی است (fallback طراحی‌شده) | `infra/migrations/versions/0001_phase0.py`, `tests/integration/test_database_schema.py` |
 | `aat_core.contracts` نسخهٔ ۱.۰ (رویداد، ایجنت، TradeIntent، RiskDecision، امضا) | تمام‌شده + تست | `libs/core/src/aat_core/contracts/` |
 | زنجیرهٔ audit append-only با hash | منطق و تست واحد تمام‌شده؛ trigger دیتابیس در migration | `libs/core/src/aat_core/audit/chain.py` |
+| job تأیید زنجیرهٔ audit و پر کردن `audit.chain_verified`: هر اجرا از آخرین checkpoint موفق (یا با `--full` از genesis) ردیف‌های جدید `audit.events` را می‌خواند، `prev_hash` و hash هر ردیف را بازمحاسبه می‌کند، نتیجه را در `audit.chain_verifications` (append-only، migration `0007_audit_verifications`) ثبت می‌کند و در صورت شکست با کد خروج ۱ تمام می‌شود؛ `/api/v1/status` مقدار `true` را فقط وقتی می‌دهد که آخرین تأیید موفق باشد و به head فعلی برسد، وگرنه `false`؛ اگر هیچ تأییدی نباشد `null` | تمام‌شده + تست واحد و یکپارچه؛ روی `aat_dev` و `aat_test` اجرا و migration شد؛ روی `aat_dev` خروجی `ok: true` و `/status` مقدار `chain_verified: true` داد (زنجیرهٔ فعلی خالی است چون هنوز نویسندهٔ audit در سرویس‌ها پیاده نشده) | `libs/core/src/aat_core/audit/verify.py`, `cli.py`, `infra/migrations/versions/0007_audit_verifications.py`, `apps/api/src/aat_api/repository.py`, `main.py` |
 | Vault dev + RBAC اولیه | ارائه‌دهندهٔ env برای dev تمام‌شده؛ Vault واقعی و RBAC در فاز ۴ | `libs/core/src/aat_core/secrets/` |
 | `apps/api` با `/status` و `/overview` از DB واقعی | تمام‌شده + تست با fake repository و تست یکپارچه روی DB واقعی؛ سرور اجرا شد و هر دو endpoint پاسخ دادند | `apps/api/` |
 | چارچوب گراف LangGraph با گره‌های stub | تمام‌شده + تست؛ چک‌پوینتر فعلاً in-memory، Postgres در فاز ۲ | `libs/intelligence/src/aat_intel/graph/build.py` |
 
+| داشبورد Next.js skeleton: صفحهٔ اصلی وضعیت واقعی را از `/api/v1/overview` می‌خواند (سمت سرور، `API_BASE_URL`، پیش‌فرض `http://127.0.0.1:8000`): محیط، زمان `as_of`، سرمایه‌گذاران، پرتفوی‌ها، بازارها با تعداد نماد و آخرین کندل؛ مقدارهای `null` به‌صورت «not available» نمایش داده می‌شوند و هیچ دادهٔ ساختگی نیست؛ اگر API در دسترس نباشد پیام خطا نشان می‌دهد. در CI مرحلهٔ `typecheck` و `build` اضافه شد | تمام‌شده؛ `typecheck` و `build` سبز؛ صفحه با API واقعی روی `aat_dev` اجرا شد و داده‌های واقعی (crypto 2، equity 3، etf 2، forex 3) نمایش داد | `apps/dashboard/` |
+
 باقی‌ماندهٔ فاز ۰:
-- داشبورد Next.js skeleton که `/api/v1/overview` را نشان دهد.
-- job تأیید زنجیرهٔ audit و پر کردن `audit.chain_verified`.
+- زمان‌بندی روزانهٔ job تأیید audit (cron/systemd timer) و هشدار P1 در صورت شکست: با استقرار روی سرور Linux در فاز ۵.
+- شرط خروج «داشبورد skeleton که وضعیت واقعی را نشان دهد» با صفحهٔ اصلی `apps/dashboard` بسته شد.
 - Nginx/TLS و سرویس‌های جانبی (NATS، Redis) روی سرور Linux در فاز ۵.
 
 ## فاز ۱ — موتورهای سه بازار — در جریان

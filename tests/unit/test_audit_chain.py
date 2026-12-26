@@ -13,6 +13,7 @@ from aat_core.audit.chain import (
     compute_hash,
     verify_chain,
 )
+from aat_core.audit.verify import ChainRow, verify_db_rows
 from aat_core.contracts.agent import DirectionalProbabilities
 from aat_core.contracts.common import require_utc
 from aat_core.contracts.signing import canonical_json
@@ -65,6 +66,42 @@ def test_deleting_middle_record_breaks_chain() -> None:
         append_record(chain, "svc", f"a{i}", "t", str(i), {"i": i}, T0)
     del chain[1]
     assert verify_chain(chain) != []
+
+
+def _db_rows(chain: list[tuple[AuditRecord, str]]) -> list[ChainRow]:
+    rows: list[ChainRow] = []
+    prev = GENESIS_HASH
+    for seq, (record, stored_hash) in enumerate(chain, start=1):
+        rows.append(ChainRow(seq=seq, record=record, prev_hash=prev, hash=stored_hash))
+        prev = stored_hash
+    return rows
+
+
+def test_db_rows_verify_links_and_hashes() -> None:
+    chain: list[tuple[AuditRecord, str]] = []
+    append_record(chain, "service:execution", "order.sent", "order", "o-1", {"qty": "0.07"}, T0)
+    append_record(chain, "service:execution", "fill.recorded", "order", "o-1", {"price": "1.08430"}, T0)
+    rows = _db_rows(chain)
+    assert verify_db_rows(rows, expected_prev_hash=GENESIS_HASH) == []
+    assert verify_db_rows([], expected_prev_hash=GENESIS_HASH) == []
+    # A tampered payload is flagged on the tampered row only.
+    tampered = ChainRow(
+        seq=rows[0].seq,
+        record=AuditRecord("service:execution", "order.sent", "order", "o-1", {"qty": "9.99"}, T0),
+        prev_hash=rows[0].prev_hash,
+        hash=rows[0].hash,
+    )
+    assert verify_db_rows([tampered, rows[1]], expected_prev_hash=GENESIS_HASH) == [1]
+    # A wrong prev_hash link is flagged even when the hash itself is valid.
+    unlinked = ChainRow(
+        seq=rows[0].seq,
+        record=rows[0].record,
+        prev_hash="f" * 64,
+        hash=rows[0].hash,
+    )
+    assert verify_db_rows([unlinked], expected_prev_hash=GENESIS_HASH) == [1]
+    # A wrong starting checkpoint hash breaks the first row.
+    assert verify_db_rows(rows, expected_prev_hash="f" * 64) != []
 
 
 def test_canonical_json_is_stable_and_handles_decimals() -> None:

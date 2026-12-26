@@ -30,6 +30,16 @@ class ServiceHeartbeat:
     detail: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class AuditChainVerification:
+    verification_id: int
+    verified_at: datetime
+    to_seq: int
+    to_hash: str
+    events_verified: int
+    ok: bool
+
+
 class CommandCenterRepository(Protocol):
     def ping(self) -> bool: ...
 
@@ -38,6 +48,8 @@ class CommandCenterRepository(Protocol):
     def service_heartbeats(self) -> list[ServiceHeartbeat]: ...
 
     def audit_head(self) -> tuple[int, str]: ...
+
+    def audit_verification(self) -> AuditChainVerification | None: ...
 
     def market_summary(self) -> dict[str, dict[str, Any]]: ...
 
@@ -105,6 +117,32 @@ class SqlCommandCenterRepository:
             if row is None:
                 return (0, GENESIS_HASH)
             return (int(row[0]), str(row[1]))
+        except SQLAlchemyError as exc:
+            raise RepositoryUnavailable(str(exc.__class__.__name__)) from exc
+
+    def audit_verification(self) -> AuditChainVerification | None:
+        try:
+            with self._engine.connect() as conn:
+                row = (
+                    conn.execute(
+                        text(
+                            "SELECT verification_id, verified_at, to_seq, to_hash, events_verified, ok "
+                            "FROM audit.chain_verifications ORDER BY verification_id DESC LIMIT 1"
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+            if row is None:
+                return None
+            return AuditChainVerification(
+                verification_id=int(row["verification_id"]),
+                verified_at=row["verified_at"].astimezone(UTC),
+                to_seq=int(row["to_seq"]),
+                to_hash=str(row["to_hash"]),
+                events_verified=int(row["events_verified"]),
+                ok=bool(row["ok"]),
+            )
         except SQLAlchemyError as exc:
             raise RepositoryUnavailable(str(exc.__class__.__name__)) from exc
 

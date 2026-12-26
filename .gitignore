@@ -14,5 +14,6 @@ dist/
 build/
 node_modules/
 .next/
+*.tsbuildinfo
 data_local/
 .freebuff/
