@@ -25,7 +25,7 @@ from aat_core.config.constants import (
 )
 from aat_core.contracts.common import Contract
 from aat_core.contracts.idempotency import protective_order_key
-from aat_core.contracts.risk import RiskDecision, TradeIntent
+from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
 from pydantic import Field
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
@@ -111,6 +111,10 @@ class ExecutionEngine:
         if decision.portfolio_id != intent.portfolio_id or decision.account_id != intent.account_id:
             raise ExecutionError(
                 "DECISION_INTENT_MISMATCH", "decision does not match intent portfolio/account"
+            )
+        if decision.intent_hash is None or decision.intent_hash != trade_intent_hash(intent):
+            raise ExecutionError(
+                "DECISION_INTENT_MISMATCH", "risk decision does not match the trade intent", status=422
             )
         if decision.verdict is RiskVerdict.REJECT:
             raise ExecutionError(
@@ -559,7 +563,9 @@ class ExecutionEngine:
             elif pos_row is not None:
                 pos_qty = Decimal(str(pos_row["quantity"]))
                 pos_avg = Decimal(str(pos_row["avg_entry_price"]))
-                close_qty = fill.quantity if fill.quantity < pos_qty else pos_qty
+                if fill.quantity > pos_qty:
+                    raise ExecutionError("EXIT_OVERFILL", "exit fill exceeds position quantity")
+                close_qty = fill.quantity
                 pos_side = str(pos_row["side"])
                 fill_side = str(row["side"])
                 if pos_side == "long" and fill_side == "sell":
@@ -567,7 +573,7 @@ class ExecutionEngine:
                 elif pos_side == "short" and fill_side == "buy":
                     movement = pos_avg - fill.price
                 else:
-                    movement = Decimal("0")
+                    raise ExecutionError("EXIT_SIDE_MISMATCH", "exit fill side does not match position")
                 realized = movement * close_qty - fill.fee
                 remaining = pos_qty - close_qty
                 prior_realized = Decimal(str(pos_row["realized_pnl"]))
@@ -679,7 +685,10 @@ class ExecutionEngine:
                             text(
                                 "SELECT position_id, state FROM trading.positions WHERE account_id = :aid "
                                 "AND instrument_id = (SELECT instrument_id FROM trading.decisions "
-                                "WHERE decision_id = :did) AND state <> 'CLOSED' FOR UPDATE"
+                                "WHERE decision_id = :did) "
+                                "AND strategy_id = (SELECT strategy_id FROM trading.decisions WHERE decision_id = :did) "
+                                "AND strategy_version = (SELECT strategy_version FROM trading.decisions WHERE decision_id = :did) "
+                                "AND state <> 'CLOSED' FOR UPDATE"
                             ),
                             {"aid": str(entry["account_id"]), "did": str(decision_id)},
                         )
@@ -703,7 +712,21 @@ class ExecutionEngine:
                 return
             stop_price = Decimal(str(entry["stop_price"]))
             ref_price = Decimal(str(entry["entry_ref_price"]))
-            quantity = Decimal(str(entry["quantity"]))
+            position_qty_row = conn.execute(
+                text(
+                    "SELECT quantity FROM trading.positions WHERE account_id = :aid "
+                    "AND instrument_id = (SELECT instrument_id FROM trading.decisions WHERE decision_id = :did) "
+                    "AND strategy_id = (SELECT strategy_id FROM trading.decisions WHERE decision_id = :did) "
+                    "AND strategy_version = (SELECT strategy_version FROM trading.decisions WHERE decision_id = :did) "
+                    "AND state <> 'CLOSED' ORDER BY opened_at DESC LIMIT 1"
+                ),
+                {"aid": str(entry["account_id"]), "did": str(decision_id)},
+            ).scalar()
+            quantity = (
+                Decimal(str(position_qty_row))
+                if position_qty_row is not None
+                else Decimal(str(entry["quantity"]))
+            )
             symbol = str(entry["symbol"])
             prot_side = closing_side_for_position(position_side_for_order(str(entry["side"])))
             account = (
@@ -763,6 +786,7 @@ class ExecutionEngine:
                             "SELECT p.position_id, p.state FROM trading.positions p "
                             "JOIN trading.decisions d ON d.decision_id = :did "
                             "WHERE p.account_id = :aid AND p.instrument_id = d.instrument_id "
+                            "AND p.strategy_id = d.strategy_id AND p.strategy_version = d.strategy_version "
                             "AND p.state <> 'CLOSED' FOR UPDATE OF p"
                         ),
                         {"did": str(decision_id), "aid": str(entry["account_id"])},
@@ -794,6 +818,7 @@ class ExecutionEngine:
                         "SELECT p.position_id, p.state FROM trading.positions p "
                         "JOIN trading.decisions d ON d.decision_id = :did "
                         "WHERE p.account_id = :aid AND p.instrument_id = d.instrument_id "
+                        "AND p.strategy_id = d.strategy_id AND p.strategy_version = d.strategy_version "
                         "AND p.state <> 'CLOSED' FOR UPDATE OF p"
                     ),
                     {"did": str(decision_id), "aid": str(entry["account_id"])},
@@ -1225,6 +1250,13 @@ class ExecutionEngine:
                     order_id=str(r["order_id"]),
                 )
                 match = next((v for v in venue_open if v.client_order_id == key), None)
+                if match is None:
+                    lookup = getattr(self._adapter, "get_order", None)
+                    if callable(lookup):
+                        try:
+                            match = lookup(key, now=now)
+                        except TypeError:
+                            match = lookup(key)
                 if match is not None:
                     transition_order_state(
                         conn,
@@ -1242,17 +1274,9 @@ class ExecutionEngine:
                         filled_quantity=match.filled_quantity,
                         reconcile_filled=match.filled_quantity,
                     )
-                else:
-                    transition_order_state(
-                        conn,
-                        order_id=order_id,
-                        expected=OrderState.UNKNOWN_SUBMIT,
-                        event=OrderEvent.RECONCILE_NOT_FOUND,
-                        occurred_at=now,
-                        audit_action="order.reconciled",
-                        payload={"code": "RECONCILE_NOT_FOUND"},
-                    )
-                resolved += 1
+                    resolved += 1
+                # If the venue cannot prove the order's terminal state, keep the
+                # order UNKNOWN_SUBMIT and the account locked (fail closed).
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:

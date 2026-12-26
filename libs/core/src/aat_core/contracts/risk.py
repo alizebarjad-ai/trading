@@ -66,6 +66,35 @@ class TradeIntent(Contract):
         )
 
 
+def trade_intent_hash(intent: TradeIntent) -> str:
+    """Deterministic hash of every field that affects a trade (docs/06 §1)."""
+    import hashlib
+    import json
+
+    payload = {
+        "portfolio_id": str(intent.portfolio_id),
+        "account_id": str(intent.account_id),
+        "mode": intent.mode.value,
+        "strategy_id": str(intent.strategy_id),
+        "strategy_version": intent.strategy_version,
+        "instrument_id": str(intent.instrument_id),
+        "side": intent.side.value,
+        "intent_type": intent.intent_type.value,
+        "signal_bar_ts": intent.signal_bar_ts.isoformat(),
+        "entry_ref_price": format(intent.entry_ref_price, "f"),
+        "stop_price": format(intent.stop_price, "f") if intent.stop_price is not None else None,
+        "take_profit_price": format(intent.take_profit_price, "f")
+        if intent.take_profit_price is not None
+        else None,
+        "requested_quantity": format(intent.requested_quantity, "f")
+        if intent.requested_quantity is not None
+        else None,
+        "as_of": intent.as_of.isoformat(),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
 class RiskCheckResult(Contract):
     code: str
     result: str = Field(pattern="^(pass|resize|reject|skipped)$")
@@ -80,6 +109,7 @@ class RiskDecision(Contract):
 
     risk_decision_id: UUID
     decision_ref: str  # equals TradeIntent.idempotency_key
+    intent_hash: str | None = Field(default=None, min_length=64, max_length=64)
     portfolio_id: UUID
     account_id: UUID
     mode: Mode

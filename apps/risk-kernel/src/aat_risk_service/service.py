@@ -199,6 +199,8 @@ def create_app(
     now_fn: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    if cfg.aat_env != "dev" and cfg.internal_service_token is None:
+        raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
     if engine is None:
         from aat_core.db.session import make_engine
 
@@ -244,35 +246,55 @@ def create_app(
     def evaluate_endpoint(draft: TradeIntentDraft) -> RiskDecision:
         intent: TradeIntent = draft.intent
         now = clock()
-        try:
-            policy = load_policy(engine, intent.portfolio_id)
-        except LookupError as exc:
-            raise ProblemError(
-                status=503, kind="risk-policy-unavailable", title="Risk policy unavailable", detail=str(exc)
-            ) from exc
-        existing = load_decision(engine, intent.idempotency_key)
-        if existing is not None:
-            if existing.portfolio_id != intent.portfolio_id:
-                raise ProblemError(
-                    status=409,
-                    kind="decision-ref-conflict",
-                    title="Decision reference conflict",
-                    detail="decision_ref is already used by another portfolio",
+        from sqlalchemy import text
+
+        # Serialize evaluations per portfolio so concurrent requests cannot both
+        # pass a cap that only one of them should consume (docs/06 §4).
+        with engine.connect() as lock_conn:
+            lock_conn.execute(
+                text("SELECT pg_advisory_lock(hashtext(:key))"),
+                {"key": str(intent.portfolio_id)},
+            )
+            try:
+                try:
+                    policy = load_policy(engine, intent.portfolio_id)
+                except LookupError as exc:
+                    raise ProblemError(
+                        status=503,
+                        kind="risk-policy-unavailable",
+                        title="Risk policy unavailable",
+                        detail=str(exc),
+                    ) from exc
+                existing = load_decision(engine, intent.idempotency_key)
+                if existing is not None:
+                    if existing.portfolio_id != intent.portfolio_id:
+                        raise ProblemError(
+                            status=409,
+                            kind="decision-ref-conflict",
+                            title="Decision reference conflict",
+                            detail="decision_ref is already used by another portfolio",
+                        )
+                    return existing
+                try:
+                    ctx = load_risk_context(engine, intent, now=now, environment=cfg.aat_env)
+                except ContextUnavailable as exc:
+                    raise ProblemError(
+                        status=422,
+                        kind="risk-context-unavailable",
+                        title="Risk context unavailable",
+                        detail=str(exc),
+                    ) from exc
+                result = evaluate(intent, policy, ctx)
+                decision = evaluate_decision(intent, policy, ctx, signing_key=key)
+                persist_decision(
+                    engine, decision, halted=result.halted, trading_day=now.astimezone(UTC).date()
                 )
-            return existing
-        try:
-            ctx = load_risk_context(engine, intent, now=now, environment=cfg.aat_env)
-        except ContextUnavailable as exc:
-            raise ProblemError(
-                status=422,
-                kind="risk-context-unavailable",
-                title="Risk context unavailable",
-                detail=str(exc),
-            ) from exc
-        result = evaluate(intent, policy, ctx)
-        decision = evaluate_decision(intent, policy, ctx, signing_key=key)
-        persist_decision(engine, decision, halted=result.halted, trading_day=now.astimezone(UTC).date())
-        return decision
+                return decision
+            finally:
+                lock_conn.execute(
+                    text("SELECT pg_advisory_unlock(hashtext(:key))"),
+                    {"key": str(intent.portfolio_id)},
+                )
 
     @app.post(
         f"{INTERNAL_PREFIX}/portfolio-check",

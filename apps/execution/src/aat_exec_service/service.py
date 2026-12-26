@@ -78,6 +78,8 @@ def create_app(
     reconciliation_interval_s: int = 60,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    if cfg.aat_env != "dev" and cfg.internal_service_token is None:
+        raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
     if engine is None:
         from aat_core.db.session import make_engine
 

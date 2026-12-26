@@ -259,9 +259,9 @@ def persist_decision(
         conn.execute(
             text(
                 "INSERT INTO risk.risk_decisions (risk_decision_id, decision_ref, portfolio_id, account_id, mode, "
-                "policy_id, verdict, reason_codes, approved_qty, checks, signature, decided_at) "
+                "policy_id, verdict, reason_codes, approved_qty, checks, signature, decided_at, intent_hash) "
                 "VALUES (:id, :ref, :pid, :aid, :mode, :policy_id, :verdict, CAST(:reasons AS text[]), "
-                ":qty, CAST(:checks AS jsonb), :sig, :decided_at)"
+                ":qty, CAST(:checks AS jsonb), :sig, :decided_at, :intent_hash)"
             ),
             {
                 "id": str(decision.risk_decision_id),
@@ -276,6 +276,7 @@ def persist_decision(
                 "checks": json.dumps(payload["checks"]),
                 "sig": decision.signature,
                 "decided_at": decision.decided_at,
+                "intent_hash": decision.intent_hash,
             },
         )
         _append_audit(
@@ -517,7 +518,7 @@ def load_decision(engine: Engine, decision_ref: str) -> RiskDecision | None:
             conn.execute(
                 text(
                     "SELECT risk_decision_id, decision_ref, portfolio_id, account_id, mode, policy_id, "
-                    "verdict, reason_codes, approved_qty, checks, signature, decided_at "
+                    "verdict, reason_codes, approved_qty, checks, signature, decided_at, intent_hash "
                     "FROM risk.risk_decisions WHERE decision_ref = :ref"
                 ),
                 {"ref": decision_ref},
@@ -544,6 +545,7 @@ def load_decision(engine: Engine, decision_ref: str) -> RiskDecision | None:
             "checks": checks,
             "decided_at": row["decided_at"],
             "signature": str(row["signature"]),
+            "intent_hash": str(row["intent_hash"]) if row.get("intent_hash") is not None else None,
         }
     )
 

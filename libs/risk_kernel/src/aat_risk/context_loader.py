@@ -249,21 +249,28 @@ def _fx_rate_quote_to_base(
     raise ContextUnavailable(f"no fx rate {quote_ccy}->{base_currency} visible at {now.isoformat()}")
 
 
-def _load_connectivity(conn: Connection, portfolio_id: UUID) -> bool:
-    """True unless a venue used by this portfolio reported connected=false (docs/06 §6).
+def _load_connectivity(conn: Connection, portfolio_id: UUID, now: datetime) -> bool:
+    """True only when every venue used by this portfolio has a fresh connected=true report.
 
-    A venue with no report is treated as connected; only an explicit disconnect
-    report turns connectivity off.
+    Missing, stale or disconnected reports fail closed (docs/06 §6).
     """
     rows = conn.execute(
         text(
-            "SELECT c.connected FROM core.accounts a "
+            "SELECT c.connected, c.reported_at FROM core.accounts a "
             "JOIN risk.connectivity_status c ON c.venue = a.venue "
             "WHERE a.portfolio_id = :pid"
         ),
         {"pid": str(portfolio_id)},
     ).all()
-    return all(bool(row[0]) for row in rows)
+    if not rows:
+        return False
+    for connected, reported_at in rows:
+        if not bool(connected):
+            return False
+        age = (_as_utc(now) - _as_utc(reported_at)).total_seconds()
+        if age < 0 or age > 300:
+            return False
+    return True
 
 
 def _latest_snapshot(
@@ -433,6 +440,14 @@ def _load_correlation_cluster(
     return tuple(sorted(set(out)))
 
 
+def _load_seen_idempotency_keys(conn: Connection, portfolio_id: UUID) -> frozenset[str]:
+    rows = conn.execute(
+        text("SELECT decision_ref FROM risk.risk_decisions WHERE portfolio_id = :pid"),
+        {"pid": str(portfolio_id)},
+    ).all()
+    return frozenset(str(r[0]) for r in rows)
+
+
 def load_risk_context(
     engine: Engine,
     intent: TradeIntent,
@@ -461,10 +476,11 @@ def load_risk_context(
         daily = _load_daily_state(conn, intent.portfolio_id, trading_day)
         kill_switches = _load_kill_switches(conn)
         fresh = _fresh_snapshot(conn, intent.portfolio_id, now_utc)
-        connectivity_ok = _load_connectivity(conn, intent.portfolio_id)
+        connectivity_ok = _load_connectivity(conn, intent.portfolio_id, now_utc)
         base_currency = str(portfolio["base_currency"])
         fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
         open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
+        seen_idempotency_keys = _load_seen_idempotency_keys(conn, intent.portfolio_id)
         correlation_cluster = _load_correlation_cluster(
             conn, intent.instrument_id, str(inst_row["symbol"]), timeframe, now_utc
         )
@@ -516,7 +532,7 @@ def load_risk_context(
         open_positions=open_positions,
         kill_switches=kill_switches,
         correlation_cluster=correlation_cluster,
-        seen_idempotency_keys=frozenset(),
+        seen_idempotency_keys=seen_idempotency_keys,
         market_open=session_is_open(str(inst_row["asset_class"]), now_utc),
         connectivity_ok=connectivity_ok,
         fx_rate_quote_to_base=fx_rate,

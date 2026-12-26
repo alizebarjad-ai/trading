@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from aat_core.contracts.risk import RiskDecision, TradeIntent
+from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import sign_decision
 from aat_exec.adapter import (
     OrderRequest,
@@ -241,6 +241,7 @@ def _decision_for(
     decision = RiskDecision(
         risk_decision_id=uuid4(),
         decision_ref=intent.idempotency_key,
+        intent_hash=trade_intent_hash(intent),
         portfolio_id=intent.portfolio_id,
         account_id=intent.account_id,
         mode=intent.mode,
@@ -435,7 +436,7 @@ def test_unknown_submit_never_resends_and_locks_account_until_reconciled(engine:
     assert rows[0]["state"] == "ACKNOWLEDGED"
     assert rows[0]["venue_order_id"] == "venue-found-1"
 
-    # Reconciliation not found -> REJECTED with RECONCILE_NOT_FOUND on a fresh unknown order.
+    # Without venue evidence the order stays UNKNOWN_SUBMIT and is not resolved.
     adapter.venue_open = ()
     adapter.behaviors = ["timeout"]
     intent3 = _intent(ids, signal_bar_ts=next_bar + timedelta(hours=1))
@@ -449,17 +450,10 @@ def test_unknown_submit_never_resends_and_locks_account_until_reconciled(engine:
     assert unknown_again.json()["state"] == "UNKNOWN_SUBMIT"
     reconcile2 = client.post("/internal/execution/reconcile")
     assert reconcile2.status_code == 200
+    assert reconcile2.json()["unknown_resolved"] == 0
     latest = _order_rows(engine, ids)
     states = [r["state"] for r in latest if str(r["order_id"]) == unknown_again.json()["order_id"]]
-    assert states == ["REJECTED"]
-    with engine.connect() as conn:
-        last_event = conn.execute(
-            text(
-                "SELECT event_type FROM trading.order_events WHERE order_id = :id ORDER BY seq DESC LIMIT 1"
-            ),
-            {"id": unknown_again.json()["order_id"]},
-        ).scalar()
-    assert last_event == "RECONCILE_NOT_FOUND"
+    assert states == ["UNKNOWN_SUBMIT"]
 
 
 def test_protective_stop_failure_flattens_position(engine: Engine) -> None:

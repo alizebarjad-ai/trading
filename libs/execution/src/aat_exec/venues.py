@@ -111,6 +111,8 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
             body["limit_price"] = str(request.limit_price)
         if request.stop_price is not None:
             body["stop_price"] = str(request.stop_price)
+        if request.reduce_only:
+            body["reduce_only"] = True
         status, data = self._request("POST", "/v2/orders", headers=self._headers(), body=body)
         if status >= 400:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
@@ -158,10 +160,13 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
         out = []
         for p in data:
             qty = Decimal(str(p.get("qty", "0")))
+            side = str(p.get("side", "long" if qty >= 0 else "short")).lower()
             out.append(
                 VenuePositionView(
                     symbol=str(p.get("symbol", "")),
-                    side="long" if qty >= 0 else "short",
+                    side="long"
+                    if side.startswith("long") or (side not in {"short", "sell"} and qty >= 0)
+                    else "short",
                     quantity=abs(qty),
                     avg_entry_price=Decimal(str(p.get("avg_entry_price", "0"))),
                 )
@@ -204,15 +209,20 @@ class OandaDemoAdapter(_BaseHttpAdapter):
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         units = request.quantity if request.side.lower() == "buy" else -request.quantity
-        body = {
-            "order": {
-                "type": "MARKET" if request.order_type == "market" else request.order_type.upper(),
-                "instrument": request.symbol.replace("-", "_"),
-                "units": str(units),
-                "timeInForce": request.time_in_force,
-                "clientExtensions": {"id": request.client_order_id},
-            }
+        order_body: dict[str, Any] = {
+            "type": "MARKET" if request.order_type == "market" else request.order_type.upper(),
+            "instrument": request.symbol.replace("-", "_"),
+            "units": str(units),
+            "timeInForce": request.time_in_force,
+            "clientExtensions": {"id": request.client_order_id},
         }
+        if request.stop_price is not None:
+            order_body["price"] = str(request.stop_price)
+        if request.limit_price is not None:
+            order_body["price"] = str(request.limit_price)
+        if request.reduce_only:
+            order_body["reduceOnly"] = True
+        body = {"order": order_body}
         status, data = self._request(
             "POST", f"/v3/accounts/{self._account_id}/orders", headers=self._headers(), body=body
         )
@@ -253,7 +263,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                     filled_quantity=Decimal("0"),
                     symbol=str(o.get("instrument", "")).replace("_", "-"),
                     order_type=str(o.get("type", "market")).lower(),
-                    reduce_only=False,
+                    reduce_only=bool(o.get("reduceOnly", False)),
                 )
             )
         return tuple(out)
