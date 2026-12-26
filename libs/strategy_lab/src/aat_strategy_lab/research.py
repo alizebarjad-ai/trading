@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from aat_data.canonical import Bar, to_utc
@@ -20,12 +20,13 @@ from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     StrategySpec,
     generate_strategy_code,
-    spec_from_family,
     write_artifact,
 )
+from aat_strategy_lab.llm import gateway_from_env
 from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.montecarlo import run_monte_carlo
 from aat_strategy_lab.optimizer import optimize_params
+from aat_strategy_lab.research_agent import ChatGateway, fallback_spec, propose_strategy
 from aat_strategy_lab.sandbox import instantiate_strategy, scan_source
 from aat_strategy_lab.sensitivity import run_sensitivity
 from aat_strategy_lab.store import (
@@ -51,6 +52,8 @@ class ResearchConfig:
     root: Path = Path("strategies")
     reports_root: Path = Path("reports/strategy_runs")
     persist: bool = True
+    llm: ChatGateway | None = None
+    use_llm: bool = True
 
 
 def hypothesize(dataset: Dataset) -> tuple[str, dict[str, Any]]:
@@ -207,18 +210,31 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     asset_class = dataset.asset_class
     cost_model = load_cost_model(asset_class)
     train_ds, oos_ds = _split_is_oos(dataset)
-    family, stats = hypothesize(train_ds)
+    det_family, stats = hypothesize(train_ds)
     if config.family is not None:
         if config.family not in ALLOWED_FAMILIES:
             raise ValueError(f"unknown family: {config.family}")
         family = config.family
-    template = spec_from_family("tmp", family, asset_class).template
-    spec: StrategySpec = spec_from_family(
-        name=f"auto_{family}_{asset_class}",
-        family=family,
-        asset_class=asset_class,
-        rationale=json.dumps({"hypothesis": stats, "family": family}, sort_keys=True),
-    )
+        spec: StrategySpec = fallback_spec(stats, asset_class, family, source="explicit")
+        proposal_info: dict[str, Any] = {"source": "explicit", "model_ref": None, "llm_error": None}
+    else:
+        gateway: ChatGateway | None = config.llm
+        if gateway is None and config.use_llm:
+            try:
+                gateway = cast("ChatGateway | None", gateway_from_env(engine))
+            except Exception:
+                gateway = None
+        proposal = propose_strategy(
+            gateway, stats=stats, asset_class=asset_class, deterministic_family=det_family
+        )
+        spec = proposal.spec
+        proposal_info = {
+            "source": proposal.source,
+            "model_ref": proposal.model_ref,
+            "llm_error": proposal.llm_error,
+        }
+    family = spec.family
+    template = spec.template
     source = generate_strategy_code(spec)
     ast_violations = scan_source(source)
     if ast_violations:
@@ -459,6 +475,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
             "code_hash": artifact["code_hash"],
             "strategy_dir": str(config.root / strategy_id / str(version)),
             "hypothesis": stats,
+            "proposal": proposal_info,
             "optimization": {
                 "n_trials": opt.n_trials,
                 "best_score": opt.best_score,

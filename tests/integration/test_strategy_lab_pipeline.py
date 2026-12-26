@@ -253,6 +253,86 @@ def test_research_cycle_persists_and_activation_is_gated(engine: Engine) -> None
     assert status_after == "paper"
 
 
+class _FakeLLMProvider:
+    name = "fake"
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls = 0
+
+    def complete(
+        self, *, model: str, system: str | None, prompt: str, max_tokens: int
+    ) -> tuple[str, int, int]:
+        self.calls += 1
+        return self.text, 120, 60
+
+
+def test_research_cycle_uses_validated_llm_proposal(engine: Engine) -> None:
+    import json
+
+    from aat_intel.llm_gateway import LLMConfig, LLMGateway
+
+    as_of = _seed_aapl(engine)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "TRUNCATE strategy.deployments, strategy.validation_reports, "
+                "strategy.backtest_runs, strategy.strategy_versions, strategy.strategies"
+            )
+        )
+    proposal_text = json.dumps(
+        {
+            "family": "mean_reversion",
+            "asset_class": "equity",
+            "params": {"rsi_period": 10, "oversold": 28.0, "overbought": 72.0, "max_bars": 12},
+            "rationale": "Range-bound behavior in the in-sample statistics.",
+        }
+    )
+    provider = _FakeLLMProvider(proposal_text)
+    config = LLMConfig(allowed_models=("m1",), default_model="m1", daily_budget_usd=5.0)
+    gateway = LLMGateway(engine, config, provider)
+    with tempfile.TemporaryDirectory() as td:
+        run_config = ResearchConfig(
+            symbols=("AAPL",),
+            timeframe="1d",
+            as_of=as_of,
+            family=None,
+            trials=2,
+            walk_forward_folds=2,
+            seed=5,
+            root=Path(td) / "strategies",
+            reports_root=Path(td) / "reports",
+            llm=gateway,
+        )
+        summary = run_research_cycle(engine, run_config)
+        manifest = json.loads(Path(str(summary["strategy_dir"]), "manifest.json").read_text(encoding="utf-8"))
+    assert provider.calls == 1
+    assert summary["proposal"]["source"] == "llm"
+    assert summary["proposal"]["model_ref"] == "llm:m1"
+    assert summary["proposal"]["llm_error"] is None
+    assert summary["family"] == "mean_reversion"
+    assert summary["template"] == "mean_reversion"
+    assert summary["optimization"]["best_params"]["rsi_period"] >= 7
+    rationale = json.loads(manifest["rationale"])
+    assert rationale["source"] == "llm"
+    assert rationale["model"] == "m1"
+    with engine.connect() as conn:
+        usage = (
+            conn.execute(
+                text(
+                    "SELECT agent, ok, model FROM ops.llm_usage "
+                    "WHERE agent = 'strategy_research_agent' ORDER BY usage_id DESC LIMIT 1"
+                )
+            )
+            .mappings()
+            .first()
+        )
+    assert usage is not None
+    assert usage["agent"] == "strategy_research_agent"
+    assert usage["ok"] is True
+    assert usage["model"] == "m1"
+
+
 def test_invalid_lifecycle_transition_is_rejected(engine: Engine) -> None:
     sid, version = create_strategy(
         engine,

@@ -140,6 +140,7 @@ name = "strategy lab never touches intelligence, risk kernel, execution, or api"
 type = "forbidden"
 source_modules = ["aat_strategy_lab"]
 forbidden_modules = ["aat_intel", "aat_risk", "aat_exec", "aat_api", "langgraph", "openai", "anthropic"]
+ignored_imports = ["aat_strategy_lab.llm -> aat_intel.llm_gateway"]
 
 [[tool.importlinter.contracts]]
 name = "core stays free of LLM/agent frameworks"

@@ -66,6 +66,7 @@ def cmd_research(args: argparse.Namespace) -> int:
         seed=args.seed,
         root=Path(args.root),
         reports_root=Path(args.reports_root),
+        use_llm=not args.no_llm,
     )
     engine = _engine()
     try:
@@ -117,6 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     research.add_argument("--seed", type=int, default=42)
     research.add_argument("--root", default="strategies")
     research.add_argument("--reports-root", default="reports/strategy_runs")
+    research.add_argument(
+        "--no-llm", action="store_true", help="skip the LLM Gateway and use the deterministic hypothesis"
+    )
     research.set_defaults(func=cmd_research)
 
     lst = sub.add_parser("list", help="list strategies and versions")
