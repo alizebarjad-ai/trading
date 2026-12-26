@@ -138,6 +138,31 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
         status, _ = self._request("DELETE", f"/v2/orders/{client_order_id}", headers=self._headers())
         return status in (200, 204, 404)
 
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+        del now
+        status, data = self._request("GET", "/v2/orders?status=all&limit=100", headers=self._headers())
+        if status >= 400 or not isinstance(data, list):
+            if status >= 400:
+                raise VenueAPIError(f"alpaca get_order HTTP {status}")
+            return None
+        for o in data:
+            if str(o.get("client_order_id", "")) != client_order_id:
+                continue
+            return VenueOrderView(
+                client_order_id=str(o.get("client_order_id", "")),
+                venue_order_id=str(o.get("id", "")),
+                state=_alpaca_state(str(o.get("status", "accepted"))),
+                quantity=Decimal(str(o.get("qty", "0"))),
+                filled_quantity=Decimal(str(o.get("filled_qty", "0"))),
+                avg_filled_price=Decimal(str(o.get("filled_avg_price")))
+                if o.get("filled_avg_price")
+                else None,
+                symbol=str(o.get("symbol", "")),
+                order_type=str(o.get("type", "market")),
+                reduce_only=bool(o.get("reduce_only", False)),
+            )
+        return None
+
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         status, data = self._request("GET", "/v2/orders?status=open", headers=self._headers())
         if status >= 400:

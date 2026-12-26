@@ -163,6 +163,23 @@ class PaperBrokerAdapter:
         order.ack = ack
         return True
 
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+        del now
+        order = self._orders.get(client_order_id)
+        if order is None or order.ack is None:
+            return None
+        return VenueOrderView(
+            client_order_id=client_order_id,
+            venue_order_id=order.venue_order_id,
+            state=order.state,
+            quantity=order.request.quantity,
+            filled_quantity=order.filled_quantity,
+            avg_filled_price=order.fill.price if order.fill is not None else None,
+            symbol=order.request.symbol,
+            order_type=order.request.order_type,
+            reduce_only=order.request.reduce_only,
+        )
+
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         out: list[VenueOrderView] = []
         for client_id, order in self._orders.items():
