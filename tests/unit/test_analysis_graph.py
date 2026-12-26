@@ -37,6 +37,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
         AgentName.DIRECTION_MODEL.value,
+        AgentName.MACRO.value,
         AgentName.CORRELATION.value,
     }
     assert all(m.status is AgentStatus.DEGRADED for m in messages.values())
@@ -48,7 +49,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     # No direction is emitted while agents are degraded.
     assert chief.payload["direction"] is None
     assert chief.payload["degraded_agents"] == sorted(messages)
-    assert len(chief.input_refs.upstream_message_ids) == 4
+    assert len(chief.input_refs.upstream_message_ids) == 5
 
 
 def test_stale_or_missing_data_fails_run_without_analysis() -> None:
@@ -179,4 +180,49 @@ def test_default_agents_are_wired() -> None:
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
         AgentName.DIRECTION_MODEL.value,
+        AgentName.MACRO.value,
     }
+    equity = {a.name for a in default_agents("equity")}
+    assert equity == names | {AgentName.FUNDAMENTAL.value}
+    # fundamental is equities only (docs/04 §4)
+    for asset_class in ("crypto", "forex", "etf", None):
+        assert AgentName.FUNDAMENTAL.value not in {a.name for a in default_agents(asset_class)}
+
+
+def test_chief_includes_macro_and_fundamental_context() -> None:
+    ctx = make_ctx(stale_bars=0)
+    agents: list[Any] = [
+        _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.8),
+        _FixedAgent(
+            AgentName.MARKET_REGIME.value,
+            {"regime": "bull", "regime_probabilities": {"bull": 1.0}, "model_ref": "test"},
+            0.7,
+        ),
+        _FixedAgent(
+            AgentName.MACRO.value,
+            {"regime_bias": "risk_off", "policy_stance": {"fed": "hawkish"}, "key_rates": {"fed_funds": 4.0}},
+            0.6,
+        ),
+        _FixedAgent(
+            AgentName.FUNDAMENTAL.value,
+            {
+                "valuation": {"fair_value": "200.0", "margin_of_safety": 0.1},
+                "growth": {"revenue_yoy": 0.05},
+                "debt": {"debt_to_equity": 1.0},
+                "cash_flow": {"operating_cash_flow_ttm": 100.0},
+                "sector_rank": None,
+            },
+            0.5,
+        ),
+    ]
+    result = build_graph(agents, ctx).invoke(
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-macro"
+    )
+    chief = result["chief_message"]
+    assert chief is not None and chief.status is AgentStatus.OK
+    assert chief.payload["macro"]["regime_bias"] == "risk_off"
+    assert chief.payload["fundamental"]["sector_rank"] is None
+    assert chief.payload["fundamental"]["valuation"]["margin_of_safety"] == 0.1
+    assert {"macro": "risk_off", "direction": "up"} in chief.payload["conflicts"]
+    # the numeric vote itself is unchanged by macro/fundamental context
+    assert chief.payload["direction"] == "up"

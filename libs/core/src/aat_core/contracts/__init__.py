@@ -3,7 +3,9 @@
 from aat_core.contracts.agent import (
     AgentMessage,
     EvidenceRef,
+    FundamentalPayload,
     InputRefs,
+    MacroPayload,
     MarketRegimePayload,
     TechnicalPayload,
 )
@@ -21,7 +23,9 @@ __all__ = [
     "Contract",
     "EventEnvelope",
     "EvidenceRef",
+    "FundamentalPayload",
     "InputRefs",
+    "MacroPayload",
     "MarketRegimePayload",
     "RiskCheckResult",
     "RiskDecision",

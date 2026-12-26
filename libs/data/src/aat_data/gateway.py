@@ -27,9 +27,68 @@ class Instrument:
     quote_ccy: str | None
 
 
+@dataclass(frozen=True)
+class Release:
+    """A persisted external release (macro series observation, SEC filing facts)."""
+
+    release_id: str
+    instrument_id: str | None
+    kind: str
+    published_at: datetime
+    received_at: datetime
+    source: str
+    source_url: str | None
+    payload: dict[str, Any]
+
+
 class DataGateway:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
+
+    def get_releases(
+        self,
+        *,
+        kind: str,
+        as_of: datetime,
+        instrument_id: str | None = None,
+        start: datetime | None = None,
+    ) -> list[Release]:
+        """Releases visible at `as_of`: published_at <= as_of and received_at <= as_of.
+
+        A release published or received after `as_of` is invisible, so no agent can
+        read macro or fundamental data before it was public. `instrument_id=None`
+        selects market-wide releases (instrument_id IS NULL).
+        """
+        as_of_utc = to_utc(as_of)
+        clauses = ["kind = :kind", "published_at <= :as_of", "received_at <= :as_of"]
+        params: dict[str, Any] = {"kind": kind, "as_of": as_of_utc}
+        if instrument_id is None:
+            clauses.append("instrument_id IS NULL")
+        else:
+            clauses.append("instrument_id = :i")
+            params["i"] = instrument_id
+        if start is not None:
+            clauses.append("published_at >= :start")
+            params["start"] = to_utc(start)
+        sql = (
+            "SELECT release_id, instrument_id, kind, published_at, received_at, source, source_url, payload "
+            f"FROM market_data.releases WHERE {' AND '.join(clauses)} ORDER BY published_at ASC"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [
+            Release(
+                release_id=str(r["release_id"]),
+                instrument_id=str(r["instrument_id"]) if r["instrument_id"] is not None else None,
+                kind=str(r["kind"]),
+                published_at=to_utc(r["published_at"]),
+                received_at=to_utc(r["received_at"]),
+                source=str(r["source"]),
+                source_url=r["source_url"],
+                payload=dict(r["payload"] or {}),
+            )
+            for r in rows
+        ]
 
     def get_instrument(self, symbol: str, venue: str) -> Instrument | None:
         with self._engine.connect() as conn:

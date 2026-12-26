@@ -125,6 +125,42 @@ class CorrelationPayload(Contract):
         return value
 
 
+class MacroEvent(Contract):
+    """A scheduled macro release (calendar). impact is high/medium/low."""
+
+    date: str
+    name: str
+    impact: str = Field(pattern="^(high|medium|low)$")
+
+
+class MacroPayload(Contract):
+    """Output of macro_agent (docs/04 §3): deterministic read of FRED series."""
+
+    regime_bias: str = Field(pattern="^(risk_on|risk_off|neutral)$")
+    policy_stance: dict[str, str] = Field(default_factory=dict)
+    key_rates: dict[str, float] = Field(default_factory=dict)
+    upcoming_events: list[MacroEvent] = Field(default_factory=list)
+
+
+class ValuationInfo(Contract):
+    fair_value: Decimal | None = None
+    margin_of_safety: float | None = None
+
+
+class FundamentalPayload(Contract):
+    """Output of fundamental_agent (docs/04 §3): deterministic read of SEC XBRL facts.
+
+    A null value means the metric is not available from the source; it is never
+    filled with a fabricated number.
+    """
+
+    valuation: ValuationInfo = Field(default_factory=ValuationInfo)
+    growth: dict[str, float | None] = Field(default_factory=dict)
+    debt: dict[str, float | None] = Field(default_factory=dict)
+    cash_flow: dict[str, float | None] = Field(default_factory=dict)
+    sector_rank: int | None = None
+
+
 class DirectionalProbabilities(Contract):
     """Calibrated probabilities; never a bare up/down claim (architecture §4.1)."""
 

@@ -10,8 +10,10 @@ members = [
     "aat-data",
     "aat-equities",
     "aat-forex",
+    "aat-fred",
     "aat-intel",
     "aat-ml",
+    "aat-sec",
     "aat-workspace",
     "aat-yahoo",
 ]
@@ -121,6 +123,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "aat-fred"
+version = "0.1.0"
+source = { editable = "libs/markets/fred" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "httpx", specifier = ">=0.27" },
+]
+
+[[package]]
 name = "aat-intel"
 version = "0.1.0"
 source = { editable = "libs/intelligence" }
@@ -164,6 +183,23 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "polars", specifier = ">=1.0" },
     { name = "scikit-learn", specifier = ">=1.5" },
+]
+
+[[package]]
+name = "aat-sec"
+version = "0.1.0"
+source = { editable = "libs/markets/sec" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
+    { name = "httpx", specifier = ">=0.27" },
 ]
 
 [[package]]

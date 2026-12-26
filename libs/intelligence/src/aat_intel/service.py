@@ -161,6 +161,15 @@ def _persist_correlation(engine: Engine, report: RunReport, timeframe: str) -> N
         )
 
 
+def _instrument_asset_class(engine: Engine, instrument_id: str) -> str | None:
+    with engine.connect() as conn:
+        value = conn.execute(
+            text("SELECT asset_class FROM market_data.instruments WHERE instrument_id = :i"),
+            {"i": instrument_id},
+        ).scalar()
+    return str(value) if value is not None else None
+
+
 def analyze(
     engine: Engine,
     *,
@@ -170,6 +179,7 @@ def analyze(
     as_of: datetime | None = None,
     persist: bool = True,
     graph: AnalysisGraph | None = None,
+    asset_class: str | None = None,
 ) -> RunReport:
     """Run one analysis on stored data visible at `as_of` and persist it.
 
@@ -182,6 +192,7 @@ def analyze(
     gateway = DataGateway(engine)
     stale = stale_bars(gateway=gateway, instrument_id=instrument_id, timeframe=timeframe, as_of=now_utc)
     run_id = uuid4()
+    resolved_asset_class = asset_class or _instrument_asset_class(engine, instrument_id)
     ctx = AgentContext(
         graph_run_id=run_id,
         instrument_id=UUID(instrument_id),
@@ -190,6 +201,7 @@ def analyze(
         stale_bars=stale,
         gateway=gateway,
         model_store=ModelStore(engine),
+        asset_class=resolved_asset_class,
     )
 
     def _run(g: AnalysisGraph) -> GraphState:

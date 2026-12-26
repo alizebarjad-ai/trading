@@ -31,6 +31,7 @@ class AgentContext:
     params: dict[str, Any] = field(default_factory=dict)
     gateway: DataGateway | None = None
     model_store: ModelStore | None = None
+    asset_class: str | None = None
 
 
 class AgentCallable(Protocol):
@@ -85,6 +86,7 @@ def agent_message(
     evidence: list[Any] | None = None,
     rationale: str | None = None,
     model_ref: str | None = None,
+    release_ids: list[UUID] | None = None,
 ) -> AgentMessage:
     return AgentMessage(
         message_id=uuid4(),
@@ -93,7 +95,7 @@ def agent_message(
         agent_version=version,
         as_of=ctx.as_of,
         status=status,
-        input_refs=InputRefs(as_of=ctx.as_of),
+        input_refs=InputRefs(as_of=ctx.as_of, release_ids=release_ids or []),
         confidence=confidence,
         horizon=horizon,
         payload=payload,

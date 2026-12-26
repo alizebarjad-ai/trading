@@ -31,6 +31,8 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
 
+from tests.fixtures_releases import seed_releases
+
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
 
 pytestmark = [
@@ -127,6 +129,8 @@ def seeded(engine: Engine) -> dict[str, str]:
         entry = train_symbol(engine, symbol, TF, now=AS_OF + timedelta(days=1))
         assert "skipped" not in entry["regime_hmm"], entry["regime_hmm"]
         assert "skipped" not in entry["direction_lgbm"], entry["direction_lgbm"]
+    # Macro (FRED) and AAPL fundamentals (SEC) visible at AS_OF through the real sync code.
+    seed_releases(engine, now=AS_OF)
     return ids
 
 
@@ -139,12 +143,19 @@ def test_analysis_produces_structured_output_for_each_market(
     )
     assert report.status == AgentStatus.OK.value
     assert report.stale_bars == 0
-    assert set(report.messages) == {
+    expected_agents = {
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
         AgentName.DIRECTION_MODEL.value,
+        AgentName.MACRO.value,
         AgentName.CORRELATION.value,
     }
+    if symbol == "AAPL":
+        expected_agents.add(AgentName.FUNDAMENTAL.value)
+    assert set(report.messages) == expected_agents
+    assert report.messages[AgentName.MACRO.value].status is AgentStatus.OK
+    if symbol == "AAPL":
+        assert report.messages[AgentName.FUNDAMENTAL.value].status is AgentStatus.OK
     tech = TechnicalPayload.model_validate(report.messages[AgentName.TECHNICAL.value].payload)
     regime_msg = report.messages[AgentName.MARKET_REGIME.value]
     regime = MarketRegimePayload.model_validate(regime_msg.payload)
@@ -200,6 +211,7 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert [tuple(r) for r in agent_rows] == [
         (AgentName.CORRELATION.value, "ok"),
         (AgentName.DIRECTION_MODEL.value, "ok"),
+        (AgentName.MACRO.value, "ok"),
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]

@@ -223,6 +223,29 @@ def _chief_message(
                 "top_pairs": corr.payload.get("top_pairs", [])[:1],
                 "change_alerts": corr.payload.get("change_alerts", []),
             }
+        # Macro and fundamental agents add context to the chief summary.
+        macro = results.get(AgentName.MACRO.value)
+        if macro is not None and macro.status is AgentStatus.OK:
+            payload["macro"] = {
+                "regime_bias": macro.payload.get("regime_bias"),
+                "policy_stance": macro.payload.get("policy_stance", {}),
+                "key_rates": macro.payload.get("key_rates", {}),
+            }
+            bias = macro.payload.get("regime_bias")
+            direction = vote["direction"]
+            if (bias == "risk_off" and direction == "up") or (bias == "risk_on" and direction == "down"):
+                conflicts = list(payload.get("conflicts", []))
+                conflicts.append({"macro": str(bias), "direction": str(direction)})
+                payload["conflicts"] = conflicts
+        fundamental = results.get(AgentName.FUNDAMENTAL.value)
+        if fundamental is not None and fundamental.status is AgentStatus.OK:
+            payload["fundamental"] = {
+                "valuation": fundamental.payload.get("valuation", {}),
+                "growth": fundamental.payload.get("growth", {}),
+                "debt": fundamental.payload.get("debt", {}),
+                "cash_flow": fundamental.payload.get("cash_flow", {}),
+                "sector_rank": fundamental.payload.get("sector_rank"),
+            }
         return AgentMessage(
             message_id=uuid4(),
             graph_run_id=ctx.graph_run_id,
@@ -335,17 +358,36 @@ def build_graph(
     return AnalysisGraph(compiled)
 
 
-def default_agents() -> list[AgentCallable]:
-    """Phase 2 wired agents: technical, regime (HMM) and direction model (LightGBM)."""
+def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
+    """Phase 2 wired agents.
+
+    technical, regime (HMM), direction model (LightGBM) and macro (FRED) run for
+    every asset class; fundamental (SEC) is added for equities only (docs/04 §4).
+    """
     from aat_intel.agents.direction import DirectionModelAgent
+    from aat_intel.agents.fundamental import FundamentalAgent
+    from aat_intel.agents.macro import MacroAgent
     from aat_intel.agents.regime import MarketRegimeAgent
     from aat_intel.agents.technical import TechnicalAgent
 
-    return [TechnicalAgent(), MarketRegimeAgent(), DirectionModelAgent()]
+    agents: list[AgentCallable] = [
+        TechnicalAgent(),
+        MarketRegimeAgent(),
+        DirectionModelAgent(),
+        MacroAgent(),
+    ]
+    if asset_class == "equity":
+        agents.append(FundamentalAgent())
+    return agents
 
 
 def default_analysis_graph(ctx: AgentContext, *, checkpointer: Any | None = None) -> AnalysisGraph:
-    """Phase 2 wiring: real agents read stored bars through `ctx.gateway`."""
+    """Phase 2 wiring: real agents read stored bars/releases through `ctx.gateway`."""
     from aat_intel.agents.correlation import CorrelationAgent
 
-    return build_graph(default_agents(), ctx, checkpointer=checkpointer, correlation_agent=CorrelationAgent())
+    return build_graph(
+        default_agents(ctx.asset_class),
+        ctx,
+        checkpointer=checkpointer,
+        correlation_agent=CorrelationAgent(),
+    )
