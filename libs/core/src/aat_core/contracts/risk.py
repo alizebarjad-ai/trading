@@ -14,7 +14,9 @@ from aat_core.config.constants import (
     IntentType,
     Mode,
     OrderSide,
+    OrderType,
     RiskVerdict,
+    TimeInForce,
 )
 from aat_core.contracts.common import Contract
 
@@ -66,7 +68,16 @@ class TradeIntent(Contract):
         )
 
 
-def trade_intent_hash(intent: TradeIntent) -> str:
+class OrderSpec(Contract):
+    """Order instruction that must be bound to a signed RiskDecision."""
+
+    order_type: OrderType = OrderType.MARKET
+    limit_price: Decimal | None = Field(default=None, gt=0)
+    time_in_force: TimeInForce = TimeInForce.GTC
+    reduce_only: bool = False
+
+
+def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> str:
     """Deterministic hash of every field that affects a trade (docs/06 §1)."""
     import hashlib
     import json
@@ -90,6 +101,12 @@ def trade_intent_hash(intent: TradeIntent) -> str:
         if intent.requested_quantity is not None
         else None,
         "as_of": intent.as_of.isoformat(),
+        "order_type": order.order_type.value if order is not None else None,
+        "limit_price": format(order.limit_price, "f")
+        if order is not None and order.limit_price is not None
+        else None,
+        "time_in_force": order.time_in_force.value if order is not None else None,
+        "reduce_only": order.reduce_only if order is not None else None,
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()

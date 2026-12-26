@@ -10,7 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import sign_decision
 from aat_exec.adapter import (
     OrderRequest,
@@ -237,11 +237,14 @@ def _decision_for(
     verdict: str = "approve",
     quantity: str | None = "83.33",
     decided_at: datetime = NOW,
+    order: OrderSpec | None = None,
 ) -> RiskDecision:
+    if order is None:
+        order = OrderSpec()
     decision = RiskDecision(
         risk_decision_id=uuid4(),
         decision_ref=intent.idempotency_key,
-        intent_hash=trade_intent_hash(intent),
+        intent_hash=trade_intent_hash(intent, order),
         portfolio_id=intent.portfolio_id,
         account_id=intent.account_id,
         mode=intent.mode,

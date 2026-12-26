@@ -21,12 +21,9 @@ from aat_core.config.constants import (
     OrderType,
     PositionState,
     RiskVerdict,
-    TimeInForce,
 )
-from aat_core.contracts.common import Contract
 from aat_core.contracts.idempotency import protective_order_key
-from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
-from pydantic import Field
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent, trade_intent_hash
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
@@ -62,15 +59,6 @@ _NS = uuid5(NAMESPACE_URL, "https://aat.local/execution")
 _EIGHT = Decimal("0.00000001")
 
 _OPEN_STATES_SQL = "('ACKNOWLEDGED','PARTIALLY_FILLED')"
-
-
-class OrderSpec(Contract):
-    """Order instruction attached to a signed RiskDecision (docs/03 §4)."""
-
-    order_type: OrderType = OrderType.MARKET
-    limit_price: Decimal | None = Field(default=None, gt=0)
-    time_in_force: TimeInForce = TimeInForce.GTC
-    reduce_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -119,7 +107,7 @@ class ExecutionEngine:
             raise ExecutionError(
                 "DECISION_INTENT_MISMATCH", "decision does not match intent portfolio/account"
             )
-        if decision.intent_hash is None or decision.intent_hash != trade_intent_hash(intent):
+        if decision.intent_hash is None or decision.intent_hash != trade_intent_hash(intent, order):
             raise ExecutionError(
                 "DECISION_INTENT_MISMATCH", "risk decision does not match the trade intent", status=422
             )

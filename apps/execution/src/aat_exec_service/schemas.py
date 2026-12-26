@@ -8,7 +8,7 @@ from typing import Any
 from aat_core import SCHEMA_VERSION
 from aat_core.contracts.common import Contract
 from aat_core.contracts.risk import RiskDecision, TradeIntent
-from aat_exec.engine import OrderSpec
+from aat_core.contracts.risk import OrderSpec
 from pydantic import Field
 
 

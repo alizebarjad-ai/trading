@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import sign_decision
 
 from aat_risk.context import RiskContext
@@ -29,6 +29,7 @@ def evaluate_decision(
     ctx: RiskContext,
     *,
     signing_key: bytes,
+    order: OrderSpec | None = None,
 ) -> RiskDecision:
     """Evaluate the rule pipeline and return a signed RiskDecision.
 
@@ -39,7 +40,7 @@ def evaluate_decision(
     decision = RiskDecision(
         risk_decision_id=decision_id_for(intent.portfolio_id, intent.idempotency_key),
         decision_ref=intent.idempotency_key,
-        intent_hash=trade_intent_hash(intent),
+        intent_hash=trade_intent_hash(intent, order),
         portfolio_id=intent.portfolio_id,
         account_id=intent.account_id,
         mode=intent.mode,

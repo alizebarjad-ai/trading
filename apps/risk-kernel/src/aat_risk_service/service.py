@@ -245,6 +245,7 @@ def create_app(
     )
     def evaluate_endpoint(draft: TradeIntentDraft) -> RiskDecision:
         intent: TradeIntent = draft.intent
+        order = draft.order
         now = clock()
         from sqlalchemy import text
 
@@ -274,7 +275,9 @@ def create_app(
                             title="Decision reference conflict",
                             detail="decision_ref is already used by another portfolio",
                         )
-                    if existing.intent_hash is not None and existing.intent_hash != trade_intent_hash(intent):
+                    if existing.intent_hash is not None and existing.intent_hash != trade_intent_hash(
+                        intent, order
+                    ):
                         raise ProblemError(
                             status=409,
                             kind="decision-intent-mismatch",
@@ -292,7 +295,7 @@ def create_app(
                         detail=str(exc),
                     ) from exc
                 result = evaluate(intent, policy, ctx)
-                decision = evaluate_decision(intent, policy, ctx, signing_key=key)
+                decision = evaluate_decision(intent, policy, ctx, signing_key=key, order=order)
                 persist_decision(
                     engine, decision, halted=result.halted, trading_day=now.astimezone(UTC).date()
                 )

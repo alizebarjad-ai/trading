@@ -9,7 +9,7 @@ from uuid import UUID
 
 from aat_core import SCHEMA_VERSION
 from aat_core.contracts.common import Contract
-from aat_core.contracts.risk import RiskCheckResult, TradeIntent
+from aat_core.contracts.risk import OrderSpec, RiskCheckResult, TradeIntent
 from pydantic import Field, field_validator
 
 
@@ -18,6 +18,7 @@ class TradeIntentDraft(Contract):
 
     schema_version: str = SCHEMA_VERSION
     intent: TradeIntent
+    order: OrderSpec | None = None
 
 
 class PortfolioCheckRequest(Contract):
