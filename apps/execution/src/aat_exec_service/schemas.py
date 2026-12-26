@@ -37,6 +37,12 @@ class FlattenAccepted(Contract):
     idempotent_replay: bool = False
 
 
+class CancelAccepted(Contract):
+    schema_version: str = SCHEMA_VERSION
+    order_id: str
+    state: str
+
+
 class ExecutionHealth(Contract):
     schema_version: str = SCHEMA_VERSION
     venue: str

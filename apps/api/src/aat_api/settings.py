@@ -17,6 +17,10 @@ class Settings(BaseSettings):
     # Secret for HS256 bearer tokens (docs/03 §6). When unset, protected routes
     # fail closed with 503 auth-not-configured.
     api_auth_secret: SecretStr | None = Field(default=None, validation_alias="API_AUTH_SECRET")
+    execution_service_url: str | None = Field(default=None, validation_alias="EXECUTION_SERVICE_URL")
+    execution_service_token: SecretStr | None = Field(
+        default=None, validation_alias="EXECUTION_SERVICE_TOKEN"
+    )
     service_name: str = "api"
     api_version: str = "0.1.0"
 

@@ -184,6 +184,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 | قواعد خروج قطعی (`aat_exec.monitoring.evaluate_position`): stop hit، target hit و trailing بر پایهٔ ATR فقط در جهت کاهش ریسک و پس از شرط `activate_after_rr` | تمام‌شده + تست واحد | `libs/execution/src/aat_exec/monitoring.py`, `tests/unit/execution/test_monitoring.py` |
 | سرویس مستقل `apps/execution` (پکیج `aat_exec_service`) با endpointهای داخلی بخش ۴ سند ۰۳: `POST /internal/execution/orders` (هدر اجباری `Idempotency-Key` برابر `decision_ref`، بررسی امضا و سن تصمیم با `RISK_SIGNING_KEY` و `DECISION_MAX_AGE_S`/`EXIT_DECISION_MAX_AGE_S`، پاسخ 202)، `POST /internal/execution/positions/{id}/flatten`، `GET /internal/execution/health`؛ endpointهای کمکی `POST /internal/execution/reconcile` و `/recover`؛ توکن سرویس اختیاری `INTERNAL_SERVICE_TOKEN`؛ خطاها RFC 7807 | تمام‌شده + تست یکپارچه روی PostgreSQL واقعی | `apps/execution/src/aat_exec_service/{service,schemas,settings}.py` |
 | اتصال به فاز ۴: `RiskContext.open_positions` از `trading.positions` بارگذاری می‌شود (notional و open_risk با `contract_size` و نرخ FX قابل مشاهده)؛ `GET /api/v1/portfolios/{id}/positions` از همان جدول می‌خواند | تمام‌شده + تست یکپارچه | `libs/risk_kernel/src/aat_risk/context_loader.py`, `tests/integration/test_execution_service.py` |
+| API عمومی بخش ۲٫۷ سند ۰۳: `GET /orders`, `GET /positions`, `GET /trades`, `POST /orders/{id}/cancel`, `POST /positions/{id}/flatten` (cancel/flatten از طریق سرویس Execution با کلاینت تزریق‌پذیر) + `open_positions` در `/overview` | تمام‌شده + تست یکپارچه | `apps/api/src/aat_api/main.py`, `apps/api/src/aat_api/execution_client.py`, `tests/integration/test_public_api_phase5.py` |
 | چک‌ها: `ruff check/format`, `mypy --strict` (۱۵۰ فایل، ۰ خطا)، `lint-imports` (۱۱ قرارداد)، `pytest tests` کامل سبز | تمام‌شده | `pyproject.toml` |
 
 تصمیم‌های اجرایی این برش در `docs/adr/0008-execution-service-and-trading-tables.md` ثبت شد.
@@ -194,7 +195,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - ثبت ردیف `trading.fills` از روی venue در reconciliation وقتی fill جزئی از سفارش باز در venue پیدا شود.
 - گزارش خودکار connectivity به risk-kernel (`/internal/risk/connectivity`) و mTLS شبکهٔ داخلی.
 - خوشهٔ همبستگی و اسپرد در `RiskContext`.
-- endpointهای عمومی بخش ۲٫۷ سند ۰۳ (`/orders`, `/positions`, `/trades`, cancel/flatten) در `apps/api`.
+- ~~endpointهای عمومی بخش ۲٫۷ سند ۰۳ (`/orders`, `/positions`, `/trades`, cancel/flatten) در `apps/api`~~ — تمام‌شده (cancel/flatten از طریق سرویس Execution).
 
 ## فاز ۶
 

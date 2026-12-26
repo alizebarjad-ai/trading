@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
 from aat_exec_service.schemas import (
+    CancelAccepted,
     ExecutionHealth,
     FlattenAccepted,
     OrderAccepted,
@@ -177,6 +178,21 @@ def create_app(
             decision_id=str(result["decision_id"]),
             state=result["state"].value,
             idempotent_replay=bool(result["idempotent_replay"]),
+        )
+        return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
+
+    @app.post(
+        f"{INTERNAL_PREFIX}/orders/{{order_id}}/cancel",
+        response_model=CancelAccepted,
+        status_code=202,
+        dependencies=[Auth],
+    )
+    def cancel_endpoint(order_id: UUID) -> JSONResponse:
+        now = clock()
+        result = runner.cancel_order(order_id, now=now)
+        accepted = CancelAccepted(
+            order_id=str(result["order_id"]),
+            state=result["state"].value,
         )
         return JSONResponse(status_code=202, content=accepted.model_dump(mode="json"))
 

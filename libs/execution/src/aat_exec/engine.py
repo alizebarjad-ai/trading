@@ -35,6 +35,7 @@ from aat_exec.errors import ExecutionError, StaleTransition
 from aat_exec.ids import uuid7
 from aat_exec.reconcile import OrderMirror, PositionMirror, ReconIssue, diff_open_orders, diff_positions
 from aat_exec.state_machine import (
+    TERMINAL_ORDER_STATES,
     OrderEvent,
     PositionEvent,
     closing_side_for_position,
@@ -864,6 +865,66 @@ class ExecutionEngine:
                     audit_action="order.canceled",
                     payload={"reason": "position_closed"},
                 )
+
+    # ---------------------------------------------------------------- cancel
+
+    def cancel_order(
+        self,
+        order_id: UUID,
+        *,
+        now: datetime,
+        actor: str = "user:operator",
+    ) -> dict[str, Any]:
+        """Cancel an open order at the venue and persist the cancellation (docs/03 §2.7)."""
+        now = as_utc(now)
+        with self._engine.begin() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.state, o.reduce_only, o.order_type, o.venue_order_id, "
+                        "d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.order_id = :id FOR UPDATE"
+                    ),
+                    {"id": str(order_id)},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            raise ExecutionError("ORDER_NOT_FOUND", f"order not found: {order_id}", status=404)
+        current = OrderState(str(row["state"]))
+        if current in TERMINAL_ORDER_STATES:
+            raise ExecutionError("ORDER_TERMINAL", f"order is {current}", status=409)
+        if current not in {OrderState.ACKNOWLEDGED, OrderState.PARTIALLY_FILLED}:
+            raise ExecutionError(
+                "ORDER_NOT_CANCELABLE", f"order in state {current} cannot be canceled", status=409
+            )
+        idempotency_key = str(row["idempotency_key"])
+        reduce_only = bool(row["reduce_only"])
+        order_type = str(row["order_type"])
+        if reduce_only and order_type in {"stop", "stop_limit"}:
+            client_order_id = protective_order_key(idempotency_key, "sl")
+        else:
+            client_order_id = str(order_id)
+        try:
+            cancelled = self._adapter.cancel(client_order_id, now=now)
+        except VenueTimeout as exc:
+            raise ExecutionError("VENUE_TIMEOUT", "venue did not acknowledge cancel", status=504) from exc
+        if not cancelled:
+            raise ExecutionError("CANCEL_REJECTED", "venue rejected the cancel request", status=409)
+        with self._engine.begin() as conn:
+            new_state, _ = transition_order_state(
+                conn,
+                order_id=order_id,
+                expected=current,
+                event=OrderEvent.CANCEL_ACK,
+                occurred_at=now,
+                audit_action="order.canceled",
+                payload={"reason": "manual_cancel", "actor": actor},
+                actor=actor,
+            )
+        return {"order_id": str(order_id), "state": new_state}
 
     # --------------------------------------------------------------- flatten
 

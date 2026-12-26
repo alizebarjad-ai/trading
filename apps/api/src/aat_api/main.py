@@ -41,6 +41,11 @@ from aat_api.auth import (
     Principal,
     decode_token,
 )
+from aat_api.execution_client import (
+    ExecutionClient,
+    HttpExecutionClient,
+    UnconfiguredExecutionClient,
+)
 from aat_api.repository import (
     CommandCenterRepository,
     RepositoryUnavailable,
@@ -106,6 +111,11 @@ def _problem(status: int, kind: str, title: str, detail: str) -> JSONResponse:
 def get_repository(request: Request) -> CommandCenterRepository:
     repository: CommandCenterRepository = request.app.state.repository
     return repository
+
+
+def get_execution_client(request: Request) -> ExecutionClient:
+    client: ExecutionClient = request.app.state.execution_client
+    return client
 
 
 def get_principal(
@@ -176,6 +186,7 @@ def create_app(
     *,
     engine: Engine | None = None,
     now_fn: Callable[[], datetime] | None = None,
+    execution_client: ExecutionClient | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
@@ -189,6 +200,15 @@ def create_app(
     app.state.repository = repository
     app.state.engine = engine or make_engine(cfg.database_url)
     app.state.clock = clock
+    if execution_client is None:
+        if cfg.execution_service_url:
+            execution_client = HttpExecutionClient(
+                cfg.execution_service_url,
+                cfg.execution_service_token.get_secret_value() if cfg.execution_service_token else None,
+            )
+        else:
+            execution_client = UnconfiguredExecutionClient()
+    app.state.execution_client = execution_client
 
     @app.exception_handler(RepositoryUnavailable)
     async def _repo_unavailable(request: Request, exc: RepositoryUnavailable) -> JSONResponse:
@@ -265,6 +285,18 @@ def create_app(
             for asset_class, info in r.market_summary().items()
         }
         counts = r.portfolio_counts()
+        open_positions: int | None = 0
+        try:
+            with db().connect() as conn:
+                value = conn.execute(
+                    text("SELECT count(*) FROM trading.positions WHERE state <> 'CLOSED'")
+                ).scalar()
+                open_positions = int(value or 0)
+        except Exception:
+            open_positions = None
+        unavailable = ["active_strategies", "risk_status"]
+        if open_positions is None:
+            unavailable.append("open_positions")
         return OverviewOut(
             environment=cfg_now.aat_env,
             as_of=clock(),
@@ -275,7 +307,8 @@ def create_app(
                 active=counts["active"],
                 by_status=counts.get("by_status", {}),
             ),
-            unavailable=["active_strategies", "open_positions", "risk_status"],
+            open_positions=open_positions,
+            unavailable=unavailable,
         )
 
     # ---------------- docs/03 §2.5 portfolios and investors ----------------
@@ -536,6 +569,219 @@ def create_app(
             second_approver=body.second_approver,
             reason=body.reason,
         )
+
+    # ---------------- docs/03 §2.7 trading ----------------
+
+    @app.get(f"{API_PREFIX}/orders", response_model=None)
+    def orders_list(
+        request: Request,
+        principal: PrincipalDep,
+        state: str | None = None,
+        portfolio_id: UUID | None = None,
+    ) -> dict[str, Any]:
+        _ = principal
+        eng = db()
+        params: dict[str, Any] = {}
+        where = []
+        if state:
+            where.append("o.state = :state")
+            params["state"] = state
+        if portfolio_id is not None:
+            ensure_can_view_portfolio(principal.bindings, portfolio_id)
+            where.append("a.portfolio_id = :pid")
+            params["pid"] = str(portfolio_id)
+        else:
+            # scope by role bindings: restrict to portfolios the principal can view
+            allowed = [str(b.scope_portfolio) for b in principal.bindings if b.scope_portfolio]
+            if "admin" not in principal.roles and "compliance" not in principal.roles and allowed:
+                where.append("a.portfolio_id = ANY(:pids)")
+                params["pids"] = allowed
+        where_sql = (" WHERE " + " AND ".join(where)) if where else ""
+        with eng.connect() as conn:
+            order_rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.decision_id, o.account_id, o.venue_order_id, o.symbol, "
+                        "o.side, o.order_type, o.quantity, o.filled_quantity, o.limit_price, o.stop_price, "
+                        "o.time_in_force, o.reduce_only, o.state, o.state_version, o.sent_at, o.acked_at, "
+                        "o.closed_at, a.portfolio_id, d.intent_type, d.idempotency_key "
+                        "FROM trading.orders o JOIN core.accounts a ON a.account_id = o.account_id "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id"
+                        + where_sql
+                        + " ORDER BY o.sent_at NULLS LAST, o.order_id"
+                    ),
+                    params,
+                )
+                .mappings()
+                .all()
+            )
+            items: list[dict[str, Any]] = []
+            for row in order_rows:
+                order_id = str(row["order_id"])
+                events = (
+                    conn.execute(
+                        text(
+                            "SELECT seq, event_type, payload, occurred_at FROM trading.order_events "
+                            "WHERE order_id = :oid ORDER BY seq"
+                        ),
+                        {"oid": order_id},
+                    )
+                    .mappings()
+                    .all()
+                )
+                item: dict[str, Any] = {
+                    k: (
+                        str(v)
+                        if v is not None and not isinstance(v, (str, int, float, bool, dict, list))
+                        else v
+                    )
+                    for k, v in dict(row).items()
+                }
+                # normalize UUIDs/dates
+                for key in ("order_id", "decision_id", "account_id", "portfolio_id"):
+                    if item.get(key) is not None:
+                        item[key] = str(item[key])
+                for key in ("quantity", "filled_quantity", "limit_price", "stop_price"):
+                    if item.get(key) is not None:
+                        item[key] = str(item[key])
+                for key in ("sent_at", "acked_at", "closed_at"):
+                    value = item.get(key)
+                    if value is not None:
+                        item[key] = value.isoformat() if hasattr(value, "isoformat") else str(value)
+                item["events"] = [
+                    {
+                        "seq": int(e["seq"]),
+                        "event_type": str(e["event_type"]),
+                        "payload": dict(e["payload"] or {}),
+                        "occurred_at": e["occurred_at"].isoformat()
+                        if hasattr(e["occurred_at"], "isoformat")
+                        else str(e["occurred_at"]),
+                    }
+                    for e in events
+                ]
+                items.append(item)
+        return {"items": items, "next_cursor": None}
+
+    @app.get(f"{API_PREFIX}/positions", response_model=None)
+    def positions_list(principal: PrincipalDep) -> dict[str, Any]:
+        eng = db()
+        allowed = [str(b.scope_portfolio) for b in principal.bindings if b.scope_portfolio]
+        where = ""
+        params: dict[str, Any] = {}
+        if "admin" not in principal.roles and "compliance" not in principal.roles and allowed:
+            where = " WHERE p.portfolio_id = ANY(:pids)"
+            params["pids"] = allowed
+        with eng.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT p.position_id, p.portfolio_id, p.account_id, p.instrument_id, p.strategy_id, "
+                        "p.strategy_version, p.side, p.quantity, p.avg_entry_price, p.stop_price, "
+                        "p.take_profit_price, p.state, p.opened_at, p.closed_at, p.realized_pnl, "
+                        "i.symbol FROM trading.positions p JOIN market_data.instruments i "
+                        "ON i.instrument_id = p.instrument_id" + where + " ORDER BY p.opened_at"
+                    ),
+                    params,
+                )
+                .mappings()
+                .all()
+            )
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            for key in ("position_id", "portfolio_id", "account_id", "instrument_id", "strategy_id"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            for key in ("quantity", "avg_entry_price", "stop_price", "take_profit_price", "realized_pnl"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            if item.get("opened_at") is not None and hasattr(item["opened_at"], "isoformat"):
+                item["opened_at"] = item["opened_at"].isoformat()
+            if item.get("closed_at") is not None and hasattr(item["closed_at"], "isoformat"):
+                item["closed_at"] = item["closed_at"].isoformat()
+            items.append(item)
+        return {"items": items}
+
+    @app.get(f"{API_PREFIX}/trades", response_model=None)
+    def trades_list(
+        principal: PrincipalDep,
+        from_: datetime | None = None,
+        to: datetime | None = None,
+    ) -> dict[str, Any]:
+        del from_
+        eng = db()
+        where = ["p.state = 'CLOSED'"]
+        params: dict[str, Any] = {}
+        allowed = [str(b.scope_portfolio) for b in principal.bindings if b.scope_portfolio]
+        if "admin" not in principal.roles and "compliance" not in principal.roles and allowed:
+            where.append("p.portfolio_id = ANY(:pids)")
+            params["pids"] = allowed
+        if to is not None:
+            where.append("p.closed_at <= :to")
+            params["to"] = to
+        where_sql = " WHERE " + " AND ".join(where)
+        with eng.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT p.position_id, p.portfolio_id, p.account_id, p.instrument_id, "
+                        "p.side, p.quantity, p.avg_entry_price, p.realized_pnl, p.opened_at, p.closed_at, "
+                        "i.symbol FROM trading.positions p JOIN market_data.instruments i "
+                        "ON i.instrument_id = p.instrument_id" + where_sql + " ORDER BY p.closed_at"
+                    ),
+                    params,
+                )
+                .mappings()
+                .all()
+            )
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            for key in ("position_id", "portfolio_id", "account_id", "instrument_id"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            for key in ("quantity", "avg_entry_price", "realized_pnl"):
+                if item.get(key) is not None:
+                    item[key] = str(item[key])
+            for key in ("opened_at", "closed_at"):
+                if item.get(key) is not None and hasattr(item[key], "isoformat"):
+                    item[key] = item[key].isoformat()
+            items.append(item)
+        return {"items": items}
+
+    @app.post(f"{API_PREFIX}/orders/{{order_id}}/cancel", response_model=None, status_code=202)
+    def order_cancel(request: Request, order_id: UUID, principal: PrincipalDep) -> dict[str, Any]:
+        _require(principal, frozenset({"trader", "risk_admin", "admin"}))
+        client = request.app.state.execution_client
+        actor = principal.sub
+        try:
+            result: dict[str, Any] = client.cancel_order(order_id, actor=actor)
+        except RuntimeError as exc:
+            raise ProblemError(
+                status=503, kind="execution-unavailable", title="Execution unavailable", detail=str(exc)
+            ) from exc
+        except Exception as exc:  # httpx errors
+            raise ProblemError(
+                status=502, kind="execution-error", title="Execution error", detail=str(exc)
+            ) from exc
+        return result
+
+    @app.post(f"{API_PREFIX}/positions/{{position_id}}/flatten", response_model=None, status_code=202)
+    def position_flatten(request: Request, position_id: UUID, principal: PrincipalDep) -> dict[str, Any]:
+        _require(principal, frozenset({"trader", "risk_admin", "admin"}))
+        client = request.app.state.execution_client
+        actor = principal.sub
+        try:
+            result: dict[str, Any] = client.flatten_position(position_id, actor=actor)
+        except RuntimeError as exc:
+            raise ProblemError(
+                status=503, kind="execution-unavailable", title="Execution unavailable", detail=str(exc)
+            ) from exc
+        except Exception as exc:
+            raise ProblemError(
+                status=502, kind="execution-error", title="Execution error", detail=str(exc)
+            ) from exc
+        return result
 
     return app
 
