@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import Any
 
 
 def _add_months(day: date, months: int) -> date:
@@ -25,6 +26,24 @@ class WalkForwardWindow:
     validation_end: date
     test_start: date
     test_end: date
+
+
+def holdout_split(
+    bars_by_symbol: dict[str, list[Any]],
+    *,
+    holdout_months: int = 12,
+) -> tuple[dict[str, list[Any]], dict[str, list[Any]]]:
+    """Split bars into development (all but last ``holdout_months``) and holdout."""
+    all_ts = sorted({b.ts for bars in bars_by_symbol.values() for b in bars})
+    if not all_ts:
+        return ({}, {})
+    cutoff = _add_months(all_ts[-1].date(), -holdout_months)
+    dev: dict[str, list[Any]] = {}
+    hold: dict[str, list[Any]] = {}
+    for symbol, bars in bars_by_symbol.items():
+        dev[symbol] = [b for b in bars if b.ts.date() < cutoff]
+        hold[symbol] = [b for b in bars if b.ts.date() >= cutoff]
+    return dev, hold
 
 
 def walk_forward_windows(
