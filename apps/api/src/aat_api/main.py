@@ -196,6 +196,32 @@ def create_app(
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
     app = FastAPI(title="AAT Command Center API", version="0.1.0")
     app.state.settings = cfg
+    app.state.rate_limit = {"window": 60, "max_requests": 300, "buckets": {}}
+
+    @app.middleware("http")
+    async def _rate_limit(request: Request, call_next):  # type: ignore[override]
+        import time
+
+        state = request.app.state.rate_limit
+        key = request.client.host if request.client else "unknown"
+        now = time.time()
+        bucket = state["buckets"].get(key)
+        if bucket is None or now - bucket["start"] >= state["window"]:
+            bucket = {"start": now, "count": 0}
+            state["buckets"][key] = bucket
+        bucket["count"] += 1
+        if bucket["count"] > state["max_requests"]:
+            return JSONResponse(
+                status_code=429,
+                media_type="application/problem+json",
+                content={
+                    "type": "https://aat.local/errors/rate-limited",
+                    "title": "Too Many Requests",
+                    "status": 429,
+                    "detail": "rate limit exceeded",
+                },
+            )
+        return await call_next(request)
     if repository is None:
         engine = engine or make_engine(cfg.database_url)
         repository = SqlCommandCenterRepository(engine)
