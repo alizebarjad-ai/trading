@@ -193,6 +193,8 @@ class MacroAgent:
                 horizon="weeks",
             )
         releases = ctx.gateway.get_releases(kind=RELEASE_KIND, as_of=ctx.as_of, instrument_id=None)
+        alfred_releases = ctx.gateway.get_releases(kind="alfred_series", as_of=ctx.as_of, instrument_id=None)
+        releases = list(releases) + list(alfred_releases)
         if not releases:
             return degraded_message(
                 agent=AgentName.MACRO,
