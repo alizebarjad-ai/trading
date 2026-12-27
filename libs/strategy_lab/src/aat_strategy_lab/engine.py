@@ -106,6 +106,7 @@ def _run_symbol(
     lows: list[float] = []
     opens: list[float] = []
     volumes: list[float] = []
+    timestamps: list[float] = []
     risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
     bars_per_day = float(params.get("bars_per_day", 1.0)) or 1.0
     cost_rate = cost.one_way_bps() / 10000.0
@@ -158,6 +159,7 @@ def _run_symbol(
         lows.append(low)
         opens.append(o)
         volumes.append(float(bar.volume or 0.0))
+        timestamps.append(bar.ts.timestamp())
 
         # 1) pending exit from the previous close executes at this open (adverse cost).
         if pending_exit is not None and position is not None:
@@ -230,6 +232,7 @@ def _run_symbol(
             "lows": lows,
             "opens": opens,
             "volumes": volumes,
+            "timestamps": timestamps,
             "state": state,
             "in_position": position is not None,
             "side": position.side if position is not None else None,

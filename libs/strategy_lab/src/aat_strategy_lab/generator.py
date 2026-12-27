@@ -319,9 +319,81 @@ _MEANREV_ON_BAR = """
         return None
 """
 
+_ASIA_RANGE_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        closes = ctx["closes"]
+        highs = ctx["highs"]
+        lows = ctx["lows"]
+        ts = ctx["timestamps"]
+        if ctx.get("in_position", False):
+            return None
+        if len(closes) < 10:
+            return None
+        atr = st["atr"]
+        if atr <= 0.0:
+            return None
+        day_start = (ts[-1] // 86400) * 86400
+        asia_high = None
+        asia_low = None
+        for j in range(len(ts)):
+            if ts[j] >= day_start and ts[j] < day_start + 7 * 3600:
+                if asia_high is None or highs[j] > asia_high:
+                    asia_high = highs[j]
+                if asia_low is None or lows[j] < asia_low:
+                    asia_low = lows[j]
+        if asia_high is None or asia_low is None:
+            return None
+        range_width = asia_high - asia_low
+        adr = atr * 20.0
+        if range_width < 0.2 * adr or range_width > 0.6 * adr:
+            return None
+        hour = int(ts[-1] // 3600) % 24
+        if hour < 8 or hour >= 11:
+            return None
+        c = closes[-1]
+        mid = (asia_high + asia_low) / 2.0
+        if c > asia_high:
+            stop_distance = c - mid
+            if stop_distance <= 0.0:
+                return None
+            return {
+                "direction": "long",
+                "stop_distance": stop_distance,
+                "take_profit_distance": stop_distance * 2.0,
+                "rationale_code": "asia_range_breakout_long",
+            }
+        if c < asia_low:
+            stop_distance = mid - c
+            if stop_distance <= 0.0:
+                return None
+            return {
+                "direction": "short",
+                "stop_distance": stop_distance,
+                "take_profit_distance": stop_distance * 2.0,
+                "rationale_code": "asia_range_breakout_short",
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        p = self.p
+        side = ctx["side"]
+        ts = ctx["timestamps"]
+        hour = int(ts[-1] // 3600) % 24
+        if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if hour >= 16:
+            return {"action": "exit", "reason": "time"}
+        return None
+"""
+
 _TEMPLATES = {
     "ema_cross": _EMA_ON_BAR,
     "breakout": _BREAKOUT_ON_BAR,
+    "asia_range": _ASIA_RANGE_ON_BAR,
     "mean_reversion": _MEANREV_ON_BAR,
 }
 
