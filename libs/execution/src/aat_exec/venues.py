@@ -393,13 +393,30 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                 order_type=str(o.get("type", "market")).lower(),
                 reduce_only=bool(o.get("reduceOnly", False)),
             )
-        # Fall back to transaction history for filled/canceled orders.
-        status, data = self._request(
-            "GET", f"/v3/accounts/{self._account_id}/transactions?count=100", headers=self._headers()
-        )
-        if status >= 400:
-            raise VenueAPIError(f"oanda get_order HTTP {status}")
-        transactions = data.get("transactions") or []
+        # Fall back to transaction history for filled/canceled orders (paginated).
+        transactions: list[Any] = []
+        cursor: str | None = None
+        pages = 0
+        while pages < 10:
+            pages += 1
+            path = f"/v3/accounts/{self._account_id}/transactions?count=100"
+            if cursor is not None:
+                path += f"&from={cursor}"
+            status, data = self._request("GET", path, headers=self._headers())
+            if status >= 400:
+                raise VenueAPIError(f"oanda get_order HTTP {status}")
+            page = (data.get("transactions") or []) if isinstance(data, dict) else []
+            transactions.extend(page)
+            if len(page) < 100:
+                break
+            last_id = page[-1].get("id") if isinstance(page[-1], dict) else None
+            try:
+                cursor = str(int(str(last_id)) + 1)
+            except (TypeError, ValueError):
+                break
+            if cursor is None:
+                break
+
         create_tx = None
         for tx in transactions:
             if tx.get("type") != "ORDER_CREATE":
@@ -640,28 +657,91 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         del account_ref
         out: list[VenueOrderView] = []
         for category in ("linear", "spot"):
-            query = f"category={category}"
+            cursor = ""
+            while True:
+                query = f"category={category}"
+                if cursor:
+                    query += f"&cursor={cursor}"
+                headers = self._sign(query)
+                status, data = self._request("GET", f"/v5/order/realtime?{query}", headers=headers)
+                if status >= 400:
+                    raise VenueAPIError(f"bybit open_orders HTTP {status}: {data}")
+                if isinstance(data, dict) and data.get("retCode", 0) != 0:
+                    raise VenueAPIError(f"bybit open_orders error: {data.get('retMsg')}")
+                result = data.get("result", {}) if isinstance(data, dict) else {}
+                for o in result.get("list", []) or []:
+                    out.append(
+                        VenueOrderView(
+                            client_order_id=str(o.get("orderLinkId") or o.get("orderId", "")),
+                            venue_order_id=str(o.get("orderId", "")),
+                            state=_bybit_state(str(o.get("orderStatus", "New"))),
+                            quantity=Decimal(str(o.get("qty", "0"))),
+                            filled_quantity=Decimal(str(o.get("cumExecQty", "0"))),
+                            symbol=str(o.get("symbol", "")),
+                            order_type=str(o.get("orderType", "market")).lower(),
+                            reduce_only=bool(o.get("reduceOnly", False)),
+                            avg_filled_price=_dec_or_none(o.get("avgPrice")),
+                        )
+                    )
+                cursor = str(result.get("nextPageCursor", "") or "")
+                if not cursor:
+                    break
+        return tuple(out)
+
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+        del now
+        for category in ("linear", "spot"):
+            # Realtime first (open orders).
+            query = f"category={category}&orderLinkId={client_order_id}"
             headers = self._sign(query)
             status, data = self._request("GET", f"/v5/order/realtime?{query}", headers=headers)
-            if status >= 400:
-                raise VenueAPIError(f"bybit open_orders HTTP {status}: {data}")
-            if isinstance(data, dict) and data.get("retCode", 0) != 0:
-                raise VenueAPIError(f"bybit open_orders error: {data.get('retMsg')}")
-            result = data.get("result", {}) if isinstance(data, dict) else {}
-            for o in result.get("list", []) or []:
-                out.append(
-                    VenueOrderView(
-                        client_order_id=str(o.get("orderLinkId") or o.get("orderId", "")),
-                        venue_order_id=str(o.get("orderId", "")),
-                        state="ACKNOWLEDGED",
-                        quantity=Decimal(str(o.get("qty", "0"))),
-                        filled_quantity=Decimal(str(o.get("cumExecQty", "0"))),
-                        symbol=str(o.get("symbol", "")),
-                        order_type=str(o.get("orderType", "market")).lower(),
-                        reduce_only=bool(o.get("reduceOnly", False)),
-                    )
-                )
-        return tuple(out)
+            if status < 400 and isinstance(data, dict) and data.get("retCode", 0) == 0:
+                result = data.get("result", {}) or {}
+                for o in result.get("list", []) or []:
+                    view = self._bybit_view(o, client_order_id)
+                    if view is not None:
+                        return view
+            # Fall back to order history with pagination.
+            cursor = ""
+            while True:
+                q = f"category={category}&orderLinkId={client_order_id}"
+                if cursor:
+                    q += f"&cursor={cursor}"
+                headers = self._sign(q)
+                status, data = self._request("GET", f"/v5/order/history?{q}", headers=headers)
+                if status >= 400 or not (isinstance(data, dict) and data.get("retCode", 0) == 0):
+                    break
+                result = data.get("result", {}) or {}
+                for o in result.get("list", []) or []:
+                    view = self._bybit_view(o, client_order_id)
+                    if view is not None:
+                        return view
+                cursor = str(result.get("nextPageCursor", "") or "")
+                if not cursor:
+                    break
+        return None
+
+    def _bybit_view(self, o: dict[str, Any], client_order_id: str) -> VenueOrderView | None:
+        oid = str(o.get("orderId", ""))
+        if not oid:
+            return None
+        cid = str(o.get("orderLinkId") or client_order_id)
+        if cid != client_order_id:
+            return None
+        qty = Decimal(str(o.get("qty", "0")))
+        filled = Decimal(str(o.get("cumExecQty", "0")))
+        avg = _dec_or_none(o.get("avgPrice"))
+        return VenueOrderView(
+            client_order_id=cid,
+            venue_order_id=oid,
+            state=_bybit_state(str(o.get("orderStatus", "New"))),
+            quantity=qty,
+            filled_quantity=filled,
+            symbol=str(o.get("symbol", "")),
+            order_type=str(o.get("orderType", "market")).lower(),
+            reduce_only=bool(o.get("reduceOnly", False)),
+            avg_filled_price=avg,
+        )
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         del account_ref
@@ -687,3 +767,23 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                 )
             )
         return tuple(out)
+
+
+def _bybit_state(status: str) -> str:
+    s = status.strip().lower().replace(" ", "").replace("_", "")
+    if s == "filled":
+        return "FILLED"
+    if s in {"partiallyfilled", "partiallyfilledcanceled"}:
+        return "PARTIALLY_FILLED"
+    if s in {"cancelled", "rejected", "deactivated", "canceled"}:
+        return "REJECTED"
+    return "ACKNOWLEDGED"
+
+
+def _dec_or_none(value: Any) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(str(value))
+    except Exception:
+        return None

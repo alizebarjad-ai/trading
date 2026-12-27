@@ -240,3 +240,138 @@ def test_timeout_raises_venue_timeout() -> None:
         with pytest.raises(VenueTimeout):
             adapter.connected() is False
             adapter.open_orders("acct")
+
+
+def test_get_order_partial_fill_from_realtime() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "realtime" in req.full_url:
+            return _resp(
+                {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "orderId": "BY-20",
+                                "orderLinkId": "cid-20",
+                                "qty": "1.0",
+                                "cumExecQty": "0.3",
+                                "symbol": "BTCUSD",
+                                "orderType": "Limit",
+                                "orderStatus": "PartiallyFilled",
+                                "avgPrice": "50000",
+                            }
+                        ]
+                    },
+                }
+            )
+        return _resp({"retCode": 0, "result": {"list": [], "nextPageCursor": ""}})
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-20", now=NOW)
+    assert view is not None
+    assert view.state == "PARTIALLY_FILLED"
+    assert view.filled_quantity == Decimal("0.3")
+    assert view.avg_filled_price == Decimal("50000")
+
+
+def test_get_order_full_fill_from_history() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "realtime" in req.full_url:
+            return _resp({"retCode": 0, "result": {"list": []}})
+        assert "history" in req.full_url
+        return _resp(
+            {
+                "retCode": 0,
+                "result": {
+                    "list": [
+                        {
+                            "orderId": "BY-21",
+                            "orderLinkId": "cid-21",
+                            "qty": "0.5",
+                            "cumExecQty": "0.5",
+                            "symbol": "BTCUSD",
+                            "orderType": "Market",
+                            "orderStatus": "Filled",
+                            "avgPrice": "50100",
+                        }
+                    ],
+                    "nextPageCursor": "",
+                },
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-21", now=NOW)
+    assert view is not None
+    assert view.state == "FILLED"
+    assert view.filled_quantity == Decimal("0.5")
+
+
+def test_get_order_pagination() -> None:
+    adapter = _make_adapter()
+    calls: list[str] = []
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        calls.append(req.full_url)
+        if "realtime" in req.full_url:
+            return _resp({"retCode": 0, "result": {"list": []}})
+        if "cursor=abc" in req.full_url:
+            return _resp(
+                {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "orderId": "BY-22",
+                                "orderLinkId": "cid-22",
+                                "qty": "1.0",
+                                "cumExecQty": "1.0",
+                                "symbol": "BTCUSD",
+                                "orderType": "Market",
+                                "orderStatus": "Filled",
+                            }
+                        ],
+                        "nextPageCursor": "",
+                    },
+                }
+            )
+        return _resp(
+            {
+                "retCode": 0,
+                "result": {"list": [], "nextPageCursor": "abc"},
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-22", now=NOW)
+    assert view is not None
+    assert view.venue_order_id == "BY-22"
+    assert any("cursor=abc" in u for u in calls)
+
+
+def test_get_order_returns_none_when_not_found() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "realtime" in req.full_url:
+            return _resp({"retCode": 0, "result": {"list": []}})
+        return _resp({"retCode": 0, "result": {"list": [], "nextPageCursor": ""}})
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-missing", now=NOW)
+    assert view is None
+
+
+def test_get_order_timeout_raises() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        raise urllib.error.URLError("timeout")
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(VenueTimeout):
+            adapter.get_order("cid-t", now=NOW)
