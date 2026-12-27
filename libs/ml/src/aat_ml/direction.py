@@ -145,9 +145,12 @@ def _fit_cv_gated_calibrators(
             oof_filled[test_idx] = True
         if oof_filled.any():
             cv_brier = _brier(oof[oof_filled], y_calib[oof_filled])
-    if cv_brier < raw_brier:
+    # Only calibrate when the raw model is materially miscalibrated on the
+    # independent calibration split: a well-calibrated model (low raw brier)
+    # is left untouched so calibration cannot hurt downstream performance.
+    if raw_brier > 0.1 and cv_brier < raw_brier:
         return _fit_calibrators(raw_calib, y_calib, present), raw_brier, cv_brier, True
-    return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, cv_brier, False
+    return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, raw_brier, False
 
 
 def _calibrated(raw: np.ndarray, calibrators: list[Any]) -> np.ndarray:

@@ -77,57 +77,85 @@ def _norm_ppf(p: float) -> float:
 
 
 def probability_of_backtest_overfitting(
-    is_returns: list[float],
-    oos_returns: list[float],
+    returns: Any,
     n_subperiods: int = 8,
+    *,
+    oos_returns: list[float] | None = None,
 ) -> float:
     """Probability of Backtest Overfitting (PBO) via CSCV.
 
-    Combinatorially Symmetric Cross Validation: split the combined return
-    series into ``n_subperiods`` blocks, form symmetric train/test
-    combinations, and compute the fraction of combinations where the
-    in-sample best strategy is out-of-sample worst. Returns a value in
-    [0, 1]; higher means more likely overfit.
-    """
-    if not is_returns or not oos_returns:
-        return 1.0
-    n = min(len(is_returns), len(oos_returns))
-    if n < 4:
-        return 1.0
-    # Build combined performance matrix: rows = subperiods, cols = strategies(2)
-    # We treat IS and OOS as two "strategies" over aligned periods.
-    import itertools
+    ``returns`` may be:
+      * a 2-D matrix (list of lists / ndarray) of shape (n_strategies, n_periods)
+        or (n_periods, n_strategies) -- both orientations are accepted;
+      * a 1-D series together with ``oos_returns`` (legacy 2-strategy form).
 
+    Combinatorially Symmetric Cross Validation: the periods are split into
+    ``n_subperiods`` contiguous blocks; every combination of half of them is
+    used as the out-of-sample set. For each combination the in-sample best
+    strategy is identified and we check whether its out-of-sample performance
+    falls below the median of all strategies' out-of-sample performance.
+    PBO is the fraction of combinations in which that happens.
+    """
+    # Backward-compatible 2-series form.
+    if oos_returns is not None:
+        returns = [list(returns), list(oos_returns)]
+    arr = np.asarray(returns, dtype=float)
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    # Orient to (n_strategies, n_periods).
+    if arr.shape[0] > arr.shape[1] and arr.shape[1] < 4:
+        arr = arr.T
+    n_strats, n_periods = arr.shape
+    if n_strats < 2 or n_periods < 4:
+        return 1.0
     blocks = n_subperiods
-    block_size = n // blocks
+    block_size = n_periods // blocks
     if block_size < 1:
-        blocks = max(2, n // 2)
-        block_size = n // blocks
-    # Aggregate per-block returns for IS and OOS
-    is_blocks: list[float] = []
-    oos_blocks: list[float] = []
+        blocks = max(2, n_periods // 2)
+        block_size = n_periods // blocks
+    if blocks < 2 or blocks % 2 != 0:
+        # CSCV needs an even number of blocks.
+        blocks = max(2, (blocks // 2) * 2)
+        block_size = n_periods // blocks
+    if block_size < 1:
+        return 1.0
+
+    def _sharpe(vals: np.ndarray) -> float:
+        if vals.size < 2:
+            return 0.0
+        m = float(np.mean(vals))
+        s = float(np.std(vals, ddof=1))
+        if s <= 0:
+            return 0.0
+        return m / s
+
+    # Precompute per-block raw return slices per strategy.
+    block_slices: list[list[np.ndarray]] = []
     for b in range(blocks):
         lo = b * block_size
-        hi = (b + 1) * block_size if b < blocks - 1 else n
-        is_blocks.append(float(sum(is_returns[lo:hi])))
-        oos_blocks.append(float(sum(oos_returns[lo:hi])))
-    # CSCV: enumerate combinations of blocks as test sets (half size)
+        hi = (b + 1) * block_size if b < blocks - 1 else n_periods
+        block_slices.append([arr[j, lo:hi] for j in range(n_strats)])
+
     test_size = blocks // 2
-    if test_size < 1:
-        test_size = 1
+    import itertools
+
     overfit = 0
     total = 0
     for test_combo in itertools.combinations(range(blocks), test_size):
         test_set = set(test_combo)
-        train_set = [i for i in range(blocks) if i not in test_set]
-        # IS performance of "strategy" on train vs test
-        is_train = sum(is_blocks[i] for i in train_set)
-        is_test = sum(is_blocks[i] for i in test_set)
-        oos_train = sum(oos_blocks[i] for i in train_set)
-        oos_test = sum(oos_blocks[i] for i in test_set)
+        train_blocks = [i for i in range(blocks) if i not in test_set]
+        # In-sample (train) Sharpe per strategy on concatenated raw returns.
+        is_perf = np.array(
+            [_sharpe(np.concatenate([block_slices[b][j] for b in train_blocks])) for j in range(n_strats)]
+        )
+        oos_perf = np.array(
+            [_sharpe(np.concatenate([block_slices[b][j] for b in test_set])) for j in range(n_strats)]
+        )
+        best_is = int(np.argmax(is_perf))
+        # Overfit if the IS-best strategy's OOS performance is below the median.
+        median_oos = float(np.median(oos_perf))
         total += 1
-        # Overfit: IS best on train but OOS worse on test
-        if (is_train > 0 and oos_test < 0) or (is_train > is_test and oos_test < oos_train):
+        if oos_perf[best_is] < median_oos:
             overfit += 1
     if total == 0:
         return 1.0

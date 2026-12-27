@@ -251,20 +251,33 @@ def _load_kill_switches(conn: Connection) -> tuple[KillSwitch, ...]:
     )
 
 
-def _load_spread_bps(conn: Connection, instrument_id: UUID, now: datetime) -> Decimal | None:
-    """Latest spread in basis points visible at `now`, if a spreads table exists."""
+def _load_spread(
+    conn: Connection, instrument_id: UUID, now: datetime
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, datetime | None]:
+    """Latest bid/ask/spread_ts/spread_bps visible at `now`, if a spreads table exists."""
     exists = conn.execute(text("SELECT to_regclass('market_data.spreads')")).scalar()
     if exists is None:
-        return None
-    value = conn.execute(
-        text(
-            "SELECT spread_bps FROM market_data.spreads "
-            "WHERE instrument_id = :iid AND ts <= :now AND received_at <= :now "
-            "ORDER BY ts DESC LIMIT 1"
-        ),
-        {"iid": str(instrument_id), "now": _as_utc(now)},
-    ).scalar()
-    return Decimal(str(value)) if value is not None else None
+        return (None, None, None, None)
+    row = (
+        conn.execute(
+            text(
+                "SELECT bid, ask, spread_bps, ts FROM market_data.spreads "
+                "WHERE instrument_id = :iid AND ts <= :now AND received_at <= :now "
+                "ORDER BY ts DESC LIMIT 1"
+            ),
+            {"iid": str(instrument_id), "now": _as_utc(now)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return (None, None, None, None)
+    return (
+        Decimal(str(row["bid"])) if row["bid"] is not None else None,
+        Decimal(str(row["ask"])) if row["ask"] is not None else None,
+        Decimal(str(row["spread_bps"])) if row["spread_bps"] is not None else None,
+        _as_utc(row["ts"]) if row["ts"] is not None else None,
+    )
 
 
 def _latest_close(conn: Connection, instrument_id: str, now: datetime) -> Decimal | None:
@@ -556,6 +569,7 @@ def load_risk_context(
         correlation_cluster = _load_correlation_cluster(
             conn, intent.instrument_id, str(inst_row["symbol"]), timeframe, now_utc
         )
+        bid, ask, spread_bps, spread_ts = _load_spread(conn, intent.instrument_id, now_utc)
         instrument = InstrumentInfo(
             symbol=str(inst_row["symbol"]),
             asset_class=str(inst_row["asset_class"]),
@@ -564,8 +578,11 @@ def load_risk_context(
             lot_step=Decimal(str(inst_row["lot_step"])),
             min_notional=Decimal(str(inst_row["min_notional"])),
             tradable=bool(inst_row["tradable"]),
-            spread_bps=_load_spread_bps(conn, intent.instrument_id, now_utc),
+            spread_bps=spread_bps,
             avg_bar_volume=avg_volume,
+            bid=bid,
+            ask=ask,
+            spread_ts=spread_ts,
         )
     start_equity = Decimal(str(daily["start_equity"]))
     realized = Decimal(str(daily["realized_pnl"]))

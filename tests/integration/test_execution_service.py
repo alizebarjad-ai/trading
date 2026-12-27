@@ -81,8 +81,8 @@ class ScriptedAdapter:
         fill = VenueFill(venue_fill_id=f"{venue_id}-fill", quantity=request.quantity, price=price)
         return VenueAck(venue_order_id=venue_id, state="FILLED", fill=fill)
 
-    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
-        del client_order_id, now
+    def cancel(self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None) -> bool:
+        del client_order_id, now, venue_order_id
         return False
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:

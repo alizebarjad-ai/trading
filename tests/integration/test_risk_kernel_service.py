@@ -84,6 +84,14 @@ def _seed_market(engine: Engine) -> None:
             ),
             {"iid": AAPL_ID, "ts": BAR_TS, "rid": ingest_run_id, "received": BAR_TS},
         )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.spreads (spread_id, instrument_id, ts, bid, ask, spread_bps, received_at) "
+                "VALUES (gen_random_uuid(), :iid, :ts, 149.985, 150.015, 2, :received) "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"iid": AAPL_ID, "ts": BAR_TS, "received": BAR_TS},
+        )
 
 
 def _seed_regime(engine: Engine, *, regime: str = "bull") -> None:

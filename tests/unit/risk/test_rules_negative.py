@@ -318,12 +318,32 @@ def test_r018_liquidity_spread_and_participation() -> None:
     policy = make_policy()
     # boundary: spread == max passes
     ev_ok = evaluate_rules(
-        make_intent(), policy, make_ctx(instrument=make_instrument(spread_bps=Decimal("10")))
+        make_intent(),
+        policy,
+        make_ctx(
+            instrument=make_instrument(
+                spread_bps=Decimal("10"),
+                bid=Decimal("149.925"),
+                ask=Decimal("150.075"),
+                spread_ts=BAR_TS,
+            )
+        ),
     )
     assert check_result(ev_ok, "R018") == "pass"
     # spread above max -> reject
     assert_reject(
-        evaluate_rules(make_intent(), policy, make_ctx(instrument=make_instrument(spread_bps=Decimal("11")))),
+        evaluate_rules(
+            make_intent(),
+            policy,
+            make_ctx(
+                instrument=make_instrument(
+                    spread_bps=Decimal("11"),
+                    bid=Decimal("149.9175"),
+                    ask=Decimal("150.0825"),
+                    spread_ts=BAR_TS,
+                )
+            ),
+        ),
         "R018",
     )
     # participation: 83 shares > 1% of 100 volume -> reject

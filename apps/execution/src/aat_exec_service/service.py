@@ -126,8 +126,12 @@ def create_app(
                     pass
                 while True:
                     await asyncio.sleep(max(1, int(reconciliation_interval_s)))
-                    with contextlib.suppress(Exception):
+                    try:
                         runner.run_reconciliation(now=clock())
+                        app.state.ready = True
+                    except Exception as exc:
+                        app.state.ready = False
+                        app.state.last_reconciliation_error = str(exc)
                     try:
                         from sqlalchemy import text
 

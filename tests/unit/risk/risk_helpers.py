@@ -39,6 +39,9 @@ def make_instrument(**overrides: Any) -> InstrumentInfo:
         "tradable": True,
         "spread_bps": Decimal("2"),
         "avg_bar_volume": Decimal("5000000"),
+        "bid": Decimal("149.985"),
+        "ask": Decimal("150.015"),
+        "spread_ts": BAR_TS,
     }
     data.update(overrides)
     return InstrumentInfo(**data)

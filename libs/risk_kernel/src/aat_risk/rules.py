@@ -194,15 +194,28 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         pass_check("R012", r012_inputs)
 
         # R018 LIQUIDITY_SPREAD (exit path checks the spread only)
-        # Spread must exist, be fresh, and bid<ask.
+        # Bid, ask, timestamp and spread must all be present and valid.
         if inst.spread_bps is None:
             return reject("R018", {"spread_bps": None}, "R018_NO_SPREAD")
-        if inst.bid is not None and inst.ask is not None and not (inst.bid < inst.ask):
+        if inst.bid is None or inst.ask is None:
+            return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NO_BOOK")
+        if not (inst.bid < inst.ask):
             return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_INVALID_BOOK")
-        if inst.spread_ts is not None and (ctx.now - inst.spread_ts).total_seconds() > 60:
-            return reject(
-                "R018", {"spread_age_s": (ctx.now - inst.spread_ts).total_seconds()}, "R018_STALE_SPREAD"
-            )
+        if inst.spread_ts is None:
+            return reject("R018", {"spread_ts": None}, "R018_NO_SPREAD_TS")
+        spread_age = (ctx.now - inst.spread_ts).total_seconds()
+        if spread_age > policy.max_spread_age_s:
+            return reject("R018", {"spread_age_s": spread_age}, "R018_STALE_SPREAD")
+        # Consistency: computed spread from bid/ask vs reported spread_bps.
+        mid = (inst.bid + inst.ask) / Decimal("2")
+        if mid > 0:
+            computed_bps = (inst.ask - inst.bid) / mid * Decimal("10000")
+            if abs(computed_bps - inst.spread_bps) > Decimal("1"):
+                return reject(
+                    "R018",
+                    {"computed_bps": str(computed_bps), "spread_bps": str(inst.spread_bps)},
+                    "R018_SPREAD_MISMATCH",
+                )
         if inst.spread_bps > policy.max_spread_bps:
             return reject(
                 "R018",
@@ -467,10 +480,19 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
     }
     if inst.spread_bps is None:
         return reject("R018", r018_inputs, "R018_NO_SPREAD")
-    if inst.bid is not None and inst.ask is not None and not (inst.bid < inst.ask):
+    if inst.bid is None or inst.ask is None:
+        return reject("R018", r018_inputs, "R018_NO_BOOK")
+    if not (inst.bid < inst.ask):
         return reject("R018", r018_inputs, "R018_INVALID_BOOK")
-    if inst.spread_ts is not None and (ctx.now - inst.spread_ts).total_seconds() > 60:
+    if inst.spread_ts is None:
+        return reject("R018", r018_inputs, "R018_NO_SPREAD_TS")
+    if (ctx.now - inst.spread_ts).total_seconds() > policy.max_spread_age_s:
         return reject("R018", r018_inputs, "R018_STALE_SPREAD")
+    mid = (inst.bid + inst.ask) / Decimal("2")
+    if mid > 0:
+        computed_bps = (inst.ask - inst.bid) / mid * Decimal("10000")
+        if abs(computed_bps - inst.spread_bps) > Decimal("1"):
+            return reject("R018", r018_inputs, "R018_SPREAD_MISMATCH")
     if inst.spread_bps > policy.max_spread_bps:
         return reject("R018", r018_inputs, "R018_SPREAD")
     if (

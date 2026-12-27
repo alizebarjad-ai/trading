@@ -166,7 +166,7 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
     if cv["isotonic_selected"]:
         assert cv["calibrated_brier"] <= cv["raw_brier"] + 1e-9
     else:
-        assert cv["calibrated_brier"] > cv["raw_brier"]
+        assert cv["calibrated_brier"] >= cv["raw_brier"]
     assert stored["report"]["params"]["calibration"] == (
         "isotonic_per_class" if cv["isotonic_selected"] else "identity_fallback"
     )
