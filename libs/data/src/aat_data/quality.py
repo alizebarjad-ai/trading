@@ -71,3 +71,10 @@ def assess_bars(
 
 def count_negative_spreads(spreads: Iterable[Decimal]) -> int:
     return sum(1 for spread in spreads if spread < 0)
+
+
+def is_stale(last_ts: datetime, now: datetime, *, max_age_seconds: int) -> bool:
+    """True when ``last_ts`` is older than ``max_age_seconds`` relative to ``now``."""
+    a = last_ts if last_ts.tzinfo is not None else last_ts.replace(tzinfo=UTC)
+    b = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    return (b - a).total_seconds() > max_age_seconds
