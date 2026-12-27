@@ -54,15 +54,16 @@ def walk_forward_windows(
     test_months: int = 6,
     step_months: int = 6,
     n_windows: int = 4,
+    embargo_days: int = 0,
 ) -> Iterator[WalkForwardWindow]:
     """Yield rolling windows shifted by ``step_months``."""
     cursor = start
     for _ in range(n_windows):
         train_start = cursor
         train_end = _add_months(train_start, train_months) - timedelta(days=1)
-        validation_start = train_end + timedelta(days=1)
+        validation_start = train_end + timedelta(days=1 + embargo_days)
         validation_end = _add_months(validation_start, validation_months) - timedelta(days=1)
-        test_start = validation_end + timedelta(days=1)
+        test_start = validation_end + timedelta(days=1 + embargo_days)
         test_end = _add_months(test_start, test_months) - timedelta(days=1)
         yield WalkForwardWindow(
             train_start=train_start,
