@@ -1,5 +1,3 @@
-import pytest
-
 from aat_strategy_lab.market_structure import (
     detect_liquidity_sweep,
     equal_highs_lows,
