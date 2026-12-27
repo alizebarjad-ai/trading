@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from aat_exec.adapter import (
@@ -427,12 +428,36 @@ class KrakenPaperAdapter(_BaseHttpAdapter):
         api_secret: str | None = None,
         base_url: str = "https://api.kraken.com",
         timeout_s: float = 10.0,
+        state_path: str | Path | None = None,
     ) -> None:
         super().__init__(timeout_s=timeout_s)
         self._api_key = api_key or os.environ.get("KRAKEN_API_KEY", "")
         self._api_secret = api_secret or os.environ.get("KRAKEN_API_SECRET", "")
         self._base = base_url
+        self._state_path = Path(state_path) if state_path is not None else None
         self._client_txids: dict[str, str] = {}
+        self._load_state()
+
+    def _load_state(self) -> None:
+        if self._state_path is None or not self._state_path.exists():
+            return
+        try:
+            data = _json.loads(self._state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict):
+            self._client_txids = {str(k): str(v) for k, v in data.items()}
+
+    def _persist_state(self) -> None:
+        if self._state_path is None:
+            return
+        try:
+            self._state_path.parent.mkdir(parents=True, exist_ok=True)
+            self._state_path.write_text(
+                _json.dumps(self._client_txids, sort_keys=True), encoding="utf-8"
+            )
+        except OSError:
+            return
 
     def _base_url(self) -> str:
         return self._base
@@ -499,6 +524,7 @@ class KrakenPaperAdapter(_BaseHttpAdapter):
         txids = result.get("txid") or []
         venue_order_id = str(txids[0]) if txids else request.client_order_id
         self._client_txids[request.client_order_id] = venue_order_id
+        self._persist_state()
         state = "ACKNOWLEDGED"
         descr = result.get("descr", {})
         if descr.get("order") and "filled" in str(descr.get("order", "")).lower():
