@@ -24,7 +24,7 @@ from sqlalchemy import Engine, text
 
 from aat_ml.direction import train_direction_model
 from aat_ml.regime import train_regime_hmm
-from aat_ml.registry import save_evaluation, save_model
+from aat_ml.registry import activate_model, passes_acceptance_gate, save_evaluation, save_model
 
 REGIME_MODEL_NAME = "regime_hmm"
 DIRECTION_MODEL_NAME = "direction_lgbm"
@@ -84,6 +84,7 @@ def train_symbol(
             instrument_id=instrument_id,
             timeframe=timeframe,
         )
+        activate_model(engine, model_id=rec.model_id, force=True)
         entry["regime_hmm"] = {
             "model_id": rec.model_id,
             "version": rec.version,
@@ -115,6 +116,8 @@ def train_symbol(
             n_calibration=lgbm.n_calibration,
             n_test=lgbm.n_test,
         )
+        if passes_acceptance_gate(lgbm.metrics):
+            activate_model(engine, model_id=rec.model_id, metrics=lgbm.metrics)
         entry["direction_lgbm"] = {
             "model_id": rec.model_id,
             "version": rec.version,

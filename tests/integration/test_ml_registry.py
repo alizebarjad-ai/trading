@@ -18,6 +18,7 @@ from aat_ml.direction import predict_direction, train_direction_model
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
+    activate_model,
     latest_evaluation,
     load_active_model,
     save_evaluation,
@@ -103,6 +104,7 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         timeframe="1d",
     )
     assert first.version == 1 and second.version == 2
+    activate_model(engine, model_id=second.model_id)
     loaded = load_active_model(engine, name="regime_hmm", instrument_id=BTC_ID, timeframe="1d")
     assert loaded is not None
     record, artifact = loaded
@@ -128,6 +130,7 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         artifact=hmm.model_bytes,
         timeframe="1d",
     )
+    activate_model(engine, model_id=glob.model_id)
     fallback = ModelStore(engine).get_active("regime_hmm", "0194a0b1-0000-7000-8000-000000000101", "1d")
     assert fallback is not None and fallback[0].model_id == glob.model_id
     # instrument-specific still wins for BTC
@@ -167,6 +170,7 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
     assert stored["report"]["params"]["calibration"] == (
         "isotonic_per_class" if cv["isotonic_selected"] else "identity_fallback"
     )
+    activate_model(engine, model_id=rec.model_id, metrics=direction.metrics)
     loaded_dir = load_active_model(engine, name="direction_lgbm", instrument_id=BTC_ID, timeframe="1d")
     assert loaded_dir is not None
     d, probs = predict_direction(loaded_dir[1], bars)

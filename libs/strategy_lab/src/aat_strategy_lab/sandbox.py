@@ -140,7 +140,10 @@ def instantiate_strategy(source: str, params: dict[str, Any]) -> Any:
     except Exception as exc:
         raise SandboxError(f"strategy init failed: {type(exc).__name__}: {exc}") from exc
 
-def _worker(source: str, params: dict[str, Any], ctx: dict[str, Any], queue: multiprocessing.Queue[Any]) -> None:
+
+def _worker(
+    source: str, params: dict[str, Any], ctx: dict[str, Any], queue: multiprocessing.Queue[Any]
+) -> None:
     try:
         cls = compile_strategy(source)
         strategy = cls(params)
@@ -150,7 +153,9 @@ def _worker(source: str, params: dict[str, Any], ctx: dict[str, Any], queue: mul
         queue.put(("error", f"{type(exc).__name__}: {exc}"))
 
 
-def run_strategy_bar(source: str, params: dict[str, Any], ctx: dict[str, Any], *, timeout_s: float = 5.0) -> Any:
+def run_strategy_bar(
+    source: str, params: dict[str, Any], ctx: dict[str, Any], *, timeout_s: float = 5.0
+) -> Any:
     """Execute one strategy bar in a separate process with a hard timeout."""
     queue: multiprocessing.Queue[Any] = multiprocessing.Queue()
     proc = multiprocessing.Process(target=_worker, args=(source, params, ctx, queue), daemon=True)

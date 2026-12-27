@@ -22,7 +22,8 @@ def compute_strength(
         if len(bars) < lookback + 1:
             continue
         base, quote = pair[:3], pair[3:6]
-        change = float(bars[-1]["close"]) - float(bars[-lookback - 1]["close"])
+        prev_close = float(bars[-lookback - 1]["close"])
+        change = (float(bars[-1]["close"]) / prev_close - 1.0) if prev_close != 0 else 0.0
         for ccy, sign in ((base, 1.0), (quote, -1.0)):
             scores[ccy] = scores.get(ccy, 0.0) + sign * change
             counts[ccy] = counts.get(ccy, 0) + 1

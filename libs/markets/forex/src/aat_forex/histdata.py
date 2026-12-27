@@ -74,37 +74,42 @@ def parse_m1_csv(text: str) -> HistDataM1Result:
         if len(row) < 5:
             skipped += 1
             continue
+        # Detect layout by whether the first column alone parses as a timestamp.
+        ts_open: datetime | None = None
+        single = False
         try:
-            ts_open = _parse_ts(f"{row[0]} {row[1]}" if len(row[0].split()) == 1 and " " not in row[0] else row[0])
+            ts_open = _parse_ts(row[0])
+            single = True
         except ValueError:
-            # Maybe date and time are in separate columns already combined above failed.
-            try:
-                ts_open = _parse_ts(f"{row[0]} {row[1]}")
-            except ValueError:
+            single = False
+        if single:
+            # DateTime, O, H, L, C, [Volume]
+            if len(row) < 5:
                 skipped += 1
                 continue
-        # Support both "DateTime,Open,..." (single timestamp col) and "Date,Time,Open,...".
-        # Detect layout by column count.
-        if len(row) >= 6:
-            # Date, Time, O, H, L, C, [Volume]
-            o = _decimal(row[2])
-            h = _decimal(row[3])
-            low = _decimal(row[4])
-            c = _decimal(row[5])
-            volume = _decimal(row[6]) if len(row) >= 7 else None
-            ts_open = _parse_ts(f"{row[0]} {row[1]}")
-        else:
-            # DateTime, O, H, L, C, [Volume]
             o = _decimal(row[1])
             h = _decimal(row[2])
             low = _decimal(row[3])
             c = _decimal(row[4])
             volume = _decimal(row[5]) if len(row) >= 6 else None
-            ts_open = _parse_ts(row[0])
-        if o is None or h is None or low is None or c is None:
+        else:
+            # Date, Time, O, H, L, C, [Volume]
+            try:
+                ts_open = _parse_ts(f"{row[0]} {row[1]}")
+            except ValueError:
+                skipped += 1
+                continue
+            if len(row) < 7:
+                skipped += 1
+                continue
+            o = _decimal(row[2])
+            h = _decimal(row[3])
+            low = _decimal(row[4])
+            c = _decimal(row[5])
+            volume = _decimal(row[6]) if len(row) >= 7 else None
+        if ts_open is None or o is None or h is None or low is None or c is None:
             skipped += 1
             continue
-        assert o is not None and h is not None and low is not None and c is not None
         close_ts = ts_open + timedelta(minutes=1)
         bars.append(Bar(ts=to_utc(close_ts), open=o, high=h, low=low, close=c, volume=volume))
     return HistDataM1Result(bars=bars, invalid_skipped=skipped)

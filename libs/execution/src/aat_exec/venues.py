@@ -453,9 +453,7 @@ class KrakenPaperAdapter(_BaseHttpAdapter):
             return
         try:
             self._state_path.parent.mkdir(parents=True, exist_ok=True)
-            self._state_path.write_text(
-                _json.dumps(self._client_txids, sort_keys=True), encoding="utf-8"
-            )
+            self._state_path.write_text(_json.dumps(self._client_txids, sort_keys=True), encoding="utf-8")
         except OSError:
             return
 

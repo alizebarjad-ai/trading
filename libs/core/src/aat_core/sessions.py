@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -19,6 +19,7 @@ def _us_market_holiday(day) -> bool:  # type: ignore[no-untyped-def]
 
     d = day if not isinstance(day, datetime) else day.date()
     year = d.year
+
     # Fixed-date holidays (observed weekday).
     def _observed(month: int, day_of_month: int) -> date:
         base = date(year, month, day_of_month)
@@ -30,10 +31,16 @@ def _us_market_holiday(day) -> bool:  # type: ignore[no-untyped-def]
 
     if d == _observed(1, 1):
         return True
+    if d == _observed(6, 19):  # Juneteenth
+        return True
     if d == _observed(7, 4):
         return True
     if d == _observed(12, 25):
         return True
+    # Good Friday (Friday before Easter Sunday).
+    if d == _good_friday(year):
+        return True
+
     # Third Monday of January (MLK) and February (Presidents).
     def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
         first = date(year, month, 1)
@@ -49,6 +56,30 @@ def _us_market_holiday(day) -> bool:  # type: ignore[no-untyped-def]
     if d == _nth_weekday(year, 9, 0, 1):
         return True
     return d == _fourth_thursday(year, 11)
+
+
+def _easter_sunday(year: int) -> date:
+    from datetime import date
+
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    ell = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * ell) // 451
+    month = (h + ell - 7 * m + 114) // 31
+    day = ((h + ell - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+def _good_friday(year: int) -> date:
+    return _easter_sunday(year) - timedelta(days=2)
 
 
 def _last_monday(year: int, month: int) -> object:

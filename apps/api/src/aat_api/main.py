@@ -230,6 +230,7 @@ def create_app(
                 },
             )
         return await call_next(request)
+
     if repository is None:
         engine = engine or make_engine(cfg.database_url)
         repository = SqlCommandCenterRepository(engine)

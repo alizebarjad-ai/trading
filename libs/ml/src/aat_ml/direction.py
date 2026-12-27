@@ -111,7 +111,7 @@ def _fit_cv_gated_calibrators(
         folds = 0
     cv_brier = raw_brier
     if folds >= 2:
-        fold_id = np.arange(n) % folds
+        fold_id = np.minimum(folds - 1, (np.arange(n) * folds) // n)
         oof = np.zeros_like(raw_calib)
         for k in range(folds):
             test_mask = fold_id == k
@@ -307,7 +307,10 @@ def predict_direction(artifact: bytes, bars: list[Bar]) -> tuple[str, dict[str, 
     data = pickle.loads(artifact)
     model: Any = data["model"]
     calibrators: list[Any] = data["calibrators"]
-    df = labelled_frame(bars)
+    df = feature_frame(bars)
+    if df.is_empty():
+        raise ValueError("not enough bars for direction inference")
+    df = df.drop_nulls(subset=FEATURE_COLUMNS)
     if df.is_empty():
         raise ValueError("not enough bars for direction inference")
     x = df.select(FEATURE_COLUMNS).to_numpy().astype(float)[-1:]

@@ -51,7 +51,7 @@ def save_model(
     params: dict[str, Any] | None = None,
     instrument_id: str | None = None,
     timeframe: str | None = None,
-    activate: bool = True,
+    activate: bool = False,
 ) -> ModelRecord:
     """Store a new version of `name` (versions are global per name) and optionally activate it.
 
@@ -210,3 +210,74 @@ class ModelStore:
         self, name: str, instrument_id: str | None = None, timeframe: str | None = None
     ) -> tuple[ModelRecord, bytes] | None:
         return load_active_model(self._engine, name=name, instrument_id=instrument_id, timeframe=timeframe)
+
+
+def passes_acceptance_gate(metrics: dict[str, Any] | None) -> bool:
+    """Conservative acceptance gate for candidate models."""
+    if not metrics:
+        return True
+    bss = metrics.get("brier_skill_score")
+    if bss is not None and float(bss) <= 0.0:
+        return False
+    brier_cal = metrics.get("brier_calibrated")
+    brier_raw = metrics.get("brier_raw")
+    if brier_cal is not None and brier_raw is not None and float(brier_cal) > float(brier_raw) + 1e-9:
+        return False
+    acc = metrics.get("accuracy_calibrated")
+    return not (acc is not None and float(acc) <= 1.0 / 3.0)
+
+
+def activate_model(
+    engine: Engine,
+    *,
+    model_id: str,
+    metrics: dict[str, Any] | None = None,
+    force: bool = False,
+) -> ModelRecord:
+    """Activate a candidate model after (optionally) checking the acceptance gate."""
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "timeframe, params, active FROM ml.models WHERE model_id = :id"
+                ),
+                {"id": model_id},
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        raise ValueError(f"unknown model_id: {model_id}")
+    record = _record(row)
+    if metrics is None:
+        ev = latest_evaluation(engine, model_id=model_id)
+        if ev is not None:
+            metrics = ev.get("metrics")
+    if not force and not passes_acceptance_gate(metrics):
+        raise ValueError("model failed acceptance gate")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE ml.models SET active = FALSE "
+                "WHERE name = :n AND instrument_id IS NOT DISTINCT FROM :i "
+                "AND timeframe IS NOT DISTINCT FROM :tf"
+            ),
+            {"n": record.name, "i": record.instrument_id, "tf": record.timeframe},
+        )
+        conn.execute(
+            text("UPDATE ml.models SET active = TRUE WHERE model_id = :id"),
+            {"id": model_id},
+        )
+        row = (
+            conn.execute(
+                text(
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "timeframe, params, active FROM ml.models WHERE model_id = :id"
+                ),
+                {"id": model_id},
+            )
+            .mappings()
+            .one()
+        )
+    return _record(row)

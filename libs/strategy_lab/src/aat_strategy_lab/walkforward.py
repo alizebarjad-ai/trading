@@ -35,15 +35,25 @@ def run_walk_forward(
     trials_per_fold: int = 6,
     seed: int = 42,
     initial_equity: float = 10000.0,
+    label_horizon: int = 1,
+    embargo_bars: int = 0,
 ) -> dict[str, Any]:
     bounds = split_by_time(dataset.bars_by_symbol, n_folds + 1)
+    all_ts = sorted({b.ts for bars in dataset.bars_by_symbol.values() for b in bars})
     windows: list[dict[str, Any]] = []
     oos_trades: list[Any] = []
     oos_returns: list[float] = []
     is_returns: list[float] = []
     for fold in range(1, n_folds + 1):
-        train = slice_dataset(dataset, bounds[0][0], bounds[fold - 1][1])
-        test = slice_dataset(dataset, bounds[fold][0], bounds[fold][1])
+        test_start_idx = all_ts.index(bounds[fold][0])
+        train_end_idx = test_start_idx - max(1, label_horizon) - 1
+        if train_end_idx < 0:
+            raise ValueError("not enough bars to purge label horizon")
+        train_end = all_ts[train_end_idx]
+        embargoed_test_start_idx = min(len(all_ts) - 1, test_start_idx + max(0, embargo_bars))
+        test_start = all_ts[embargoed_test_start_idx]
+        train = slice_dataset(dataset, bounds[0][0], train_end)
+        test = slice_dataset(dataset, test_start, bounds[fold][1])
         opt = optimize_params(
             train.bars_by_symbol,
             source,
@@ -69,8 +79,8 @@ def run_walk_forward(
             {
                 "fold": fold,
                 "train_start": bounds[0][0].isoformat(),
-                "train_end": bounds[fold - 1][1].isoformat(),
-                "test_start": bounds[fold][0].isoformat(),
+                "train_end": train_end.isoformat(),
+                "test_start": test_start.isoformat(),
                 "test_end": bounds[fold][1].isoformat(),
                 "best_params": opt.best_params,
                 "train_return": train_ret,

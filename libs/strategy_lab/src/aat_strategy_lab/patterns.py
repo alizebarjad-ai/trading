@@ -29,9 +29,10 @@ def is_engulfing(prev: dict[str, Any], curr: dict[str, Any]) -> str | None:
     curr_body = abs(cc - co)
     if prev_body <= 0 or curr_body <= prev_body:
         return None
-    if po < pc and co > cc:
+    # Body must geometrically cover the previous body.
+    if po < pc and co > cc and co >= pc and cc <= po:
         return "bearish_engulfing"
-    if po > pc and co < cc:
+    if po > pc and co < cc and co <= pc and cc >= po:
         return "bullish_engulfing"
     return None
 

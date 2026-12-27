@@ -59,21 +59,17 @@ def parse_ticks_csv(text: str) -> TrueFXParseResult:
     if not rows:
         return TrueFXParseResult(bars=[], spreads=[], invalid_skipped=0)
     start = 0
-    if any("bid" in (c or "").lower() or "ask" in (c or "").lower() or "time" in (c or "").lower() for c in rows[0]):
+    if any(
+        "bid" in (c or "").lower() or "ask" in (c or "").lower() or "time" in (c or "").lower()
+        for c in rows[0]
+    ):
         start = 1
-    bars: list[Bar] = []
+    ticks: list[tuple[datetime, Decimal, Decimal]] = []
     spreads: list[Decimal] = []
     skipped = 0
     for row in rows[start:]:
         if not row or all(not c.strip() for c in row):
             continue
-        # Drop a leading symbol column if present.
-        numeric_candidates = [c for c in row if _decimal(c) is not None]
-        if len(numeric_candidates) < 2:
-            # Need at least bid and ask.
-            skipped += 1
-            continue
-        # Find timestamp column (first non-numeric).
         ts_value = None
         for c in row:
             try:
@@ -94,19 +90,34 @@ def parse_ticks_csv(text: str) -> TrueFXParseResult:
         if len(nums) < 2:
             skipped += 1
             continue
-        # bid/ask are the first two numeric columns; trailing columns are volume.
         bid = _decimal(nums[0])
         ask = _decimal(nums[1])
         if bid is None or ask is None:
             skipped += 1
             continue
+        ticks.append((ts, bid, ask))
         spreads.append(ask - bid)
-        # Aggregate each tick as a degenerate 1-minute bar on the bid price.
-        close_ts = ts.replace(second=0, microsecond=0) + timedelta(minutes=1)
-        bars.append(Bar(ts=to_utc(close_ts), open=bid, high=bid, low=bid, close=bid, volume=None))
-    # Deduplicate by ts keeping last.
-    by_ts: dict[datetime, Bar] = {b.ts: b for b in bars}
-    return TrueFXParseResult(bars=sorted(by_ts.values(), key=lambda b: b.ts), spreads=spreads, invalid_skipped=skipped)
+    ticks.sort(key=lambda item: item[0])
+    # Aggregate ticks into real OHLC 1-minute bars on the bid price.
+    groups: dict[datetime, list[Decimal]] = {}
+    for ts, bid, _ask in ticks:
+        minute = ts.replace(second=0, microsecond=0)
+        groups.setdefault(minute, []).append(bid)
+    bars: list[Bar] = []
+    for minute in sorted(groups):
+        bids = groups[minute]
+        close_ts = minute + timedelta(minutes=1)
+        bars.append(
+            Bar(
+                ts=to_utc(close_ts),
+                open=bids[0],
+                high=max(bids),
+                low=min(bids),
+                close=bids[-1],
+                volume=None,
+            )
+        )
+    return TrueFXParseResult(bars=bars, spreads=spreads, invalid_skipped=skipped)
 
 
 def negative_spread_count(spreads: Iterable[Decimal]) -> int:

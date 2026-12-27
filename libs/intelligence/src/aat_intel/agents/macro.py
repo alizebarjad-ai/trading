@@ -47,7 +47,17 @@ def _history(releases: list[Release]) -> dict[str, list[tuple[date, float, Relea
             continue
         out.setdefault(str(sid), []).append((day, float(val), rel))
     for sid in out:
-        out[sid].sort(key=lambda item: item[0])
+        # When several vintages exist for the same observation date, keep the
+        # one that was actually published/received earliest no later than as_of.
+        by_day: dict[date, tuple[date, float, Release]] = {}
+        for day, value, rel in out[sid]:
+            prev = by_day.get(day)
+            if prev is None or (rel.published_at, rel.received_at) > (
+                prev[2].published_at,
+                prev[2].received_at,
+            ):
+                by_day[day] = (day, value, rel)
+        out[sid] = sorted(by_day.values(), key=lambda item: item[0])
     return out
 
 

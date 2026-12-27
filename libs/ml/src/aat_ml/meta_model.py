@@ -1,4 +1,4 @@
-"""Simple meta-model combining multiple model scores."""
+"""Weighted signal aggregator (not a learned meta-model)."""
 
 from __future__ import annotations
 
