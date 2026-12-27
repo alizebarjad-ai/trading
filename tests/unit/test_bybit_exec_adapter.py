@@ -1,0 +1,242 @@
+"""Independent HTTP-mock tests for the Bybit execution adapter (no network)."""
+
+from __future__ import annotations
+
+import io
+import json
+import urllib.request
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from aat_exec.adapter import OrderRequest
+from aat_exec.instruments import GLOBAL_REGISTRY
+from aat_exec.venues import BybitTestnetAdapter, VenueTimeout
+
+NOW = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
+
+
+def _resp(payload: dict[str, Any], status: int = 200) -> Any:
+    class _R:
+        def __init__(self) -> None:
+            self.status = status
+
+        def read(self) -> bytes:
+            return json.dumps(payload).encode()
+
+        def __enter__(self) -> "_R":
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+    return _R()
+
+
+def _make_adapter() -> BybitTestnetAdapter:
+    return BybitTestnetAdapter(api_key="key", api_secret="secret", live=False)
+
+
+def test_submit_market_signs_post_body_and_sends_orderlinkid() -> None:
+    adapter = _make_adapter()
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["method"] = req.get_method()
+        captured["url"] = req.full_url
+        captured["body"] = json.loads(req.data.decode()) if req.data else None
+        captured["headers"] = dict(req.header_items())
+        return _resp({"retCode": 0, "result": {"orderId": "BY-1"}})
+
+    req = OrderRequest(
+        account_ref="acct",
+        client_order_id="cid-1",
+        symbol="BTC-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.5"),
+        reference_price=Decimal("50000"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.venue_order_id == "BY-1"
+    assert captured["method"] == "POST"
+    assert captured["url"].endswith("/v5/order/create")
+    assert captured["body"]["symbol"] == "BTCUSD"
+    assert captured["body"]["orderType"] == "Market"
+    assert captured["body"]["orderLinkId"] == "cid-1"
+    assert any(k.lower() == "x-bapi-sign" for k in captured["headers"])
+
+
+def test_submit_limit_sends_price_and_tif() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        body = json.loads(req.data.decode())
+        assert body["orderType"] == "Limit"
+        assert body["price"] == "50000"
+        assert body["timeInForce"] == "GTC"
+        return _resp({"retCode": 0, "result": {"orderId": "BY-2"}})
+
+    req = OrderRequest(
+        account_ref="acct",
+        client_order_id="cid-2",
+        symbol="BTC-USD",
+        side="buy",
+        order_type="limit",
+        quantity=Decimal("0.5"),
+        limit_price=Decimal("50000"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.venue_order_id == "BY-2"
+
+
+def test_submit_stop_market_sends_trigger_fields() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        body = json.loads(req.data.decode())
+        assert body["orderType"] == "Market"
+        assert body["triggerPrice"] == "51000"
+        assert body["triggerDirection"] == 1
+        assert body["triggerBy"] == "LastPrice"
+        return _resp({"retCode": 0, "result": {"orderId": "BY-3"}})
+
+    req = OrderRequest(
+        account_ref="acct",
+        client_order_id="cid-3",
+        symbol="BTC-USD",
+        side="buy",
+        order_type="stop",
+        quantity=Decimal("0.5"),
+        stop_price=Decimal("51000"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.venue_order_id == "BY-3"
+
+
+def test_submit_stop_limit_sends_price_and_trigger() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        body = json.loads(req.data.decode())
+        assert body["orderType"] == "Limit"
+        assert body["price"] == "50500"
+        assert body["triggerPrice"] == "51000"
+        return _resp({"retCode": 0, "result": {"orderId": "BY-4"}})
+
+    req = OrderRequest(
+        account_ref="acct",
+        client_order_id="cid-4",
+        symbol="BTC-USD",
+        side="buy",
+        order_type="stop_limit",
+        quantity=Decimal("0.5"),
+        stop_price=Decimal("51000"),
+        limit_price=Decimal("50500"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.venue_order_id == "BY-4"
+
+
+def test_submit_rejects_unknown_instrument() -> None:
+    adapter = _make_adapter()
+    req = OrderRequest(
+        account_ref="acct",
+        client_order_id="cid-x",
+        symbol="UNKNOWN-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.5"),
+    )
+    ack = adapter.submit(req, now=NOW)
+    assert ack.state == "REJECTED"
+    assert ack.reject_code == "MISSING_INSTRUMENT"
+
+
+def test_cancel_sends_symbol_and_category() -> None:
+    adapter = _make_adapter()
+    # seed cache
+    adapter._order_symbols["BY-5"] = "BTCUSD"
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["body"] = json.loads(req.data.decode()) if req.data else None
+        return _resp({"retCode": 0, "result": {}})
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ok = adapter.cancel("cid-5", now=NOW, venue_order_id="BY-5")
+    assert ok is True
+    assert captured["body"]["symbol"] == "BTCUSD"
+    assert captured["body"]["orderId"] == "BY-5"
+
+
+def test_open_orders_parses_partial_and_full_fills() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        assert "/v5/order/realtime" in req.full_url
+        if "category=spot" in req.full_url:
+            return _resp({"retCode": 0, "result": {"list": []}})
+        return _resp(
+            {
+                "retCode": 0,
+                "result": {
+                    "list": [
+                        {
+                            "orderId": "BY-10",
+                            "orderLinkId": "cid-10",
+                            "qty": "1.0",
+                            "cumExecQty": "0.4",
+                            "symbol": "BTCUSD",
+                            "orderType": "Limit",
+                            "reduceOnly": False,
+                        },
+                        {
+                            "orderId": "BY-11",
+                            "orderLinkId": "cid-11",
+                            "qty": "0.5",
+                            "cumExecQty": "0.5",
+                            "symbol": "BTCUSD",
+                            "orderType": "Market",
+                            "reduceOnly": False,
+                        },
+                    ]
+                },
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        orders = adapter.open_orders("acct")
+    assert len(orders) == 2
+    assert orders[0].filled_quantity == Decimal("0.4")
+    assert orders[1].filled_quantity == Decimal("0.5")
+
+
+def test_api_error_is_raised_not_swallowed() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({"retCode": 10001, "retMsg": "invalid"}, status=400)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(Exception):
+            adapter.open_orders("acct")
+
+
+def test_timeout_raises_venue_timeout() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        raise urllib.error.URLError("timeout")
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(VenueTimeout):
+            adapter.connected() is False
+            adapter.open_orders("acct")

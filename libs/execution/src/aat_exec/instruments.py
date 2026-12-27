@@ -79,7 +79,7 @@ def _spec(
 
 # Forex standard: 1 lot = 100,000 units
 _FOREX_CONTRACT = "100000"
-_FOREX_CAPS = ("market", "limit", "stop", "reduce_only")
+_FOREX_CAPS = ("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only")
 
 for _sym, _base, _quote in [
     ("EUR-USD", "EUR", "USD"),
@@ -126,7 +126,7 @@ for _sym in ["BTC-USD", "ETH-USD"]:
         tick="0.01",
         price_prec=2,
         qty_prec=3,
-        caps=("market", "limit", "stop", "reduce_only"),
+        caps=("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only"),
     )
 
 
