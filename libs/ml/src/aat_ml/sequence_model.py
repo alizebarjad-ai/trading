@@ -75,9 +75,7 @@ class SimpleRecurrentModel:
         return out  # type: ignore[return-value]
 
 
-def _make_sequences(
-    features: np.ndarray, labels: np.ndarray, seq_len: int
-) -> tuple[np.ndarray, np.ndarray]:
+def _make_sequences(features: np.ndarray, labels: np.ndarray, seq_len: int) -> tuple[np.ndarray, np.ndarray]:
     """Create sliding windows of length seq_len."""
     n = len(features)
     if n < seq_len + 1:

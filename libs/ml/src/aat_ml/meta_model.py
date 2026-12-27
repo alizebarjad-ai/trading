@@ -121,11 +121,9 @@ class MetaLearner:
         rows: list[MetaFeatureRow],
         labels: list[int],
         oof_flags: list[bool] | None = None,
-        *,
-        outcomes: list[float] | None = None,
     ) -> dict[str, Any]:
         if oof_flags is None:
-            oof_flags = [True] * len(rows)
+            raise ValueError("oof_flags are required; meta-learner trains only on out-of-fold predictions")
         self.validate_oof(rows, oof_flags)
         if len(rows) < self.config.min_samples:
             raise ValueError(

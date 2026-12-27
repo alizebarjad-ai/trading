@@ -98,9 +98,7 @@ class PaperPortfolio:
         self.trades.append(trade)
         self.cash += price * pos.qty + pnl
         del self.positions[symbol]
-        self.equity = self.cash + sum(
-            p.entry_price * p.qty for p in self.positions.values()
-        )
+        self.equity = self.cash + sum(p.entry_price * p.qty for p in self.positions.values())
         return trade
 
     def update_prices(self, prices: dict[str, float]) -> list[PaperTrade]:

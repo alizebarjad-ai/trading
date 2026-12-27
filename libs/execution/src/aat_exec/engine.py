@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -98,6 +99,12 @@ class ExecutionEngine:
         now: datetime,
     ) -> dict[str, Any]:
         now = as_utc(now)
+        # Fail-closed kill switch check (execution-level, not just watchdog file)
+        ks_file = os.environ.get("KILL_SWITCH_FILE")
+        if ks_file and os.path.exists(ks_file):
+            raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
+        if not self._adapter.connected():
+            raise ExecutionError("VENUE_DISCONNECTED", "venue is not connected", status=503)
         if idempotency_key != decision.decision_ref or idempotency_key != intent.idempotency_key:
             raise ExecutionError(
                 "IDEMPOTENCY_KEY_MISMATCH",
@@ -894,7 +901,7 @@ class ExecutionEngine:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.state, d.idempotency_key FROM trading.orders o "
+                        "SELECT o.order_id, o.state, o.venue_order_id, d.idempotency_key FROM trading.orders o "
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.symbol = :sym AND o.reduce_only = TRUE "
                         "AND o.order_type IN ('stop','stop_limit') AND o.state IN "
@@ -907,7 +914,8 @@ class ExecutionEngine:
             )
         for row in rows:
             key = protective_order_key(str(row["idempotency_key"]), "sl")
-            if not self._adapter.cancel(key, now=now):
+            vo = row.get("venue_order_id")
+            if not self._adapter.cancel(key, now=now, venue_order_id=str(vo) if vo else None):
                 continue
             with self._engine.begin() as conn:
                 current = (
@@ -974,8 +982,11 @@ class ExecutionEngine:
             client_order_id = protective_order_key(idempotency_key, "sl")
         else:
             client_order_id = str(order_id)
+        venue_order_id = row.get("venue_order_id")
         try:
-            cancelled = self._adapter.cancel(client_order_id, now=now)
+            cancelled = self._adapter.cancel(
+                client_order_id, now=now, venue_order_id=str(venue_order_id) if venue_order_id else None
+            )
         except VenueTimeout as exc:
             raise ExecutionError("VENUE_TIMEOUT", "venue did not acknowledge cancel", status=504) from exc
         if not cancelled:

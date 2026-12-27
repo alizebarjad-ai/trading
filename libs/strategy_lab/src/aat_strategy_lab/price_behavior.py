@@ -165,7 +165,9 @@ def volatility_regime(closes: list[float], short: int = 20, long: int = 60) -> d
     }
 
 
-def breakout_detection(closes: list[float], highs: list[float], lows: list[float], lookback: int = 20) -> dict[str, Any]:
+def breakout_detection(
+    closes: list[float], highs: list[float], lows: list[float], lookback: int = 20
+) -> dict[str, Any]:
     """Breakout: price breaks above/below recent range."""
     if len(closes) < lookback + 1 or len(highs) < lookback or len(lows) < lookback:
         return {"breakout": "none", "range_high": None, "range_low": None, "strength": None}
@@ -174,7 +176,12 @@ def breakout_detection(closes: list[float], highs: list[float], lows: list[float
     current = closes[-1]
     range_size = range_high - range_low
     if range_size <= 0:
-        return {"breakout": "none", "range_high": round(range_high, 6), "range_low": round(range_low, 6), "strength": None}
+        return {
+            "breakout": "none",
+            "range_high": round(range_high, 6),
+            "range_low": round(range_low, 6),
+            "strength": None,
+        }
     if current > range_high:
         strength = (current - range_high) / range_size
         return {

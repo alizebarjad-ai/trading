@@ -1,0 +1,185 @@
+"""Instrument specifications: contract size, lot step, min/max qty, tick size,
+capabilities per venue.
+
+Used for lot conversion (lots -> units) and capability gating. Each broker/venue
+can override specs; defaults are provided for common forex/gold/crypto symbols.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+
+@dataclass(frozen=True)
+class InstrumentSpec:
+    instrument_id: str
+    symbol: str
+    venue: str
+    asset_class: str  # forex | gold | crypto | equity
+    base_currency: str
+    quote_currency: str
+    contract_size: Decimal
+    lot_step: Decimal
+    min_quantity: Decimal
+    max_quantity: Decimal
+    tick_size: Decimal
+    price_precision: int
+    quantity_precision: int
+    min_notional: Decimal
+    margin_requirement: Decimal
+    trading_hours: str
+    capabilities: frozenset[str] = field(default_factory=frozenset)
+
+
+DEFAULT_SPECS: dict[str, InstrumentSpec] = {}
+
+
+def _spec(
+    symbol: str,
+    venue: str,
+    asset_class: str,
+    base: str,
+    quote: str,
+    contract_size: str,
+    lot_step: str = "0.01",
+    min_qty: str = "0.01",
+    max_qty: str = "100",
+    tick: str = "0.00001",
+    price_prec: int = 5,
+    qty_prec: int = 2,
+    min_notional: str = "0",
+    margin: str = "0.02",
+    hours: str = "24/5",
+    caps: tuple[str, ...] = ("market", "limit", "stop"),
+) -> InstrumentSpec:
+    return InstrumentSpec(
+        instrument_id=f"{venue}:{symbol}",
+        symbol=symbol,
+        venue=venue,
+        asset_class=asset_class,
+        base_currency=base,
+        quote_currency=quote,
+        contract_size=Decimal(contract_size),
+        lot_step=Decimal(lot_step),
+        min_quantity=Decimal(min_qty),
+        max_quantity=Decimal(max_qty),
+        tick_size=Decimal(tick),
+        price_precision=price_prec,
+        quantity_precision=qty_prec,
+        min_notional=Decimal(min_notional),
+        margin_requirement=Decimal(margin),
+        trading_hours=hours,
+        capabilities=frozenset(caps),
+    )
+
+
+# Forex standard: 1 lot = 100,000 units
+_FOREX_CONTRACT = "100000"
+_FOREX_CAPS = ("market", "limit", "stop", "reduce_only")
+
+for _sym, _base, _quote in [
+    ("EUR-USD", "EUR", "USD"),
+    ("GBP-USD", "GBP", "USD"),
+    ("USD-JPY", "USD", "JPY"),
+    ("AUD-USD", "AUD", "USD"),
+    ("USD-CHF", "USD", "CHF"),
+]:
+    DEFAULT_SPECS[f"oanda:{_sym}"] = _spec(
+        _sym, "oanda-demo", "forex", _base, _quote, _FOREX_CONTRACT, tick="0.00001", caps=_FOREX_CAPS
+    )
+    # JPY pairs tick 0.001
+    if "JPY" in _sym:
+        DEFAULT_SPECS[f"oanda:{_sym}"] = _spec(
+            _sym,
+            "oanda-demo",
+            "forex",
+            _base,
+            _quote,
+            _FOREX_CONTRACT,
+            tick="0.001",
+            price_prec=3,
+            caps=_FOREX_CAPS,
+        )
+
+# Gold: 1 lot = 100 oz
+DEFAULT_SPECS["oanda:XAU-USD"] = _spec(
+    "XAU-USD", "oanda-demo", "gold", "XAU", "USD", "100", tick="0.01", price_prec=2, caps=_FOREX_CAPS
+)
+
+# Crypto (Bybit testnet): 1 unit = 1 contract typically
+for _sym in ["BTC-USD", "ETH-USD"]:
+    DEFAULT_SPECS[f"bybit:{_sym}"] = _spec(
+        _sym,
+        "bybit-testnet",
+        "crypto",
+        _sym.split("-")[0],
+        "USD",
+        "1",
+        lot_step="0.001",
+        min_qty="0.001",
+        tick="0.01",
+        price_prec=2,
+        qty_prec=3,
+        caps=("market", "limit", "stop", "reduce_only"),
+    )
+
+
+class InstrumentRegistry:
+    def __init__(self) -> None:
+        self._specs: dict[str, InstrumentSpec] = dict(DEFAULT_SPECS)
+
+    def get(self, venue: str, symbol: str) -> InstrumentSpec | None:
+        return self._specs.get(f"{venue}:{symbol}")
+
+    def register(self, spec: InstrumentSpec) -> None:
+        self._specs[f"{spec.venue}:{spec.symbol}"] = spec
+
+    def all_specs(self) -> list[InstrumentSpec]:
+        return list(self._specs.values())
+
+    def has_capability(self, venue: str, symbol: str, capability: str) -> bool:
+        spec = self.get(venue, symbol)
+        if spec is None:
+            return False
+        return capability in spec.capabilities
+
+
+def lots_to_units(lots: Decimal, contract_size: Decimal) -> Decimal:
+    """Convert lots to units: units = lots * contract_size."""
+    return (lots * contract_size).quantize(Decimal("0.00000001"))
+
+
+def units_to_lots(units: Decimal, contract_size: Decimal) -> Decimal:
+    if contract_size <= 0:
+        return Decimal("0")
+    return (units / contract_size).quantize(Decimal("0.00000001"))
+
+
+def validate_quantity(spec: InstrumentSpec, qty: Decimal) -> str | None:
+    """Return error code or None if valid."""
+    if qty <= 0:
+        return "INVALID_QUANTITY_NONPOSITIVE"
+    if qty != qty:  # NaN check
+        return "INVALID_QUANTITY_NAN"
+    try:
+        if not qty.is_finite():
+            return "INVALID_QUANTITY_NONFINITE"
+    except Exception:
+        return "INVALID_QUANTITY_NONFINITE"
+    if qty < spec.min_quantity:
+        return "BELOW_MIN_QUANTITY"
+    if qty > spec.max_quantity:
+        return "ABOVE_MAX_QUANTITY"
+    # step check
+    if spec.lot_step > 0:
+        remainder = (qty / spec.lot_step) % 1
+        if remainder != 0:
+            return "INVALID_LOT_STEP"
+    # min notional
+    if spec.min_notional > 0 and qty * spec.contract_size < spec.min_notional:
+        return "BELOW_MIN_NOTIONAL"
+    return None
+
+
+GLOBAL_REGISTRY = InstrumentRegistry()

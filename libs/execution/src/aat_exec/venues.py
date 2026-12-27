@@ -7,18 +7,13 @@ marked ``@pytest.mark.venue`` and are skipped in CI. Each adapter implements
 
 from __future__ import annotations
 
-import base64
-import hashlib
-import hmac
 import json as _json
 import os
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 from aat_exec.adapter import (
@@ -30,6 +25,13 @@ from aat_exec.adapter import (
     VenuePositionView,
     VenueTimeout,
 )
+from aat_exec.instruments import (
+    GLOBAL_REGISTRY,
+    lots_to_units,
+    units_to_lots,
+    validate_quantity,
+)
+from aat_exec.paper import PaperBrokerAdapter
 
 
 class _BaseHttpAdapter:
@@ -260,11 +262,28 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         return 200 <= status < 300
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
-        units = request.quantity if request.side.lower() == "buy" else -request.quantity
+        del now
+        spec = GLOBAL_REGISTRY.get("oanda-demo", request.symbol)
+        # Capability gating
+        order_type = request.order_type.lower()
+        if spec is not None and order_type not in spec.capabilities:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
+        if request.reduce_only and (spec is None or "reduce_only" not in spec.capabilities):
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_REDUCE_ONLY")
+        # Quantity validation
+        if spec is not None:
+            err = validate_quantity(spec, request.quantity)
+            if err is not None:
+                return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
+        # Lot -> units conversion
+        units = lots_to_units(request.quantity, spec.contract_size) if spec is not None else request.quantity
+        if units <= 0:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="INVALID_QUANTITY")
+        signed_units = units if request.side.lower() == "buy" else -units
         order_body: dict[str, Any] = {
-            "type": "MARKET" if request.order_type == "market" else request.order_type.upper(),
+            "type": "MARKET" if order_type == "market" else order_type.upper(),
             "instrument": request.symbol.replace("-", "_"),
-            "units": str(units),
+            "units": str(signed_units),
             "timeInForce": request.time_in_force,
             "clientExtensions": {"id": request.client_order_id},
         }
@@ -272,8 +291,10 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             order_body["price"] = str(request.stop_price)
         if request.limit_price is not None:
             order_body["price"] = str(request.limit_price)
+        # OANDA reduce-only via positionFill (close existing position)
         if request.reduce_only:
-            order_body["reduceOnly"] = True
+            order_body["positionFill"] = "REDUCE_ONLY"
+            order_body.pop("reduceOnly", None)
         body = {"order": order_body}
         status, data = self._request(
             "POST", f"/v3/accounts/{self._account_id}/orders", headers=self._headers(), body=body
@@ -292,9 +313,17 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             )
         return VenueAck(venue_order_id=vo, state=state, fill=fill)
 
-    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+    def cancel(
+        self,
+        client_order_id: str,
+        *,
+        now: datetime,
+        venue_order_id: str | None = None,
+    ) -> bool:
+        del now
+        oid = venue_order_id or client_order_id
         status, _ = self._request(
-            "PUT", f"/v3/accounts/{self._account_id}/orders/{client_order_id}/cancel", headers=self._headers()
+            "PUT", f"/v3/accounts/{self._account_id}/orders/{oid}/cancel", headers=self._headers()
         )
         return status in (200, 204, 404)
 
@@ -397,227 +426,192 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         for p in data.get("positions") or []:
             long_units = Decimal(str(p.get("long", {}).get("units", "0")))
             short_units = Decimal(str(p.get("short", {}).get("units", "0")))
+            sym = str(p.get("instrument", "")).replace("_", "-")
+            spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
+            cs = spec.contract_size if spec is not None else Decimal("100000")
             if long_units != 0:
                 out.append(
                     VenuePositionView(
-                        symbol=str(p.get("instrument", "")).replace("_", "-"),
+                        symbol=sym,
                         side="long",
-                        quantity=abs(long_units),
+                        quantity=abs(units_to_lots(long_units, cs)),
                         avg_entry_price=Decimal(str(p.get("long", {}).get("averagePrice", "0"))),
                     )
                 )
             if short_units != 0:
                 out.append(
                     VenuePositionView(
-                        symbol=str(p.get("instrument", "")).replace("_", "-"),
+                        symbol=sym,
                         side="short",
-                        quantity=abs(short_units),
+                        quantity=abs(units_to_lots(short_units, cs)),
                         avg_entry_price=Decimal(str(p.get("short", {}).get("averagePrice", "0"))),
                     )
                 )
         return tuple(out)
 
 
-class KrakenPaperAdapter(_BaseHttpAdapter):
-    venue = "kraken-paper"
+class KrakenPaperAdapter(PaperBrokerAdapter):
+    """Pure in-memory paper adapter for Kraken Spot.
+
+    Never touches the network. Kraken Spot has no testnet/sandbox for order
+    placement and does not support reduce-only or short selling; those
+    capabilities are therefore NOT advertised.
+    """
+
+    venue: str = "kraken-paper"
+
+
+class BybitTestnetAdapter(_BaseHttpAdapter):
+    """Bybit V5 adapter. Defaults to TESTNET; live requires explicit opt-in.
+
+    Live and testnet base URLs are strictly separated. Live cannot be enabled
+    via environment variables or user settings; only an explicit constructor
+    argument ``live=True`` (intended for controlled production use) enables it.
+    """
+
+    venue = "bybit-testnet"
+
+    _TESTNET_URL = "https://api-testnet.bybit.com"
+    _LIVE_URL = "https://api.bybit.com"
 
     def __init__(
         self,
         *,
         api_key: str | None = None,
         api_secret: str | None = None,
-        base_url: str = "https://api.kraken.com",
+        live: bool = False,
         timeout_s: float = 10.0,
-        state_path: str | Path | None = None,
     ) -> None:
         super().__init__(timeout_s=timeout_s)
-        self._api_key = api_key or os.environ.get("KRAKEN_API_KEY", "")
-        self._api_secret = api_secret or os.environ.get("KRAKEN_API_SECRET", "")
-        self._base = base_url
-        self._state_path = Path(state_path) if state_path is not None else None
-        self._client_txids: dict[str, str] = {}
-        self._load_state()
-
-    def _load_state(self) -> None:
-        if self._state_path is None or not self._state_path.exists():
-            return
-        try:
-            data = _json.loads(self._state_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return
-        if isinstance(data, dict):
-            self._client_txids = {str(k): str(v) for k, v in data.items()}
-
-    def _persist_state(self) -> None:
-        if self._state_path is None:
-            return
-        try:
-            self._state_path.parent.mkdir(parents=True, exist_ok=True)
-            self._state_path.write_text(_json.dumps(self._client_txids, sort_keys=True), encoding="utf-8")
-        except OSError:
-            return
+        self._api_key = api_key or os.environ.get("BYBIT_API_KEY", "")
+        self._api_secret = api_secret or os.environ.get("BYBIT_API_SECRET", "")
+        # Live opt-in is explicit only; env vars cannot flip paper->live.
+        self._live = bool(live)
+        self._base = self._LIVE_URL if self._live else self._TESTNET_URL
 
     def _base_url(self) -> str:
         return self._base
 
-    def _sign(self, path: str, postdata: str, nonce: str) -> str:
-        message = path.encode("utf-8") + hashlib.sha256((nonce + postdata).encode("utf-8")).digest()
-        mac = hmac.new(base64.b64decode(self._api_secret), message, hashlib.sha512)
-        return base64.b64encode(mac.digest()).decode("utf-8")
+    @property
+    def is_live(self) -> bool:
+        return self._live
 
-    def _private_request(self, path: str, params: dict[str, Any] | None = None) -> tuple[int, Any]:
-        if not self._api_key or not self._api_secret:
-            return 401, {"error": ["MISSING_CREDENTIALS"]}
-        data = dict(params or {})
-        data.setdefault("nonce", str(int(time.time() * 1000)))
-        postdata = urllib.parse.urlencode(data)
-        headers = {
-            "API-Key": self._api_key,
-            "API-Sign": self._sign(path, postdata, str(data["nonce"])),
-            "Content-Type": "application/x-www-form-urlencoded",
+    def _sign_headers(self, params: dict[str, Any]) -> dict[str, str]:
+        import hashlib as _h
+        import hmac as _m
+        import time as _t
+
+        ts = str(int(_t.time() * 1000))
+        recv = "5000"
+        param_str = ""
+        if params:
+            param_str = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+        payload = ts + self._api_key + recv + param_str
+        sig = _m.new(self._api_secret.encode(), payload.encode(), _h.sha256).hexdigest()
+        return {
+            "X-BAPI-API-KEY": self._api_key,
+            "X-BAPI-TIMESTAMP": ts,
+            "X-BAPI-RECV-WINDOW": recv,
+            "X-BAPI-SIGN": sig,
         }
-        url = self._base_url().rstrip("/") + path
-        req = urllib.request.Request(url, data=postdata.encode("utf-8"), method="POST", headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-                raw = resp.read()
-                parsed = _json.loads(raw) if raw else {}
-                return resp.status, parsed
-        except urllib.error.HTTPError as exc:
-            try:
-                parsed = _json.loads(exc.read() or b"{}")
-            except Exception:
-                parsed = {}
-            return exc.code, parsed
-        except (urllib.error.URLError, TimeoutError) as exc:
-            raise VenueTimeout(str(exc)) from exc
 
     def connected(self) -> bool:
         if not self._api_key or not self._api_secret:
             return False
-        status, data = self._private_request("/0/private/Balance")
-        return status < 400 and not (isinstance(data, dict) and data.get("error"))
+        try:
+            status, _data = self._request("GET", "/v5/market/time", headers={})
+        except VenueTimeout:
+            return False
+        return status < 400
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         del now
         if not self._api_key or not self._api_secret:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_CREDENTIALS")
-        params: dict[str, Any] = {
-            "pair": request.symbol.replace("-", ""),
-            "type": request.side.lower(),
-            "ordertype": "market" if request.order_type == "market" else request.order_type,
-            "volume": str(request.quantity),
+        spec = GLOBAL_REGISTRY.get("bybit-testnet", request.symbol)
+        order_type = request.order_type.lower()
+        if spec is not None and order_type not in spec.capabilities:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
+        if request.reduce_only and (spec is None or "reduce_only" not in spec.capabilities):
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_REDUCE_ONLY")
+        if spec is not None:
+            err = validate_quantity(spec, request.quantity)
+            if err is not None:
+                return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
+        body: dict[str, Any] = {
+            "category": "spot" if (spec is None or spec.asset_class != "crypto") else "linear",
+            "symbol": request.symbol.replace("-", ""),
+            "side": "Buy" if request.side.lower() == "buy" else "Sell",
+            "orderType": "Market" if order_type == "market" else "Limit",
+            "qty": str(request.quantity),
         }
-        if request.limit_price is not None:
-            params["price"] = str(request.limit_price)
-        if request.stop_price is not None:
-            params["price"] = str(request.stop_price)
+        if order_type == "limit" and request.limit_price is not None:
+            body["price"] = str(request.limit_price)
         if request.reduce_only:
-            params["reduce_only"] = True
-        status, data = self._private_request("/0/private/AddOrder", params)
-        if status >= 400 or (isinstance(data, dict) and data.get("error")):
-            code = f"HTTP_{status}" if status >= 400 else str(data.get("error"))
-            return VenueAck(venue_order_id="", state="REJECTED", reject_code=code)
+            body["reduceOnly"] = True
+        headers = self._sign_headers({})
+        status, data = self._request("POST", "/v5/order/create", headers=headers, body=body)
+        if status >= 400:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
         result = data.get("result", {}) if isinstance(data, dict) else {}
-        txids = result.get("txid") or []
-        venue_order_id = str(txids[0]) if txids else request.client_order_id
-        self._client_txids[request.client_order_id] = venue_order_id
-        self._persist_state()
-        state = "ACKNOWLEDGED"
-        descr = result.get("descr", {})
-        if descr.get("order") and "filled" in str(descr.get("order", "")).lower():
-            state = "FILLED"
-        return VenueAck(venue_order_id=venue_order_id, state=state, fill=None)
+        oid = str(result.get("orderId", request.client_order_id))
+        return VenueAck(venue_order_id=oid, state="ACKNOWLEDGED")
 
-    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+    def cancel(
+        self,
+        client_order_id: str,
+        *,
+        now: datetime,
+        venue_order_id: str | None = None,
+    ) -> bool:
         del now
-        txid = self._client_txids.get(client_order_id, client_order_id)
-        status, data = self._private_request("/0/private/CancelOrder", {"txid": txid})
-        return not (status >= 400 or (isinstance(data, dict) and bool(data.get("error"))))
-
-    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
-        del now
-        txid = self._client_txids.get(client_order_id)
-        if txid is None:
-            return None
-        status, data = self._private_request("/0/private/QueryOrders", {"txid": txid, "trades": False})
-        if status >= 400 or not isinstance(data, dict) or data.get("error"):
-            if status >= 400:
-                raise VenueAPIError(f"kraken get_order HTTP {status}")
-            return None
-        result = data.get("result", {})
-        order = result.get(txid)
-        if not order:
-            return None
-        descr = order.get("descr", {})
-        status_text = str(order.get("status", "open")).lower()
-        if status_text == "closed":
-            state = "FILLED"
-        elif status_text in {"canceled", "expired"}:
-            state = "REJECTED"
-        else:
-            state = "ACKNOWLEDGED"
-        vol = Decimal(str(order.get("vol", "0")))
-        filled = Decimal(str(order.get("vol_exec", "0")))
-        return VenueOrderView(
-            client_order_id=client_order_id,
-            venue_order_id=txid,
-            state=state,
-            quantity=vol,
-            filled_quantity=filled,
-            symbol=str(descr.get("pair", "")),
-            order_type=str(descr.get("ordertype", "market")).lower(),
-            reduce_only=False,
-        )
+        oid = venue_order_id or client_order_id
+        body = {"category": "spot", "orderId": oid}
+        headers = self._sign_headers({})
+        status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body)
+        return not (status >= 400 or (isinstance(data, dict) and data.get("retCode", 0) != 0))
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         del account_ref
-        status, data = self._private_request("/0/private/OpenOrders", {})
-        if status >= 400 or (isinstance(data, dict) and data.get("error")):
-            if status >= 400:
-                raise VenueAPIError(f"kraken open_orders HTTP {status}")
+        headers = self._sign_headers({})
+        status, data = self._request("GET", "/v5/order/realtime?category=spot", headers=headers)
+        if status >= 400:
             return ()
         result = data.get("result", {}) if isinstance(data, dict) else {}
-        open_orders = result.get("open", {}) or {}
-        reverse = {v: k for k, v in self._client_txids.items()}
         out: list[VenueOrderView] = []
-        for txid, order in open_orders.items():
-            client_id = reverse.get(txid, txid)
-            descr = order.get("descr", {})
+        for o in result.get("list", []) or []:
             out.append(
                 VenueOrderView(
-                    client_order_id=client_id,
-                    venue_order_id=txid,
+                    client_order_id=str(o.get("orderId", "")),
+                    venue_order_id=str(o.get("orderId", "")),
                     state="ACKNOWLEDGED",
-                    quantity=Decimal(str(order.get("vol", "0"))),
-                    filled_quantity=Decimal(str(order.get("vol_exec", "0"))),
-                    symbol=str(descr.get("pair", "")),
-                    order_type=str(descr.get("ordertype", "market")).lower(),
-                    reduce_only=False,
+                    quantity=Decimal(str(o.get("qty", "0"))),
+                    filled_quantity=Decimal(str(o.get("cumExecQty", "0"))),
+                    symbol=str(o.get("symbol", "")),
+                    order_type=str(o.get("orderType", "market")).lower(),
+                    reduce_only=bool(o.get("reduceOnly", False)),
                 )
             )
         return tuple(out)
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         del account_ref
-        status, data = self._private_request("/0/private/OpenPositions", {})
-        if status >= 400 or (isinstance(data, dict) and data.get("error")):
-            if status >= 400:
-                raise VenueAPIError(f"kraken positions HTTP {status}")
+        headers = self._sign_headers({})
+        status, data = self._request("GET", "/v5/position/list?category=linear", headers=headers)
+        if status >= 400:
             return ()
         result = data.get("result", {}) if isinstance(data, dict) else {}
         out: list[VenuePositionView] = []
-        for _pos_id, pos in (result or {}).items():
-            vol = Decimal(str(pos.get("vol", "0")))
-            side = "short" if str(pos.get("type", "")).lower().startswith("sell") else "long"
-            cost = Decimal(str(pos.get("cost", "0")))
-            vol_abs = abs(vol) if vol != 0 else Decimal("1")
+        for p in result.get("list", []) or []:
+            size = Decimal(str(p.get("size", "0")))
+            if size == 0:
+                continue
             out.append(
                 VenuePositionView(
-                    symbol=str(pos.get("pair", "")),
-                    side=side,
-                    quantity=abs(vol),
-                    avg_entry_price=cost / vol_abs if vol != 0 else Decimal("0"),
+                    symbol=str(p.get("symbol", "")),
+                    side="long" if str(p.get("side", "")).lower() == "buy" else "short",
+                    quantity=size,
+                    avg_entry_price=Decimal(str(p.get("avgPrice", "0"))),
                 )
             )
         return tuple(out)

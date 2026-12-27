@@ -208,16 +208,27 @@ def automated_experiment(
         initial_equity=initial_equity,
     )
     metrics = result.metrics
-    # Simple acceptance: positive expectancy and reasonable win rate
     expectancy = float(metrics.get("expectancy", 0.0))
     win_rate = float(metrics.get("win_rate", 0.0))
-    passed = expectancy > 0 and win_rate > 0.35
+    sharpe = float(metrics.get("sharpe", 0.0))
+    max_dd = float(metrics.get("max_drawdown", 1.0))
+    profit_factor = float(metrics.get("profit_factor", 0.0))
+    trade_count = len(result.trades)
+    # Multi-gate acceptance (not just expectancy + win rate)
+    passed = (
+        expectancy > 0
+        and win_rate > 0.35
+        and sharpe > 0
+        and max_dd < 0.5
+        and trade_count >= 10
+        and profit_factor > 1.0
+    )
     return {
         "candidate_id": candidate.candidate_id,
         "family": candidate.spec.family,
         "metrics": metrics,
         "passed": passed,
-        "trade_count": len(result.trades),
+        "trade_count": trade_count,
     }
 
 

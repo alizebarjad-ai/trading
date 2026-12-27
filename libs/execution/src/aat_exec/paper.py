@@ -153,7 +153,7 @@ class PaperBrokerAdapter:
         )
         return fill
 
-    def cancel(self, client_order_id: str, *, now: datetime) -> bool:
+    def cancel(self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None) -> bool:
         del now
         order = self._orders.get(client_order_id)
         if order is None or order.state not in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}:

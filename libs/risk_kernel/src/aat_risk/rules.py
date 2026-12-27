@@ -194,13 +194,22 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         pass_check("R012", r012_inputs)
 
         # R018 LIQUIDITY_SPREAD (exit path checks the spread only)
-        if inst.spread_bps is not None and inst.spread_bps > policy.max_spread_bps:
+        # Spread must exist, be fresh, and bid<ask.
+        if inst.spread_bps is None:
+            return reject("R018", {"spread_bps": None}, "R018_NO_SPREAD")
+        if inst.bid is not None and inst.ask is not None and not (inst.bid < inst.ask):
+            return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_INVALID_BOOK")
+        if inst.spread_ts is not None and (ctx.now - inst.spread_ts).total_seconds() > 60:
+            return reject(
+                "R018", {"spread_age_s": (ctx.now - inst.spread_ts).total_seconds()}, "R018_STALE_SPREAD"
+            )
+        if inst.spread_bps > policy.max_spread_bps:
             return reject(
                 "R018",
                 {"spread_bps": str(inst.spread_bps), "max_spread_bps": str(policy.max_spread_bps)},
                 "R018_SPREAD",
             )
-        pass_check("R018", {"spread_bps": str(inst.spread_bps) if inst.spread_bps is not None else None})
+        pass_check("R018", {"spread_bps": str(inst.spread_bps)})
 
         qty = intent.requested_quantity
         if qty is None:
@@ -456,7 +465,13 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         "avg_bar_volume": str(inst.avg_bar_volume) if inst.avg_bar_volume is not None else None,
         "max_participation": str(policy.max_participation),
     }
-    if inst.spread_bps is not None and inst.spread_bps > policy.max_spread_bps:
+    if inst.spread_bps is None:
+        return reject("R018", r018_inputs, "R018_NO_SPREAD")
+    if inst.bid is not None and inst.ask is not None and not (inst.bid < inst.ask):
+        return reject("R018", r018_inputs, "R018_INVALID_BOOK")
+    if inst.spread_ts is not None and (ctx.now - inst.spread_ts).total_seconds() > 60:
+        return reject("R018", r018_inputs, "R018_STALE_SPREAD")
+    if inst.spread_bps > policy.max_spread_bps:
         return reject("R018", r018_inputs, "R018_SPREAD")
     if (
         inst.avg_bar_volume is not None

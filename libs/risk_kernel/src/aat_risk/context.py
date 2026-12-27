@@ -21,6 +21,10 @@ class InstrumentInfo:
     tradable: bool = True
     spread_bps: Decimal | None = None
     avg_bar_volume: Decimal | None = None
+    bid: Decimal | None = None
+    ask: Decimal | None = None
+    spread_ts: datetime | None = None
+    data_source: str | None = None
 
 
 @dataclass(frozen=True)

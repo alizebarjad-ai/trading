@@ -79,18 +79,59 @@ def _norm_ppf(p: float) -> float:
 def probability_of_backtest_overfitting(
     is_returns: list[float],
     oos_returns: list[float],
+    n_subperiods: int = 8,
 ) -> float:
-    """Probability of Backtest Overfitting (PBO).
+    """Probability of Backtest Overfitting (PBO) via CSCV.
 
-    Simplified: fraction of folds where OOS performance < 0.
+    Combinatorially Symmetric Cross Validation: split the combined return
+    series into ``n_subperiods`` blocks, form symmetric train/test
+    combinations, and compute the fraction of combinations where the
+    in-sample best strategy is out-of-sample worst. Returns a value in
+    [0, 1]; higher means more likely overfit.
     """
     if not is_returns or not oos_returns:
         return 1.0
     n = min(len(is_returns), len(oos_returns))
-    if n == 0:
+    if n < 4:
         return 1.0
-    overfit_count = sum(1 for i in range(n) if oos_returns[i] < 0 and is_returns[i] > 0)
-    return round(overfit_count / n, 6)
+    # Build combined performance matrix: rows = subperiods, cols = strategies(2)
+    # We treat IS and OOS as two "strategies" over aligned periods.
+    import itertools
+
+    blocks = n_subperiods
+    block_size = n // blocks
+    if block_size < 1:
+        blocks = max(2, n // 2)
+        block_size = n // blocks
+    # Aggregate per-block returns for IS and OOS
+    is_blocks: list[float] = []
+    oos_blocks: list[float] = []
+    for b in range(blocks):
+        lo = b * block_size
+        hi = (b + 1) * block_size if b < blocks - 1 else n
+        is_blocks.append(float(sum(is_returns[lo:hi])))
+        oos_blocks.append(float(sum(oos_returns[lo:hi])))
+    # CSCV: enumerate combinations of blocks as test sets (half size)
+    test_size = blocks // 2
+    if test_size < 1:
+        test_size = 1
+    overfit = 0
+    total = 0
+    for test_combo in itertools.combinations(range(blocks), test_size):
+        test_set = set(test_combo)
+        train_set = [i for i in range(blocks) if i not in test_set]
+        # IS performance of "strategy" on train vs test
+        is_train = sum(is_blocks[i] for i in train_set)
+        is_test = sum(is_blocks[i] for i in test_set)
+        oos_train = sum(oos_blocks[i] for i in train_set)
+        oos_test = sum(oos_blocks[i] for i in test_set)
+        total += 1
+        # Overfit: IS best on train but OOS worse on test
+        if (is_train > 0 and oos_test < 0) or (is_train > is_test and oos_test < oos_train):
+            overfit += 1
+    if total == 0:
+        return 1.0
+    return round(overfit / total, 6)
 
 
 def min_track_record_length(
@@ -110,7 +151,9 @@ def min_track_record_length(
     z = _norm_ppf(confidence)
     gamma = 0.5772156649
     z1 = _norm_ppf(1.0 - 1.0 / n_trials) if n_trials > 1 else 0.0
-    expected_max = (1.0 - gamma) * z1 + gamma * _norm_ppf(1.0 - 1.0 / (n_trials * math.e)) if n_trials > 1 else 0.0
+    expected_max = (
+        (1.0 - gamma) * z1 + gamma * _norm_ppf(1.0 - 1.0 / (n_trials * math.e)) if n_trials > 1 else 0.0
+    )
     var_factor = 1.0 + (kurtosis - 1.0) / 4.0
     min_n = (z * math.sqrt(var_factor) / (sharpe - expected_max)) ** 2 + 1
     return max(1, math.ceil(min_n))
