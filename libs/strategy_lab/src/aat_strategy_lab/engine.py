@@ -14,7 +14,7 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from aat_data.canonical import Bar, bars_data_version
@@ -26,6 +26,15 @@ from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy
 
 DEFAULT_RISK_PER_TRADE = 0.01
 DEFAULT_MAX_DD_HALT = 0.25
+
+
+def _completed_adr(day_high: dict[date, float], day_low: dict[date, float], current_day: date) -> float:
+    completed = sorted(d for d in day_high if d < current_day)
+    if len(completed) < 5:
+        return 0.0
+    last = completed[-20:]
+    ranges = [day_high[d] - day_low[d] for d in last]
+    return float(sum(ranges) / len(ranges)) if ranges else 0.0
 
 
 def classify_regime(closes: list[float], index: int) -> str:
@@ -107,6 +116,8 @@ def _run_symbol(
     opens: list[float] = []
     volumes: list[float] = []
     timestamps: list[float] = []
+    day_high: dict[date, float] = {}
+    day_low: dict[date, float] = {}
     risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
     bars_per_day = float(params.get("bars_per_day", 1.0)) or 1.0
     cost_rate = cost.one_way_bps() / 10000.0
@@ -160,6 +171,11 @@ def _run_symbol(
         opens.append(o)
         volumes.append(float(bar.volume or 0.0))
         timestamps.append(bar.ts.timestamp())
+        d = bar.ts.date()
+        if d not in day_high or h > day_high[d]:
+            day_high[d] = h
+        if d not in day_low or low < day_low[d]:
+            day_low[d] = low
 
         # 1) pending exit from the previous close executes at this open (adverse cost).
         if pending_exit is not None and position is not None:

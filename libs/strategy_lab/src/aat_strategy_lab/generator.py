@@ -347,7 +347,9 @@ _ASIA_RANGE_ON_BAR = """
         if asia_high is None or asia_low is None:
             return None
         range_width = asia_high - asia_low
-        adr = atr * 20.0
+        adr = ctx.get("adr", 0.0)
+        if not isinstance(adr, (int, float)) or adr <= 0.0:
+            adr = atr * 20.0
         if range_width < 0.2 * adr or range_width > 0.6 * adr:
             return None
         hour = int(ts[-1] // 3600) % 24
