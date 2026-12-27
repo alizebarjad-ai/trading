@@ -52,6 +52,8 @@ DEFAULT_PARAMS: dict[str, Any] = {
     "max_decision_age_s": 30,
     "max_exit_decision_age_s": 5,
     "max_bar_staleness_bars": 2,
+    "feed_staleness_threshold_bars": 5,
+    "feed_disruption_flatten": True,
     "max_spread_age_s": 60,
     "max_spread_bps": "10",
     "max_participation": "0.01",
@@ -92,6 +94,8 @@ class RiskPolicy:
     max_decision_age_s: int = 30
     max_exit_decision_age_s: int = 5
     max_bar_staleness_bars: int = 2
+    feed_staleness_threshold_bars: int = 5
+    feed_disruption_flatten: bool = True
     max_spread_age_s: int = 60
     max_spread_bps: Decimal = Decimal("10")
     max_participation: Decimal = Decimal("0.01")
@@ -149,6 +153,8 @@ class RiskPolicy:
             max_decision_age_s=_int(params, "max_decision_age_s", 30),
             max_exit_decision_age_s=_int(params, "max_exit_decision_age_s", 5),
             max_bar_staleness_bars=_int(params, "max_bar_staleness_bars", 2),
+            feed_staleness_threshold_bars=_int(params, "feed_staleness_threshold_bars", 5),
+            feed_disruption_flatten=bool(params.get("feed_disruption_flatten", True)),
             max_spread_age_s=_int(params, "max_spread_age_s", 60),
             max_spread_bps=_dec(params, "max_spread_bps", "10"),
             max_participation=_dec(params, "max_participation", "0.01"),

@@ -569,3 +569,20 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
 
     verdict = RiskVerdict.RESIZE if resize_codes else RiskVerdict.APPROVE
     return Evaluation(verdict, resize_codes if resize_codes else [], desired, checks, halted)
+
+
+def feed_disruption_detected(ctx: "RiskContext", policy: "RiskPolicy") -> bool:
+    """Independent feed-disruption detector (docs/06 emergency-flatten path).
+
+    Returns True when the last bar is older than ``feed_staleness_threshold_bars``
+    bar-periods, or no bar has ever been observed. This is intentionally
+    separate from the per-decision staleness check so a disruption can trigger
+    an emergency flatten even when no new order is being evaluated.
+    """
+    if ctx.last_bar_ts is None:
+        return True
+    if ctx.timeframe_seconds <= 0:
+        return False
+    age_s = (ctx.now - ctx.last_bar_ts).total_seconds()
+    threshold_s = policy.feed_staleness_threshold_bars * ctx.timeframe_seconds
+    return age_s > threshold_s
