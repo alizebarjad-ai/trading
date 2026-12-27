@@ -7,7 +7,7 @@ is missing, ContextUnavailable is raised and the service fails closed.
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -86,23 +86,10 @@ def _last_weekday(year: int, month: int, weekday: int) -> date:
 
 
 def session_is_open(asset_class: str, now: datetime) -> bool:
-    """Simple deterministic session rule per asset class (docs/06 §2 R002).
+    """DST-aware session rule (delegated to aat_core.sessions)."""
+    from aat_core.sessions import session_is_open as _session_is_open
 
-    crypto: 24/7. forex: Monday-Friday UTC. equity/etf: US session 13:30-20:00 UTC,
-    Monday-Friday, excluding common US market holidays.
-    """
-    t = _as_utc(now)
-    if asset_class == "crypto":
-        return True
-    if t.weekday() >= 5:
-        return False
-    if asset_class == "forex":
-        return True
-    if asset_class in {"equity", "etf"}:
-        if _us_market_holiday(t):
-            return False
-        return time(13, 30) <= t.time() < time(20, 0)
-    return False
+    return _session_is_open(asset_class, now)
 
 
 def _load_portfolio(conn: Connection, portfolio_id: UUID) -> dict[str, Any]:
