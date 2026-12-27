@@ -76,12 +76,13 @@ def _norm_ppf(p: float) -> float:
     return t - (c0 + c1 * t + c2 * t * t) / (1.0 + d1 * t + d2 * t * t + d3 * t * t * t)
 
 
-def probability_of_backtest_overfitting(
+def cscv_analysis(
     returns: Any,
     n_subperiods: int = 8,
     *,
     oos_returns: list[float] | None = None,
-) -> float:
+    orientation: str = "auto",
+) -> dict[str, Any]:
     """Probability of Backtest Overfitting (PBO) via CSCV.
 
     ``returns`` may be:
@@ -102,12 +103,17 @@ def probability_of_backtest_overfitting(
     arr = np.asarray(returns, dtype=float)
     if arr.ndim == 1:
         arr = arr.reshape(1, -1)
-    # Orient to (n_strategies, n_periods).
-    if arr.shape[0] > arr.shape[1] and arr.shape[1] < 4:
+    # Orient to (n_strategies, n_periods). Orientation must be explicit.
+    if orientation == "periods_x_strategies":
         arr = arr.T
+    elif orientation == "auto":
+        if arr.shape[0] > arr.shape[1]:
+            arr = arr.T
+    elif orientation != "strategies_x_periods":
+        raise ValueError(f"unknown orientation: {orientation}")
     n_strats, n_periods = arr.shape
     if n_strats < 2 or n_periods < 4:
-        return 1.0
+        return {"pbo": 1.0, "relative_ranks": [], "oos_ranks": [], "logit_lambdas": []}
     blocks = n_subperiods
     block_size = n_periods // blocks
     if block_size < 1:
@@ -118,7 +124,7 @@ def probability_of_backtest_overfitting(
         blocks = max(2, (blocks // 2) * 2)
         block_size = n_periods // blocks
     if block_size < 1:
-        return 1.0
+        return {"pbo": 1.0, "relative_ranks": [], "oos_ranks": [], "logit_lambdas": []}
 
     def _sharpe(vals: np.ndarray) -> float:
         if vals.size < 2:
@@ -141,6 +147,9 @@ def probability_of_backtest_overfitting(
 
     overfit = 0
     total = 0
+    relative_ranks: list[float] = []
+    oos_ranks: list[int] = []
+    logit_lambdas: list[float] = []
     for test_combo in itertools.combinations(range(blocks), test_size):
         test_set = set(test_combo)
         train_blocks = [i for i in range(blocks) if i not in test_set]
@@ -152,14 +161,41 @@ def probability_of_backtest_overfitting(
             [_sharpe(np.concatenate([block_slices[b][j] for b in test_set])) for j in range(n_strats)]
         )
         best_is = int(np.argmax(is_perf))
+        # OOS rank of the IS-best strategy (1 = best).
+        order = np.argsort(-oos_perf)
+        rank = int(np.where(order == best_is)[0][0]) + 1
+        rel = (rank - 1) / (n_strats - 1) if n_strats > 1 else 0.0
+        oos_ranks.append(rank)
+        relative_ranks.append(float(rel))
+        # logit lambda
+        eps = 1e-9
+        rr = min(max(rel, eps), 1 - eps)
+        logit_lambdas.append(float(math.log(rr / (1 - rr))))
         # Overfit if the IS-best strategy's OOS performance is below the median.
         median_oos = float(np.median(oos_perf))
         total += 1
         if oos_perf[best_is] < median_oos:
             overfit += 1
     if total == 0:
-        return 1.0
-    return round(overfit / total, 6)
+        return {"pbo": 1.0, "relative_ranks": [], "oos_ranks": [], "logit_lambdas": []}
+    return {
+        "pbo": round(overfit / total, 6),
+        "relative_ranks": relative_ranks,
+        "oos_ranks": oos_ranks,
+        "logit_lambdas": logit_lambdas,
+    }
+
+
+def probability_of_backtest_overfitting(
+    returns: Any,
+    n_subperiods: int = 8,
+    *,
+    oos_returns: list[float] | None = None,
+    orientation: str = "auto",
+) -> float:
+    """Backward-compatible wrapper returning only PBO."""
+    result = cscv_analysis(returns, n_subperiods, oos_returns=oos_returns, orientation=orientation)
+    return float(result["pbo"])
 
 
 def min_track_record_length(

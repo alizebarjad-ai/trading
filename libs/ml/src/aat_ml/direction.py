@@ -150,7 +150,7 @@ def _fit_cv_gated_calibrators(
     # is left untouched so calibration cannot hurt downstream performance.
     if raw_brier > 0.1 and cv_brier < raw_brier:
         return _fit_calibrators(raw_calib, y_calib, present), raw_brier, cv_brier, True
-    return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, raw_brier, False
+    return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, cv_brier, False
 
 
 def _calibrated(raw: np.ndarray, calibrators: list[Any]) -> np.ndarray:

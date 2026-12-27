@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -27,6 +28,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
+os.environ.setdefault("KILL_SWITCH_FILE", os.path.join(tempfile.gettempdir(), "aat_kill_switch_unused.json"))
 
 pytestmark = [
     pytest.mark.integration,

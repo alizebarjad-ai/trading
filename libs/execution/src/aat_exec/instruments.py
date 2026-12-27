@@ -15,6 +15,7 @@ from decimal import Decimal
 class InstrumentSpec:
     instrument_id: str
     symbol: str
+    broker_symbol: str
     venue: str
     asset_class: str  # forex | gold | crypto | equity
     base_currency: str
@@ -37,6 +38,7 @@ DEFAULT_SPECS: dict[str, InstrumentSpec] = {}
 
 def _spec(
     symbol: str,
+    broker_symbol: str,
     venue: str,
     asset_class: str,
     base: str,
@@ -56,6 +58,7 @@ def _spec(
     return InstrumentSpec(
         instrument_id=f"{venue}:{symbol}",
         symbol=symbol,
+        broker_symbol=broker_symbol,
         venue=venue,
         asset_class=asset_class,
         base_currency=base,
@@ -86,12 +89,13 @@ for _sym, _base, _quote in [
     ("USD-CHF", "USD", "CHF"),
 ]:
     DEFAULT_SPECS[f"oanda-demo:{_sym}"] = _spec(
-        _sym, "oanda-demo", "forex", _base, _quote, _FOREX_CONTRACT, tick="0.00001", caps=_FOREX_CAPS
+        _sym, _sym.replace("-", "_"), "oanda-demo", "forex", _base, _quote, _FOREX_CONTRACT, tick="0.00001", caps=_FOREX_CAPS
     )
     # JPY pairs tick 0.001
     if "JPY" in _sym:
         DEFAULT_SPECS[f"oanda-demo:{_sym}"] = _spec(
             _sym,
+            _sym.replace("-", "_"),
             "oanda-demo",
             "forex",
             _base,
@@ -104,13 +108,14 @@ for _sym, _base, _quote in [
 
 # Gold: 1 lot = 100 oz
 DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
-    "XAU-USD", "oanda-demo", "gold", "XAU", "USD", "100", tick="0.01", price_prec=2, caps=_FOREX_CAPS
+    "XAU-USD", "XAU_USD", "oanda-demo", "gold", "XAU", "USD", "100", tick="0.01", price_prec=2, caps=_FOREX_CAPS
 )
 
 # Crypto (Bybit testnet): 1 unit = 1 contract typically
 for _sym in ["BTC-USD", "ETH-USD"]:
     DEFAULT_SPECS[f"bybit-testnet:{_sym}"] = _spec(
         _sym,
+        _sym.replace("-", ""),
         "bybit-testnet",
         "crypto",
         _sym.split("-")[0],

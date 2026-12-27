@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -61,6 +62,8 @@ _EIGHT = Decimal("0.00000001")
 
 _OPEN_STATES_SQL = "('ACKNOWLEDGED','PARTIALLY_FILLED')"
 
+_logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True)
 class _Outcome:
@@ -83,9 +86,12 @@ def client_order_key(*, reduce_only: bool, order_type: str, decision_ref: str, o
 
 
 class ExecutionEngine:
-    def __init__(self, engine: Engine, adapter: BrokerAdapter) -> None:
+    def __init__(
+        self, engine: Engine, adapter: BrokerAdapter, *, kill_switch_file: str | None = None
+    ) -> None:
         self._engine = engine
         self._adapter = adapter
+        self._kill_switch_file = kill_switch_file or os.environ.get("KILL_SWITCH_FILE")
 
     # ------------------------------------------------------------------ submit
 
@@ -99,10 +105,26 @@ class ExecutionEngine:
         now: datetime,
     ) -> dict[str, Any]:
         now = as_utc(now)
-        # Fail-closed kill switch check (execution-level, not just watchdog file)
-        ks_file = os.environ.get("KILL_SWITCH_FILE")
-        if ks_file and os.path.exists(ks_file):
-            raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
+        # Fail-closed kill switch check: missing config => no orders allowed.
+        ks_file = self._kill_switch_file
+        if not ks_file:
+            raise ExecutionError(
+                "KILL_SWITCH_UNCONFIGURED",
+                "KILL_SWITCH_FILE is not configured; failing closed",
+                status=503,
+            )
+        if os.path.exists(ks_file):
+            # Parse the file; any unreadable/invalid file fails closed.
+            try:
+                with open(ks_file, encoding="utf-8") as fh:
+                    payload = json.load(fh)
+            except (OSError, ValueError) as exc:
+                raise ExecutionError(
+                    "KILL_SWITCH_ACTIVE", f"kill switch file unreadable: {exc}", status=409
+                ) from exc
+            state = str(payload.get("state", "no_new_orders")) if isinstance(payload, dict) else "no_new_orders"
+            if state != "up":
+                raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
         if not self._adapter.connected():
             raise ExecutionError("VENUE_DISCONNECTED", "venue is not connected", status=503)
         if idempotency_key != decision.decision_ref or idempotency_key != intent.idempotency_key:
@@ -1417,8 +1439,20 @@ class ExecutionEngine:
             try:
                 self._apply_fill(order_id, fill, now=now)
                 applied += 1
-            except Exception:
-                continue
+            except Exception as exc:
+                _logger.exception(
+                    "reconciliation fill apply failed: order=%s fill=%s", order_id, fill.venue_fill_id
+                )
+                # Record a reconciliation issue so the failure is not hidden.
+                issue = ReconIssue(
+                    issue_type="FILL_APPLY_FAILED",
+                    account_id=account_id,
+                    subject_id=str(order_id),
+                    severity="P1",
+                    detail={"fill_id": fill.venue_fill_id, "error": str(exc)},
+                )
+                self._record_issues(account_id, self._adapter.venue, [issue], now=now)
+                raise
         return applied
 
     def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:

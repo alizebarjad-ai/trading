@@ -43,11 +43,18 @@ def watchdog_state(
     return "up"
 
 
-def write_kill_switch_file(path: Path, *, reason: str, written_at: datetime) -> None:
-    """Atomically write the no-new-orders signal file."""
+def write_kill_switch_file(
+    path: Path, *, reason: str, written_at: datetime, owner: str = "watchdog"
+) -> None:
+    """Atomically write the no-new-orders signal file.
+
+    ``owner`` records who created the file so manual/operator files are not
+    cleared by the automated watchdog.
+    """
     payload = {
         "state": "no_new_orders",
         "reason": reason,
+        "owner": owner,
         "written_at": written_at.astimezone(UTC).isoformat(),
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -65,9 +72,25 @@ def write_kill_switch_file(path: Path, *, reason: str, written_at: datetime) -> 
         raise
 
 
-def clear_kill_switch_file(path: Path) -> None:
+def clear_kill_switch_file(path: Path, *, force: bool = False) -> bool:
+    """Clear the file only if it was created by the automated watchdog.
+
+    Returns True when the file was removed. Manual/operator files are left
+    untouched unless ``force=True``.
+    """
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        # Unreadable/invalid file: leave it in place (fail-closed).
+        return False
+    owner = payload.get("owner") if isinstance(payload, dict) else None
+    if not force and owner not in {"watchdog", "automated", "system"}:
+        return False
     with contextlib.suppress(FileNotFoundError):
         path.unlink()
+    return True
 
 
 def run_watchdog(
@@ -111,7 +134,10 @@ def run_watchdog(
                 write_kill_switch_file(path, reason="risk-kernel-unreachable", written_at=now)
                 file_written = True
         else:
-            if file_written or path.exists():
+            if file_written:
+                clear_kill_switch_file(path)
+            elif path.exists():
+                # Only clear if the file belongs to the watchdog.
                 clear_kill_switch_file(path)
             file_written = False
         if max_iterations is not None and iteration >= max_iterations:

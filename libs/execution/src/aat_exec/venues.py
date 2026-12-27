@@ -271,27 +271,33 @@ class OandaDemoAdapter(_BaseHttpAdapter):
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         del now
         spec = GLOBAL_REGISTRY.get("oanda-demo", request.symbol)
+        if spec is None:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_INSTRUMENT")
         # Capability gating
         order_type = request.order_type.lower()
-        if spec is not None and order_type not in spec.capabilities:
+        if order_type not in spec.capabilities:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
-        if request.reduce_only and (spec is None or "reduce_only" not in spec.capabilities):
+        if request.reduce_only and "reduce_only" not in spec.capabilities:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_REDUCE_ONLY")
         # Quantity validation
-        if spec is not None:
-            err = validate_quantity(spec, request.quantity)
-            if err is not None:
-                return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
+        err = validate_quantity(spec, request.quantity)
+        if err is not None:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
         # Lot -> units conversion
         units = lots_to_units(request.quantity, spec.contract_size) if spec is not None else request.quantity
         if units <= 0:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="INVALID_QUANTITY")
         signed_units = units if request.side.lower() == "buy" else -units
+        tif = request.time_in_force
+        if order_type == "market" and tif == "GTC":
+            tif = "IOC"
+        if tif not in {"GTC", "GTD", "GFD", "FOK", "IOC"}:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="INVALID_TIME_IN_FORCE")
         order_body: dict[str, Any] = {
             "type": "MARKET" if order_type == "market" else order_type.upper(),
-            "instrument": request.symbol.replace("-", "_"),
+            "instrument": spec.broker_symbol,
             "units": str(signed_units),
-            "timeInForce": request.time_in_force,
+            "timeInForce": tif,
             "clientExtensions": {"id": request.client_order_id},
         }
         if request.stop_price is not None:
@@ -506,6 +512,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         # Live opt-in is explicit only; env vars cannot flip paper->live.
         self._live = bool(live)
         self._base = self._LIVE_URL if self._live else self._TESTNET_URL
+        self._order_symbols: dict[str, str] = {}
 
     def _base_url(self) -> str:
         return self._base
@@ -545,26 +552,38 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         if not self._api_key or not self._api_secret:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_CREDENTIALS")
         spec = GLOBAL_REGISTRY.get("bybit-testnet", request.symbol)
+        if spec is None:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_INSTRUMENT")
         order_type = request.order_type.lower()
-        if spec is not None and order_type not in spec.capabilities:
+        if order_type not in spec.capabilities:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
-        if request.reduce_only and (spec is None or "reduce_only" not in spec.capabilities):
+        if request.reduce_only and "reduce_only" not in spec.capabilities:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_REDUCE_ONLY")
-        if spec is not None:
-            err = validate_quantity(spec, request.quantity)
-            if err is not None:
-                return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
-        category = "spot" if (spec is None or spec.asset_class != "crypto") else "linear"
+        err = validate_quantity(spec, request.quantity)
+        if err is not None:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
+        category = "spot" if spec.asset_class != "crypto" else "linear"
+        is_stop = order_type in {"stop", "stop_market", "stop_limit"}
+        ot = "Market" if order_type in {"market", "stop", "stop_market"} else "Limit"
         body: dict[str, Any] = {
             "category": category,
-            "symbol": request.symbol.replace("-", ""),
+            "symbol": spec.broker_symbol,
             "side": "Buy" if request.side.lower() == "buy" else "Sell",
-            "orderType": "Market" if order_type == "market" else "Limit",
+            "orderType": ot,
             "qty": str(request.quantity),
             "orderLinkId": request.client_order_id,
         }
-        if order_type == "limit" and request.limit_price is not None:
-            body["price"] = str(request.limit_price)
+        if ot == "Limit":
+            price = request.limit_price if request.limit_price is not None else request.stop_price
+            if price is not None:
+                body["price"] = str(price)
+            body["timeInForce"] = request.time_in_force or "GTC"
+        if is_stop:
+            trigger = request.stop_price if request.stop_price is not None else request.limit_price
+            if trigger is not None:
+                body["triggerPrice"] = str(trigger)
+            body["triggerDirection"] = 1 if request.side.lower() == "buy" else 2
+            body["triggerBy"] = "LastPrice"
         if request.reduce_only:
             body["reduceOnly"] = True
         body_str = _json.dumps(body, separators=(",", ":"))
@@ -578,6 +597,8 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         oid = str(result.get("orderId", request.client_order_id))
         if not oid or oid == "None":
             oid = request.client_order_id
+        self._order_symbols[request.client_order_id] = spec.broker_symbol
+        self._order_symbols[oid] = spec.broker_symbol
         # persist client_order_id mapping via orderLinkId
         return VenueAck(
             venue_order_id=oid,
@@ -600,9 +621,12 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
     ) -> bool:
         del now
         oid = venue_order_id or client_order_id
+        symbol = self._order_symbols.get(oid) or self._order_symbols.get(client_order_id)
         # Try linear first (crypto perps), then spot.
         for category in ("linear", "spot"):
             body = {"category": category, "orderId": oid}
+            if symbol is not None:
+                body["symbol"] = symbol
             body_str = _json.dumps(body, separators=(",", ":"))
             headers = self._sign(body_str)
             status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body_str)

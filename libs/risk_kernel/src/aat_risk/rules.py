@@ -199,10 +199,19 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
             return reject("R018", {"spread_bps": None}, "R018_NO_SPREAD")
         if inst.bid is None or inst.ask is None:
             return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NO_BOOK")
+        try:
+            if not inst.bid.is_finite() or not inst.ask.is_finite() or not inst.spread_bps.is_finite():
+                return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NONFINITE")
+        except Exception:
+            return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NONFINITE")
+        if inst.bid <= 0 or inst.ask <= 0:
+            return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_NONPOSITIVE")
         if not (inst.bid < inst.ask):
             return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_INVALID_BOOK")
         if inst.spread_ts is None:
             return reject("R018", {"spread_ts": None}, "R018_NO_SPREAD_TS")
+        if inst.spread_ts > ctx.now:
+            return reject("R018", {"spread_ts": str(inst.spread_ts)}, "R018_FUTURE_TS")
         spread_age = (ctx.now - inst.spread_ts).total_seconds()
         if spread_age > policy.max_spread_age_s:
             return reject("R018", {"spread_age_s": spread_age}, "R018_STALE_SPREAD")
@@ -482,10 +491,19 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         return reject("R018", r018_inputs, "R018_NO_SPREAD")
     if inst.bid is None or inst.ask is None:
         return reject("R018", r018_inputs, "R018_NO_BOOK")
+    try:
+        if not inst.bid.is_finite() or not inst.ask.is_finite() or not inst.spread_bps.is_finite():
+            return reject("R018", r018_inputs, "R018_NONFINITE")
+    except Exception:
+        return reject("R018", r018_inputs, "R018_NONFINITE")
+    if inst.bid <= 0 or inst.ask <= 0:
+        return reject("R018", r018_inputs, "R018_NONPOSITIVE")
     if not (inst.bid < inst.ask):
         return reject("R018", r018_inputs, "R018_INVALID_BOOK")
     if inst.spread_ts is None:
         return reject("R018", r018_inputs, "R018_NO_SPREAD_TS")
+    if inst.spread_ts > ctx.now:
+        return reject("R018", r018_inputs, "R018_FUTURE_TS")
     if (ctx.now - inst.spread_ts).total_seconds() > policy.max_spread_age_s:
         return reject("R018", r018_inputs, "R018_STALE_SPREAD")
     mid = (inst.bid + inst.ask) / Decimal("2")
