@@ -138,6 +138,14 @@ def _seed_portfolio(engine: Engine) -> dict[str, str]:
         )
         conn.execute(
             text(
+                "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
+                "VALUES ('paper', TRUE, :ts, 'pytest') "
+                "ON CONFLICT (venue) DO UPDATE SET connected = TRUE, reported_at = EXCLUDED.reported_at"
+            ),
+            {"ts": NOW},
+        )
+        conn.execute(
+            text(
                 "INSERT INTO strategy.strategies (strategy_id, name, family, asset_class, origin) "
                 "VALUES (:sid, 'Service Trend', 'trend_following', 'equity', 'human')"
             ),
