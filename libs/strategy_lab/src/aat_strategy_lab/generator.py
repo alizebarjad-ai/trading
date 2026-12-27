@@ -145,7 +145,7 @@ _COMMON_INIT = """
         gain = delta if delta > 0 else 0.0
         loss = -delta if delta < 0 else 0.0
         n = st["bars_seen"]
-        period = p["rsi_period"]
+        period = int(p.get("rsi_period", 14))
         if n < period:
             st["rsi_gain_sum"] = st["rsi_gain_sum"] + gain
             st["rsi_loss_sum"] = st["rsi_loss_sum"] + loss
@@ -163,7 +163,7 @@ _COMMON_INIT = """
             rs = st["rsi_avg_gain"] / st["rsi_avg_loss"]
             st["rsi"] = 100.0 - 100.0 / (1.0 + rs)
         tr = max(h - l, abs(h - st["prev_close"]), abs(l - st["prev_close"]))
-        atr_period = p["atr_period"]
+        atr_period = int(p.get("atr_period", 14))
         if n < atr_period:
             st["atr_sum"] = st["atr_sum"] + tr
             st["atr"] = st["atr_sum"] / n if n > 0 else tr
@@ -392,10 +392,161 @@ _ASIA_RANGE_ON_BAR = """
         return None
 """
 
+
+_PRICE_ACTION_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        closes = ctx["closes"]
+        highs = ctx["highs"]
+        lows = ctx["lows"]
+        if ctx.get("in_position", False):
+            return None
+        if st["bars_seen"] < p["swing_lookback"] + 6:
+            return None
+        atr = st["atr"]
+        if atr <= 0.0:
+            return None
+        lb = p["swing_lookback"]
+        recent_high = max(highs[-(lb + 1):-1])
+        recent_low = min(lows[-(lb + 1):-1])
+        if len(highs) >= 2 * lb + 1:
+            prev_high = max(highs[-(2 * lb + 1):-(lb + 1)])
+            prev_low = min(lows[-(2 * lb + 1):-(lb + 1)])
+        else:
+            prev_high = recent_high
+            prev_low = recent_low
+        bullish_structure = recent_high > prev_high and recent_low > prev_low
+        bearish_structure = recent_high < prev_high and recent_low < prev_low
+        c = closes[-1]
+        o = ctx["opens"][-1] if ctx.get("opens") else c
+        h = highs[-1]
+        l = lows[-1]
+        rng = h - l
+        body = abs(c - o)
+        upper_wick = h - max(o, c)
+        lower_wick = min(o, c) - l
+        bullish_pin = rng > 0 and lower_wick > 2.0 * body and lower_wick > 0.5 * rng
+        bearish_pin = rng > 0 and upper_wick > 2.0 * body and upper_wick > 0.5 * rng
+        if (bullish_structure and c > recent_high) or bullish_pin:
+            return {
+                "direction": "long",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "price_action_long",
+            }
+        if (bearish_structure and c < recent_low) or bearish_pin:
+            return {
+                "direction": "short",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "price_action_short",
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        p = self.p
+        side = ctx["side"]
+        if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if side == "long" and st["cross_down"]:
+            return {"action": "exit", "reason": "signal"}
+        if side == "short" and st["cross_up"]:
+            return {"action": "exit", "reason": "signal"}
+        return None
+"""
+
+_SESSION_ADR_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        closes = ctx["closes"]
+        highs = ctx["highs"]
+        lows = ctx["lows"]
+        ts = ctx["timestamps"]
+        if ctx.get("in_position", False):
+            return None
+        if len(closes) < 10:
+            return None
+        atr = st["atr"]
+        if atr <= 0.0:
+            return None
+        day_start = (ts[-1] // 86400) * 86400
+        asia_high = None
+        asia_low = None
+        day_high = None
+        day_low = None
+        for j in range(len(ts)):
+            if ts[j] >= day_start:
+                if day_high is None or highs[j] > day_high:
+                    day_high = highs[j]
+                if day_low is None or lows[j] < day_low:
+                    day_low = lows[j]
+            if ts[j] >= day_start and ts[j] < day_start + 8 * 3600:
+                if asia_high is None or highs[j] > asia_high:
+                    asia_high = highs[j]
+                if asia_low is None or lows[j] < asia_low:
+                    asia_low = lows[j]
+        if asia_high is None or asia_low is None or day_high is None or day_low is None:
+            return None
+        adr = atr * 20.0
+        consumed = (day_high - day_low) / adr if adr > 0.0 else 0.0
+        if consumed > 0.8:
+            return None
+        hour = int(ts[-1] // 3600) % 24
+        c = closes[-1]
+        if 8 <= hour < 11 and c > asia_high:
+            return {
+                "direction": "long",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "session_london_breakout_long",
+            }
+        if 8 <= hour < 11 and c < asia_low:
+            return {
+                "direction": "short",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "session_london_breakout_short",
+            }
+        if 13 <= hour < 16 and c > day_high - 0.25 * adr:
+            return {
+                "direction": "long",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "session_ny_continuation_long",
+            }
+        if 13 <= hour < 16 and c < day_low + 0.25 * adr:
+            return {
+                "direction": "short",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "session_ny_continuation_short",
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        p = self.p
+        side = ctx["side"]
+        ts = ctx["timestamps"]
+        hour = int(ts[-1] // 3600) % 24
+        if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if hour >= 17:
+            return {"action": "exit", "reason": "time"}
+        return None
+"""
+
 _TEMPLATES = {
     "ema_cross": _EMA_ON_BAR,
     "breakout": _BREAKOUT_ON_BAR,
     "asia_range": _ASIA_RANGE_ON_BAR,
+    "price_action": _PRICE_ACTION_ON_BAR,
+    "session_adr": _SESSION_ADR_ON_BAR,
     "mean_reversion": _MEANREV_ON_BAR,
 }
 

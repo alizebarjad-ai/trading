@@ -9,13 +9,30 @@ from __future__ import annotations
 
 from typing import Any
 
-ALLOWED_FAMILIES = ("trend_following", "momentum", "breakout", "mean_reversion", "asia_range_breakout")
+ALLOWED_FAMILIES = (
+    "trend_following",
+    "momentum",
+    "breakout",
+    "mean_reversion",
+    "asia_range_breakout",
+    "price_action",
+    "session_adr",
+)
 ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto")
 ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
     "trend_following": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
     "momentum": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
     "breakout": ("donchian_channel", "rsi_filter", "atr_stop", "time_stop"),
     "asia_range_breakout": ("asia_range", "atr_stop", "time_stop"),
+    "price_action": (
+        "market_structure",
+        "liquidity_sweep",
+        "order_block",
+        "fair_value_gap",
+        "atr_stop",
+        "time_stop",
+    ),
+    "session_adr": ("session_levels", "adr_consumed", "session_overlap", "atr_stop", "time_stop"),
     "mean_reversion": ("rsi_reversion", "sma_filter", "atr_stop", "time_stop"),
 }
 
@@ -51,6 +68,21 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "max_bars": {"type": "int", "low": 10, "high": 60, "default": 30, "step": 5},
         "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.002},
     },
+    "price_action": {
+        "swing_lookback": {"type": "int", "low": 3, "high": 20, "default": 5, "step": 1},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.5, "high": 4.0, "default": 1.5, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 3.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
+    "session_adr": {
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.5, "high": 4.0, "default": 1.0, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 2.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.002},
+    },
     "mean_reversion": {
         "rsi_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
         "oversold": {"type": "float", "low": 15.0, "high": 40.0, "default": 30.0, "step": 1.0},
@@ -70,6 +102,8 @@ FAMILY_TO_TEMPLATE = {
     "breakout": "breakout",
     "mean_reversion": "mean_reversion",
     "asia_range_breakout": "asia_range",
+    "price_action": "price_action",
+    "session_adr": "session_adr",
 }
 
 
