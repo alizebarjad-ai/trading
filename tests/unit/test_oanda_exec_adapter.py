@@ -1,0 +1,234 @@
+"""Independent HTTP-mock tests for the OANDA execution adapter (no network)."""
+
+from __future__ import annotations
+
+import json
+import urllib.request
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from aat_exec.adapter import OrderRequest
+from aat_exec.venues import OandaDemoAdapter, VenueTimeout
+
+NOW = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
+ACCOUNT = "acct-1"
+
+
+def _resp(payload: dict[str, Any], status: int = 200) -> Any:
+    class _R:
+        def __init__(self) -> None:
+            self.status = status
+
+        def read(self) -> bytes:
+            return json.dumps(payload).encode()
+
+        def __enter__(self) -> "_R":
+            return self
+
+        def __exit__(self, *a: Any) -> None:
+            return None
+
+    return _R()
+
+
+def _make_adapter() -> OandaDemoAdapter:
+    return OandaDemoAdapter(account_id=ACCOUNT, api_token="tok", base_url="http://test")
+
+
+def test_submit_market_uses_ioc_tif() -> None:
+    adapter = _make_adapter()
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["body"] = json.loads(req.data.decode()) if req.data else None
+        return _resp({"orderCreateTransaction": {"id": "O-1"}, "orderFillTransaction": None})
+
+    req = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-m",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.1"),
+        time_in_force="GTC",
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert captured["body"]["order"]["timeInForce"] == "IOC"
+    assert captured["body"]["order"]["instrument"] == "EUR_USD"
+    assert captured["body"]["order"]["units"] == "10000.00000000"
+    assert ack.venue_order_id == "O-1"
+
+
+def test_submit_limit_keeps_gtc_tif() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        body = json.loads(req.data.decode())
+        assert body["order"]["timeInForce"] == "GTC"
+        assert body["order"]["type"] == "LIMIT"
+        assert body["order"]["price"] == "1.1"
+        return _resp({"orderCreateTransaction": {"id": "O-2"}})
+
+    req = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-l",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="limit",
+        quantity=Decimal("0.1"),
+        limit_price=Decimal("1.1"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.venue_order_id == "O-2"
+
+
+def test_submit_market_filled_returns_fill() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp(
+            {
+                "orderCreateTransaction": {"id": "O-3"},
+                "orderFillTransaction": {"id": "O-3", "price": "1.08500"},
+            }
+        )
+
+    req = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-f",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.1"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(req, now=NOW)
+    assert ack.state == "FILLED"
+    assert ack.fill is not None
+    assert ack.fill.price == Decimal("1.08500")
+
+
+def test_open_orders_converts_units_to_lots() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        assert req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/pendingOrders")
+        return _resp(
+            {
+                "orders": [
+                    {
+                        "id": "O-10",
+                        "instrument": "EUR_USD",
+                        "units": "5000",
+                        "type": "LIMIT",
+                        "clientExtensions": {"id": "cid-10"},
+                    },
+                    {
+                        "id": "O-11",
+                        "instrument": "EUR_USD",
+                        "units": "-2000",
+                        "type": "STOP",
+                        "clientExtensions": {"id": "cid-11"},
+                    },
+                ]
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        orders = adapter.open_orders(ACCOUNT)
+    assert len(orders) == 2
+    assert orders[0].quantity == Decimal("0.05")
+    assert orders[1].quantity == Decimal("0.02")
+
+
+def test_get_order_filled_via_transaction_history() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "pendingOrders" in req.full_url:
+            return _resp({"orders": []})
+        assert "transactions" in req.full_url
+        return _resp(
+            {
+                "transactions": [
+                    {
+                        "id": "1",
+                        "type": "ORDER_CREATE",
+                        "orderID": "O-20",
+                        "instrument": "EUR_USD",
+                        "units": "10000",
+                        "clientExtensions": {"id": "cid-20"},
+                    },
+                    {
+                        "id": "2",
+                        "type": "ORDER_FILL",
+                        "orderID": "O-20",
+                        "price": "1.09000",
+                    },
+                ]
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-20", now=NOW)
+    assert view is not None
+    assert view.state == "FILLED"
+    assert view.filled_quantity == Decimal("0.1")
+    assert view.avg_filled_price == Decimal("1.09000")
+
+
+def test_get_order_returns_none_when_not_found() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "pendingOrders" in req.full_url:
+            return _resp({"orders": []})
+        return _resp({"transactions": []})
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-missing", now=NOW)
+    assert view is None
+
+
+def test_cancel_calls_correct_endpoint() -> None:
+    adapter = _make_adapter()
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["method"] = req.get_method()
+        captured["url"] = req.full_url
+        return _resp({}, status=200)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ok = adapter.cancel("cid-c", now=NOW, venue_order_id="O-9")
+    assert ok is True
+    assert captured["method"] == "PUT"
+    assert captured["url"].endswith(f"/v3/accounts/{ACCOUNT}/orders/O-9/cancel")
+
+
+def test_timeout_raises_venue_timeout() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        raise urllib.error.URLError("timeout")
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(VenueTimeout):
+            adapter.open_orders(ACCOUNT)
+
+
+def test_api_error_is_raised() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({}, status=404)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with pytest.raises(Exception):
+            adapter.open_orders(ACCOUNT)
