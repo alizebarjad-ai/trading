@@ -99,7 +99,7 @@ def parse_m1_csv(text: str) -> HistDataM1Result:
             except ValueError:
                 skipped += 1
                 continue
-            if len(row) < 7:
+            if len(row) < 6:
                 skipped += 1
                 continue
             o = _decimal(row[2])
