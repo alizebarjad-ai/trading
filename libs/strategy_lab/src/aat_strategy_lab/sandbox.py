@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import math
+import multiprocessing
 from typing import Any
 
 ALLOWED_IMPORTS = frozenset({"math"})
@@ -138,3 +139,30 @@ def instantiate_strategy(source: str, params: dict[str, Any]) -> Any:
         return cls(params)
     except Exception as exc:
         raise SandboxError(f"strategy init failed: {type(exc).__name__}: {exc}") from exc
+
+def _worker(source: str, params: dict[str, Any], ctx: dict[str, Any], queue: multiprocessing.Queue[Any]) -> None:
+    try:
+        cls = compile_strategy(source)
+        strategy = cls(params)
+        result = strategy.on_bar(ctx)
+        queue.put(("ok", result))
+    except Exception as exc:  # pragma: no cover - child process
+        queue.put(("error", f"{type(exc).__name__}: {exc}"))
+
+
+def run_strategy_bar(source: str, params: dict[str, Any], ctx: dict[str, Any], *, timeout_s: float = 5.0) -> Any:
+    """Execute one strategy bar in a separate process with a hard timeout."""
+    queue: multiprocessing.Queue[Any] = multiprocessing.Queue()
+    proc = multiprocessing.Process(target=_worker, args=(source, params, ctx, queue), daemon=True)
+    proc.start()
+    proc.join(timeout_s)
+    if proc.is_alive():
+        proc.terminate()
+        proc.join()
+        raise SandboxError("strategy execution timed out")
+    if queue.empty():
+        raise SandboxError("strategy process produced no result")
+    status, payload = queue.get()
+    if status != "ok":
+        raise SandboxError(str(payload))
+    return payload
