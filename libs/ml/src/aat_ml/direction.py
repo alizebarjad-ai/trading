@@ -30,6 +30,8 @@ TAU_MULT = 0.25
 MIN_ROWS = 100
 SEED = 42
 N_BINS = 5
+LABEL_HORIZON = 1  # fwd_ret looks 1 bar ahead; embargo this many bars
+EMBARGO = 1  # embargo gap between train and test folds in CV
 
 
 @dataclass(frozen=True)
@@ -102,23 +104,47 @@ class IdentityCalibrator:
 
 
 def _fit_cv_gated_calibrators(
-    raw_calib: np.ndarray, y_calib: np.ndarray, present: list[int], folds: int = 5
+    raw_calib: np.ndarray, y_calib: np.ndarray, present: list[int], folds: int = 5, embargo: int = EMBARGO
 ) -> tuple[list[Any], float, float, bool]:
-    """Fit per-class isotonic only if K-fold CV on the calibration split beats the raw model."""
+    """Fit per-class isotonic only if purged/embargoed K-fold CV on the calibration split beats the raw model.
+
+    The label horizon (fwd_ret) leaks across adjacent folds, so we embargo ``embargo``
+    samples on each side of every test fold and purge the last ``LABEL_HORIZON`` samples
+    of each training segment that are adjacent to the test fold.
+    """
     raw_brier = _brier(raw_calib, y_calib)
     n = len(y_calib)
-    if n < folds:
+    if n < folds * 2 + embargo * 2:
         folds = 0
     cv_brier = raw_brier
     if folds >= 2:
-        fold_id = np.minimum(folds - 1, (np.arange(n) * folds) // n)
+        fold_size = n // folds
         oof = np.zeros_like(raw_calib)
+        oof_filled = np.zeros(n, dtype=bool)
         for k in range(folds):
-            test_mask = fold_id == k
-            train_mask = ~test_mask
+            test_start = k * fold_size
+            test_end = (k + 1) * fold_size if k < folds - 1 else n
+            test_idx = np.arange(test_start, test_end)
+            # Embargo: exclude samples within ``embargo`` of test fold boundaries
+            embargo_start = max(0, test_start - embargo - LABEL_HORIZON)
+            embargo_end = min(n, test_end + embargo + LABEL_HORIZON)
+            train_mask = np.ones(n, dtype=bool)
+            train_mask[embargo_start:embargo_end] = False
+            # Purge: remove last LABEL_HORIZON samples of each training segment
+            # that precedes the test fold (their labels depend on test data)
+            if test_start > 0:
+                purge_start = max(0, test_start - LABEL_HORIZON)
+                train_mask[purge_start:test_start] = False
+            if test_end < n:
+                purge_end = min(n, test_end + LABEL_HORIZON)
+                train_mask[test_end:purge_end] = False
+            if train_mask.sum() < 10:
+                continue
             cals = _fit_calibrators(raw_calib[train_mask], y_calib[train_mask], present)
-            oof[test_mask] = _calibrated(raw_calib[test_mask], cals)
-        cv_brier = _brier(oof, y_calib)
+            oof[test_idx] = _calibrated(raw_calib[test_idx], cals)
+            oof_filled[test_idx] = True
+        if oof_filled.any():
+            cv_brier = _brier(oof[oof_filled], y_calib[oof_filled])
     if cv_brier < raw_brier:
         return _fit_calibrators(raw_calib, y_calib, present), raw_brier, cv_brier, True
     return [IdentityCalibrator() for _ in range(N_CLASSES)], raw_brier, cv_brier, False
@@ -193,8 +219,17 @@ def train_direction_model(
     n_calib = int(n * calib_frac)
     if n_train < 30 or n_calib < 10 or n - n_train - n_calib < 10:
         raise ValueError("not enough rows for train/calibration/test split")
-    x_train, y_train = x[:n_train], y[:n_train]
-    x_calib, y_calib = x[n_train : n_train + n_calib], y[n_train : n_train + n_calib]
+    # Purge boundary rows: the last LABEL_HORIZON training samples' labels
+    # depend on the first calibration samples; drop them to prevent leakage.
+    n_train_purged = n_train - LABEL_HORIZON
+    if n_train_purged < 30:
+        raise ValueError("not enough rows after purging train boundary")
+    # Purge: last LABEL_HORIZON calibration samples depend on first test samples.
+    n_calib_purged = n_calib - LABEL_HORIZON
+    if n_calib_purged < 10:
+        raise ValueError("not enough rows after purging calibration boundary")
+    x_train, y_train = x[:n_train_purged], y[:n_train_purged]
+    x_calib, y_calib = x[n_train : n_train + n_calib_purged], y[n_train : n_train + n_calib_purged]
     x_test, y_test = x[n_train + n_calib :], y[n_train + n_calib :]
 
     train_classes = sorted(set(int(v) for v in y_train))
@@ -285,7 +320,7 @@ def train_direction_model(
         "model_ref": model_ref,
         "purpose": "direction_lgbm",
         "trained_at": datetime.now(UTC).isoformat(),
-        "splits": {"train": n_train, "calibration": n_calib, "test": len(y_test)},
+        "splits": {"train": len(y_train), "calibration": len(y_calib), "test": len(y_test)},
         "params": params,
         "metrics": metrics,
     }
@@ -296,8 +331,8 @@ def train_direction_model(
         params=params,
         metrics=metrics,
         report=report,
-        n_train=n_train,
-        n_calibration=n_calib,
+        n_train=len(y_train),
+        n_calibration=len(y_calib),
         n_test=len(y_test),
     )
 

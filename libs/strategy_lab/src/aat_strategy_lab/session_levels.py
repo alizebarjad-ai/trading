@@ -1,47 +1,163 @@
-"""Session and ADR level helpers (pure functions, no look-ahead)."""
+"""Session and ADR level helpers (pure functions, no look-ahead).
+
+Sessions are defined by local market hours using IANA timezones so that
+daylight-saving transitions are handled correctly.  A forex trading day
+ends at 17:00 New York time.
+"""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
+
+LONDON_TZ = ZoneInfo("Europe/London")
+NEW_YORK_TZ = ZoneInfo("America/New_York")
+TOKYO_TZ = ZoneInfo("Asia/Tokyo")
 
 
-def _hour(ts: float | datetime) -> int:
+def _to_utc_dt(ts: Any) -> datetime:
     if isinstance(ts, datetime):
-        dt = ts if ts.tzinfo is not None else ts.replace(tzinfo=UTC)
-        return dt.astimezone(UTC).hour
-    return int((float(ts) // 3600) % 24)
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=UTC)
+        return ts.astimezone(UTC)
+    return datetime.fromtimestamp(float(ts), tz=UTC)
+
+
+def forex_trading_day(ts: Any) -> date:
+    """Return the forex trading day for a timestamp.
+
+    A forex trading day ends at 17:00 New York time.  Timestamps after
+    17:00 NY belong to the next trading day.
+    """
+    dt = _to_utc_dt(ts).astimezone(NEW_YORK_TZ)
+    if dt.hour >= 17 or (dt.hour == 17 and dt.minute > 0):
+        return (dt + timedelta(days=1)).date()
+    return dt.date()
+
+
+def _session_name(dt_utc: datetime) -> str | None:
+    """Determine which session a UTC datetime falls into."""
+    london_dt = dt_utc.astimezone(LONDON_TZ)
+    ny_dt = dt_utc.astimezone(NEW_YORK_TZ)
+    tokyo_dt = dt_utc.astimezone(TOKYO_TZ)
+
+    # Check sessions in priority order: more specific first
+    if 8 <= london_dt.hour < 17:
+        return "london"
+    if 8 <= ny_dt.hour < 17:
+        return "new_york"
+    if 0 <= tokyo_dt.hour < 9:
+        return "asia"
+    return None
 
 
 def session_levels(
     timestamps: list[Any], highs: list[float], lows: list[float]
 ) -> dict[str, dict[str, float | None]]:
-    """Asia, London and New York session high/low levels."""
-    sessions = {
-        "asia": (0, 8),
-        "london": (8, 13),
-        "new_york": (13, 17),
+    """Asia, London and New York session high/low levels.
+
+    Sessions are computed using IANA timezones for DST correctness.
+    Each session's levels are tracked per forex trading day; data from
+    different trading days is never mixed.
+    """
+    # Group bars by trading day first
+    by_day: dict[Any, list[tuple[Any, float, float]]] = {}
+    for ts, h, lo in zip(timestamps, highs, lows, strict=False):
+        day = forex_trading_day(ts)
+        by_day.setdefault(day, []).append((ts, h, lo))
+
+    # Compute session levels per day, then merge (latest day wins for each session)
+    session_data: dict[str, dict[str, float | None]] = {
+        "asia": {"high": None, "low": None},
+        "london": {"high": None, "low": None},
+        "new_york": {"high": None, "low": None},
     }
-    out: dict[str, dict[str, float | None]] = {}
-    for name, (start, end) in sessions.items():
-        sh = None
-        sl = None
-        for ts, h, lo in zip(timestamps, highs, lows, strict=False):
-            hr = _hour(ts)
-            if start <= hr < end:
-                if sh is None or h > sh:
-                    sh = h
-                if sl is None or lo < sl:
-                    sl = lo
-        out[name] = {"high": sh, "low": sl}
-    return out
+
+    for day in sorted(by_day.keys()):
+        day_bars = by_day[day]
+        day_sessions: dict[str, dict[str, float | None]] = {
+            "asia": {"high": None, "low": None},
+            "london": {"high": None, "low": None},
+            "new_york": {"high": None, "low": None},
+        }
+        for ts, h, lo in day_bars:
+            dt_utc = _to_utc_dt(ts)
+            sess = _session_name(dt_utc)
+            if sess is None:
+                continue
+            d = day_sessions[sess]
+            if d["high"] is None or h > d["high"]:
+                d["high"] = h
+            if d["low"] is None or lo < d["low"]:
+                d["low"] = lo
+
+        # Update global with this day's data (latest day's levels)
+        for sess_name in ("asia", "london", "new_york"):
+            if day_sessions[sess_name]["high"] is not None:
+                session_data[sess_name] = day_sessions[sess_name]
+
+    return session_data
+
+
+def session_levels_by_day(
+    timestamps: list[Any], highs: list[float], lows: list[float]
+) -> dict[Any, dict[str, dict[str, float | None]]]:
+    """Session levels grouped by forex trading day.
+
+    Returns a dict mapping trading_day -> session_levels dict.
+    """
+    by_day: dict[Any, tuple[list[Any], list[float], list[float]]] = {}
+    for ts, h, lo in zip(timestamps, highs, lows, strict=False):
+        day = forex_trading_day(ts)
+        if day not in by_day:
+            by_day[day] = ([], [], [])
+        by_day[day][0].append(ts)
+        by_day[day][1].append(h)
+        by_day[day][2].append(lo)
+
+    result: dict[Any, dict[str, dict[str, float | None]]] = {}
+    for day, (ts_list, h_list, l_list) in by_day.items():
+        # Compute levels for this day only
+        day_sessions: dict[str, dict[str, float | None]] = {
+            "asia": {"high": None, "low": None},
+            "london": {"high": None, "low": None},
+            "new_york": {"high": None, "low": None},
+        }
+        for ts, h, lo in zip(ts_list, h_list, l_list, strict=False):
+            dt_utc = _to_utc_dt(ts)
+            sess = _session_name(dt_utc)
+            if sess is None:
+                continue
+            d = day_sessions[sess]
+            if d["high"] is None or h > d["high"]:
+                d["high"] = h
+            if d["low"] is None or lo < d["low"]:
+                d["low"] = lo
+        result[day] = day_sessions
+    return result
 
 
 def session_overlaps(timestamps: list[Any]) -> dict[str, bool]:
-    hours = {_hour(ts) for ts in timestamps[-5:]} if timestamps else set()
+    if not timestamps:
+        return {"london_new_york": False, "asia_london": False}
+    # Check the last few bars
+    recent = timestamps[-5:]
+    london_active = False
+    ny_active = False
+    asia_active = False
+    for ts in recent:
+        dt_utc = _to_utc_dt(ts)
+        sess = _session_name(dt_utc)
+        if sess == "london":
+            london_active = True
+        if sess == "new_york":
+            ny_active = True
+        if sess == "asia":
+            asia_active = True
     return {
-        "london_new_york": bool(hours & set(range(13, 17))),
-        "asia_london": bool(hours & set(range(8, 9))),
+        "london_new_york": london_active and ny_active,
+        "asia_london": asia_active and london_active,
     }
 
 
@@ -72,8 +188,12 @@ def asia_range_breakout_signal(
     width = float(ah) - float(al)
     if adr <= 0 or width < 0.2 * adr or width > 0.6 * adr:
         return None
-    hour = _hour(timestamps[-1]) if timestamps else 0
-    if hour < 8 or hour >= 11:
+    if not timestamps:
+        return None
+    last_dt = _to_utc_dt(timestamps[-1])
+    # London session start (08:00 local) is the breakout window
+    london_dt = last_dt.astimezone(LONDON_TZ)
+    if london_dt.hour < 8 or london_dt.hour >= 11:
         return None
     c = closes[-1]
     if c > float(ah):

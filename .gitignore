@@ -17,3 +17,6 @@ node_modules/
 *.tsbuildinfo
 data_local/
 .freebuff/
+temporal/
+ample-*
+ample.toml

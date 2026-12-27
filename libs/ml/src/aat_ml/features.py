@@ -23,6 +23,10 @@ FEATURE_COLUMNS: list[str] = [
     "rsi_14",
     "macd_hist",
     "bb_width",
+    "ret_1_x_vol",
+    "momentum_5",
+    "vol_change",
+    "high_low_ratio",
 ]
 
 REGIME_FEATURES: list[str] = ["ret_1", "vol_20"]
@@ -95,6 +99,13 @@ def feature_frame(bars: list[Bar]) -> pl.DataFrame:
         pl.col("_macd").ewm_mean(span=9, adjust=False).alias("_macd_signal"),
     )
     df = df.with_columns((pl.col("_macd") - pl.col("_macd_signal")).alias("macd_hist"))
+    # Additional features: interactions, multi-timeframe momentum, vol change.
+    df = df.with_columns(
+        (pl.col("ret_1") * pl.col("vol_20")).alias("ret_1_x_vol"),
+        (pl.col("close") / pl.col("close").shift(5) - 1.0).alias("momentum_5"),
+        (pl.col("vol_20") / pl.col("vol_20").shift(5) - 1.0).alias("vol_change"),
+        (pl.col("high") / pl.col("low")).alias("high_low_ratio"),
+    )
     df = df.drop(
         [
             "_sma_20",
