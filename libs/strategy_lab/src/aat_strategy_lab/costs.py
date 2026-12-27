@@ -22,6 +22,8 @@ class CostModel:
     slippage_base_bps: float
     slippage_k_sqrt: float
     funding_bps_per_day: float = 0.0
+    swap_bps_per_day: float = 0.0
+    latency_bars: int = 0
     reference_participation: float = 0.01
 
     def as_dict(self) -> dict[str, Any]:
@@ -55,6 +57,8 @@ class CostModel:
             slippage_base_bps=float(data["slippage_base_bps"]),
             slippage_k_sqrt=float(data["slippage_k_sqrt"]),
             funding_bps_per_day=float(data.get("funding_bps_per_day", 0.0)),
+            swap_bps_per_day=float(data.get("swap_bps_per_day", 0.0)),
+            latency_bars=int(data.get("latency_bars", 0)),
             reference_participation=float(data.get("reference_participation", 0.01)),
         )
 
@@ -90,5 +94,7 @@ def stress_cost_model(
         slippage_base_bps=model.slippage_base_bps + extra_slippage_bps,
         slippage_k_sqrt=model.slippage_k_sqrt,
         funding_bps_per_day=model.funding_bps_per_day,
+        swap_bps_per_day=model.swap_bps_per_day,
+        latency_bars=model.latency_bars,
         reference_participation=model.reference_participation,
     )
