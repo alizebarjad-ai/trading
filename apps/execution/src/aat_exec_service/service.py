@@ -92,12 +92,17 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
         task: asyncio.Task[None] | None = None
+        app.state.ready = False
+        # Startup recovery always runs (not gated on scheduler).
+        try:
+            runner.recover_on_startup(now=clock())
+            app.state.ready = True
+        except Exception:
+            app.state.ready = False
+
         if enable_scheduler:
 
             async def _loop() -> None:
-                # startup recovery first
-                with contextlib.suppress(Exception):
-                    runner.recover_on_startup(now=clock())
                 # report initial connectivity
                 try:
                     from sqlalchemy import text
@@ -202,6 +207,13 @@ def create_app(
                 detail="Idempotency-Key header is required and must equal RiskDecision.decision_ref",
             )
         now = clock()
+        if not getattr(app.state, "ready", True):
+            raise ProblemError(
+                status=503,
+                kind="service-not-ready",
+                title="Service not ready",
+                detail="startup recovery incomplete; no new orders accepted",
+            )
         decision = body.risk_decision
         intent = body.intent
         max_age = cfg.decision_max_age_s
