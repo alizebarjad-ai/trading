@@ -139,7 +139,7 @@ def _seed_portfolio(engine: Engine) -> dict[str, str]:
         conn.execute(
             text(
                 "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
-                "VALUES ('paper', TRUE, :ts, 'pytest') "
+                "VALUES ('paper', TRUE, :ts, '{}'::jsonb) "
                 "ON CONFLICT (venue) DO UPDATE SET connected = TRUE, reported_at = EXCLUDED.reported_at"
             ),
             {"ts": NOW},
