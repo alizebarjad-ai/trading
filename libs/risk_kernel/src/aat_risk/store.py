@@ -641,6 +641,92 @@ def report_connectivity(
     return {"venue": venue, "connected": connected, "reported_at": when}
 
 
+def reserve_risk(
+    engine: Engine,
+    *,
+    portfolio_id: UUID,
+    account_id: UUID,
+    decision_ref: str,
+    risk_decision_id: UUID,
+    instrument_id: UUID,
+    quantity: Decimal,
+    reserved_risk: Decimal,
+    occurred_at: datetime | None = None,
+    reason: str | None = None,
+) -> UUID:
+    """Reserve risk capacity for an approved decision (idempotent by decision_ref)."""
+    reservation_id = uuid4()
+    when = occurred_at or utc_now()
+    with engine.begin() as conn:
+        existing = conn.execute(
+            text("SELECT reservation_id FROM risk.risk_reservations WHERE decision_ref = :ref"),
+            {"ref": decision_ref},
+        ).scalar()
+        if existing is not None:
+            return UUID(str(existing))
+        conn.execute(
+            text(
+                "INSERT INTO risk.risk_reservations "
+                "(reservation_id, portfolio_id, account_id, decision_ref, risk_decision_id, "
+                "instrument_id, quantity, reserved_risk, status, reason, created_at) "
+                "VALUES (:id, :pid, :aid, :ref, :rid, :iid, :qty, :risk, 'active', :reason, :at)"
+            ),
+            {
+                "id": str(reservation_id),
+                "pid": str(portfolio_id),
+                "aid": str(account_id),
+                "ref": decision_ref,
+                "rid": str(risk_decision_id),
+                "iid": str(instrument_id),
+                "qty": str(quantity),
+                "risk": str(reserved_risk),
+                "reason": reason,
+                "at": when,
+            },
+        )
+    return reservation_id
+
+
+def release_risk_reservation(
+    engine: Engine,
+    *,
+    decision_ref: str,
+    reason: str,
+    occurred_at: datetime | None = None,
+    status: str = "released",
+) -> bool:
+    """Mark an active reservation released/consumed. Returns True if a row changed."""
+    if status not in {"released", "consumed"}:
+        raise ValueError("invalid reservation status")
+    when = occurred_at or utc_now()
+    with engine.begin() as conn:
+        result = conn.execute(
+            text(
+                "UPDATE risk.risk_reservations SET status = :status, released_at = :at, "
+                "reason = :reason WHERE decision_ref = :ref AND status = 'active'"
+            ),
+            {"status": status, "at": when, "reason": reason, "ref": decision_ref},
+        )
+    return bool(result.rowcount)
+
+
+def active_risk_reservations(engine: Engine, portfolio_id: UUID) -> list[dict[str, Any]]:
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT reservation_id, decision_ref, risk_decision_id, instrument_id, quantity, "
+                    "reserved_risk, created_at FROM risk.risk_reservations "
+                    "WHERE portfolio_id = :pid AND status = 'active' ORDER BY created_at"
+                ),
+                {"pid": str(portfolio_id)},
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(r) for r in rows]
+
+
 def venue_connectivity(engine: Engine, venue: str) -> dict[str, Any] | None:
     with engine.connect() as conn:
         row = (

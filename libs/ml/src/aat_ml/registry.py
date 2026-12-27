@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -57,6 +58,8 @@ def save_model(
     Activation is scoped to (name, instrument, timeframe): only the previous
     active model of the same scope is deactivated.
     """
+    params = dict(params or {})
+    params.setdefault("_artifact_sha256", hashlib.sha256(artifact).hexdigest())
     model_id = str(uuid4())
     with engine.begin() as conn:
         # The version sequence is global per model name: ml.models is UNIQUE(name, version).
@@ -136,7 +139,12 @@ def load_active_model(
         )
     if row is None:
         return None
-    return _record(row), bytes(row["artifact"])
+    artifact = bytes(row["artifact"])
+    record = _record(row)
+    expected = record.params.get("_artifact_sha256")
+    if expected is not None and hashlib.sha256(artifact).hexdigest() != expected:
+        raise ValueError("ml artifact hash mismatch")
+    return record, artifact
 
 
 def save_evaluation(

@@ -75,6 +75,7 @@ class RiskContext:
     unrealized_pnl: Decimal
     peak_equity: Decimal
     open_positions: tuple[OpenPosition, ...] = ()
+    reserved_risk: Decimal = Decimal("0")  # risk held by approved but not yet filled orders
     kill_switches: tuple[KillSwitch, ...] = ()
     correlation_cluster: tuple[str, ...] = ()  # symbols correlated with the new instrument
     seen_idempotency_keys: frozenset[str] = frozenset()

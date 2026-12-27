@@ -7,7 +7,7 @@ is missing, ContextUnavailable is raised and the service fails closed.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -31,11 +31,65 @@ def _as_utc(value: datetime) -> datetime:
     return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
 
+def _us_market_holiday(day: Any) -> bool:
+    """Conservative US equity market holiday check (observed dates)."""
+    from datetime import date
+
+    d = day if isinstance(day, date) else _as_utc(day).date()
+    year = d.year
+
+    def observed(month: int, dom: int) -> date:
+        base = date(year, month, dom)
+        if base.weekday() == 5:
+            return base.replace(day=dom - 1) if dom > 1 else base
+        if base.weekday() == 6:
+            return base.replace(day=dom + 1)
+        return base
+
+    holidays = {
+        observed(1, 1),
+        observed(7, 4),
+        observed(12, 25),
+        observed(6, 19),
+        # Third Monday January
+        _nth_weekday(year, 1, 0, 3),
+        # Third Monday February
+        _nth_weekday(year, 2, 0, 3),
+        # Last Monday May
+        _last_weekday(year, 5, 0),
+        # First Monday September
+        _nth_weekday(year, 9, 0, 1),
+        # Fourth Thursday November
+        _nth_weekday(year, 11, 3, 4),
+    }
+    return d in holidays
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    from datetime import date, timedelta
+
+    first = date(year, month, 1)
+    delta = (weekday - first.weekday()) % 7
+    day = first + timedelta(days=delta + 7 * (n - 1))
+    return day
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    from datetime import date, timedelta
+
+    if month == 12:
+        last = date(year + 1, 1, 1) - timedelta(days=1)
+    else:
+        last = date(year, month + 1, 1) - timedelta(days=1)
+    delta = (last.weekday() - weekday) % 7
+    return last - timedelta(days=delta)
+
+
 def session_is_open(asset_class: str, now: datetime) -> bool:
     """Simple deterministic session rule per asset class (docs/06 §2 R002).
 
     crypto: 24/7. forex: Monday-Friday UTC. equity/etf: US session 13:30-20:00 UTC,
-    Monday-Friday.
+    Monday-Friday, excluding common US market holidays.
     """
     t = _as_utc(now)
     if asset_class == "crypto":
@@ -45,6 +99,8 @@ def session_is_open(asset_class: str, now: datetime) -> bool:
     if asset_class == "forex":
         return True
     if asset_class in {"equity", "etf"}:
+        if _us_market_holiday(t):
+            return False
         return time(13, 30) <= t.time() < time(20, 0)
     return False
 
@@ -351,6 +407,18 @@ def _load_cross_portfolio(
     )
 
 
+def _load_reserved_risk(conn: Connection, portfolio_id: UUID) -> Decimal:
+    """Sum risk held by approved decisions whose orders have not yet filled."""
+    value = conn.execute(
+        text(
+            "SELECT coalesce(sum(reserved_risk), 0) FROM risk.risk_reservations "
+            "WHERE portfolio_id = :pid AND status = 'active'"
+        ),
+        {"pid": str(portfolio_id)},
+    ).scalar()
+    return Decimal(str(value)) if value is not None else Decimal("0")
+
+
 def _load_open_positions(
     conn: Connection, portfolio_id: UUID, base_currency: str, now: datetime
 ) -> tuple[OpenPosition, ...]:
@@ -480,6 +548,7 @@ def load_risk_context(
         base_currency = str(portfolio["base_currency"])
         fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
         open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
+        reserved_risk = _load_reserved_risk(conn, intent.portfolio_id)
         seen_idempotency_keys = _load_seen_idempotency_keys(conn, intent.portfolio_id)
         correlation_cluster = _load_correlation_cluster(
             conn, intent.instrument_id, str(inst_row["symbol"]), timeframe, now_utc
@@ -530,6 +599,7 @@ def load_risk_context(
         unrealized_pnl=unrealized,
         peak_equity=Decimal(str(daily["peak_equity"])),
         open_positions=open_positions,
+        reserved_risk=reserved_risk,
         kill_switches=kill_switches,
         correlation_cluster=correlation_cluster,
         seen_idempotency_keys=seen_idempotency_keys,

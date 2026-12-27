@@ -31,6 +31,33 @@ jobs:
       - name: Secret scan
         run: |
           if grep -rEn "(sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})" --include="*.py" --include="*.toml" --include="*.yml" .; then exit 1; fi
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: aat
+          POSTGRES_PASSWORD: aat
+          POSTGRES_DB: aat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aat -d aat_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages
+      - name: Run integration tests
+        env:
+          AAT_TEST_DATABASE_URL: postgresql+psycopg://aat:aat@127.0.0.1:5432/aat_test
+          AAT_MIGRATION_DATABASE_URL: postgresql+psycopg://aat:aat@127.0.0.1:5432/aat_test
+        run: uv run pytest tests/integration -m integration
   dashboard:
     runs-on: ubuntu-latest
     defaults:

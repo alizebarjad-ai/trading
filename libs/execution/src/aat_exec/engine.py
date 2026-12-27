@@ -314,6 +314,9 @@ class ExecutionEngine:
                     audit_action="order.rejected",
                     payload={"reject_code": ack.reject_code or "VENUE_REJECT"},
                 )
+            self._release_risk_reservation_for_order(
+                order_id, status="released", reason="venue_rejected", now=now
+            )
             return _Outcome(OrderState.REJECTED, reject_code=ack.reject_code or "VENUE_REJECT")
         with self._engine.begin() as conn:
             transition_order_state(
@@ -333,7 +336,7 @@ class ExecutionEngine:
     def _apply_fill(self, order_id: UUID, fill: VenueFill, *, now: datetime) -> OrderState:
         now = as_utc(now)
         needs_protection = False
-        closed_account: tuple[UUID, str] | None = None
+        closed_account: tuple[UUID, str, UUID] | None = None
         with self._engine.begin() as conn:
             row = (
                 conn.execute(
@@ -595,7 +598,7 @@ class ExecutionEngine:
                             "quantity_closed": str(close_qty),
                         },
                     )
-                    closed_account = (account_id, str(row["symbol"]))
+                    closed_account = (account_id, str(row["symbol"]), UUID(str(row["strategy_id"])))
                 else:
                     conn.execute(
                         text(
@@ -616,6 +619,8 @@ class ExecutionEngine:
                             "quantity_closed": str(close_qty),
                         },
                     )
+        if not reduce_only:
+            self._release_risk_reservation_for_order(order_id, status="consumed", reason="filled", now=now)
         if needs_protection:
             with self._engine.connect() as conn:
                 decision_id = conn.execute(
@@ -625,7 +630,9 @@ class ExecutionEngine:
             if decision_id is not None:
                 self._ensure_protective_stop(UUID(str(decision_id)), now=now)
         if closed_account is not None:
-            self._cancel_resting_stops(closed_account[0], closed_account[1], now=now)
+            self._cancel_resting_stops(
+                closed_account[0], closed_account[1], strategy_id=closed_account[2], now=now
+            )
         return self._order_state(order_id)
 
     # ----------------------------------------------------------- protection
@@ -875,7 +882,14 @@ class ExecutionEngine:
                     failure_position_id, now=now, actor="system:protection-failed", reason="PROTECTION_FAILED"
                 )
 
-    def _cancel_resting_stops(self, account_id: UUID, symbol: str, *, now: datetime) -> None:
+    def _cancel_resting_stops(
+        self, account_id: UUID, symbol: str, *, strategy_id: UUID | None = None, now: datetime
+    ) -> None:
+        params: dict[str, Any] = {"aid": str(account_id), "sym": symbol}
+        strategy_filter = ""
+        if strategy_id is not None:
+            strategy_filter = "AND d.strategy_id = :sid"
+            params["sid"] = str(strategy_id)
         with self._engine.connect() as conn:
             rows = (
                 conn.execute(
@@ -884,9 +898,9 @@ class ExecutionEngine:
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.symbol = :sym AND o.reduce_only = TRUE "
                         "AND o.order_type IN ('stop','stop_limit') AND o.state IN "
-                        f"{_OPEN_STATES_SQL}"
+                        f"{_OPEN_STATES_SQL} {strategy_filter}"
                     ),
-                    {"aid": str(account_id), "sym": symbol},
+                    params,
                 )
                 .mappings()
                 .all()
@@ -977,6 +991,7 @@ class ExecutionEngine:
                 payload={"reason": "manual_cancel", "actor": actor},
                 actor=actor,
             )
+        self._release_risk_reservation_for_order(order_id, status="released", reason="canceled", now=now)
         return {"order_id": str(order_id), "state": new_state}
 
     # --------------------------------------------------------------- flatten
@@ -1149,6 +1164,39 @@ class ExecutionEngine:
         }
 
     # -------------------------------------------------------- reconciliation
+
+    def _release_risk_reservation_for_order(
+        self, order_id: UUID, *, status: str, reason: str, now: datetime
+    ) -> None:
+        now = as_utc(now)
+        with self._engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT d.intent_type, d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "WHERE o.order_id = :id"
+                    ),
+                    {"id": str(order_id)},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None or str(row["intent_type"]) != "entry":
+            return
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE risk.risk_reservations SET status = :status, released_at = :at, "
+                    "reason = :reason WHERE decision_ref = :ref AND status = 'active'"
+                ),
+                {
+                    "status": status,
+                    "at": now,
+                    "reason": reason,
+                    "ref": str(row["idempotency_key"]),
+                },
+            )
 
     def _lock_reason(self, conn: Connection, account_id: UUID) -> str | None:
         row = conn.execute(

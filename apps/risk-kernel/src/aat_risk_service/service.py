@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
 
+from aat_core.config.constants import IntentType
 from aat_core.contracts.risk import RiskCheckResult, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import verify_decision
 from aat_risk.context_loader import ContextUnavailable, load_risk_context
@@ -21,6 +22,7 @@ from aat_risk.store import (
     load_policy,
     persist_decision,
     report_connectivity,
+    reserve_risk,
 )
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse
@@ -299,6 +301,30 @@ def create_app(
                 persist_decision(
                     engine, decision, halted=result.halted, trading_day=now.astimezone(UTC).date()
                 )
+                if (
+                    intent.intent_type is IntentType.ENTRY
+                    and decision.verdict.value != "reject"
+                    and decision.approved_quantity is not None
+                    and intent.stop_price is not None
+                ):
+                    reserved_risk = (
+                        decision.approved_quantity
+                        * abs(intent.entry_ref_price - intent.stop_price)
+                        * ctx.instrument.contract_size
+                        * ctx.fx_rate_quote_to_base
+                    )
+                    reserve_risk(
+                        engine,
+                        portfolio_id=intent.portfolio_id,
+                        account_id=intent.account_id,
+                        decision_ref=intent.idempotency_key,
+                        risk_decision_id=decision.risk_decision_id,
+                        instrument_id=intent.instrument_id,
+                        quantity=decision.approved_quantity,
+                        reserved_risk=reserved_risk,
+                        occurred_at=decision.decided_at,
+                        reason="risk_approved",
+                    )
                 return decision
             finally:
                 lock_conn.execute(

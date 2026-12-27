@@ -345,12 +345,13 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         )
 
     # R014 OPEN_RISK_CAP
-    open_risk = sum((p.open_risk for p in ctx.open_positions), ZERO)
+    open_risk = sum((p.open_risk for p in ctx.open_positions), ZERO) + ctx.reserved_risk
     max_open_risk = ctx.equity * policy.max_open_risk_pct / Decimal("100")
     remaining_risk = max_open_risk - open_risk
     new_risk = desired * per_unit_risk
     r014_inputs = {
         "open_risk": str(open_risk),
+        "reserved_risk": str(ctx.reserved_risk),
         "max_open_risk": str(max_open_risk),
         "new_risk": str(new_risk),
     }
