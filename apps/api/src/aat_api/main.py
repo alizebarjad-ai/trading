@@ -150,6 +150,9 @@ def get_principal(
         )
         return principal
     except AuthError as exc:
+        logging.getLogger("aat.api.audit").warning(
+            "auth_failed kind=%s path=%s detail=%s", exc.kind, request.url.path, exc.detail
+        )
         raise ProblemError(status=exc.status, kind=exc.kind, title="Unauthorized", detail=exc.detail) from exc
 
 
