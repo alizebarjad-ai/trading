@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import InvalidOperation
@@ -139,11 +140,15 @@ def get_principal(
             status=401, kind="unauthorized", title="Unauthorized", detail="missing bearer token"
         )
     try:
-        return decode_token(
+        principal = decode_token(
             authorization[len("Bearer ") :].strip(),
             configured.api_auth_secret.get_secret_value(),
             now=request.app.state.clock(),
         )
+        logging.getLogger("aat.api.audit").info(
+            "auth_ok sub=%s roles=%s path=%s", principal.sub, sorted(principal.roles), request.url.path
+        )
+        return principal
     except AuthError as exc:
         raise ProblemError(status=exc.status, kind=exc.kind, title="Unauthorized", detail=exc.detail) from exc
 
@@ -199,7 +204,7 @@ def create_app(
     app.state.rate_limit = {"window": 60, "max_requests": 300, "buckets": {}}
 
     @app.middleware("http")
-    async def _rate_limit(request: Request, call_next):  # type: ignore[override]
+    async def _rate_limit(request: Request, call_next: Any) -> Any:
         import time
 
         state = request.app.state.rate_limit
