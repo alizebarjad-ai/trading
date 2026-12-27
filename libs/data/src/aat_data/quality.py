@@ -19,6 +19,7 @@ class DataQualityReport:
     gap_count: int
     gaps: tuple[tuple[datetime, datetime], ...]
     outlier_timestamps: tuple[datetime, ...]
+    negative_spread_count: int
     min_ts: datetime | None
     max_ts: datetime | None
 
@@ -28,11 +29,13 @@ def assess_bars(
     *,
     expected_interval_minutes: int = 1,
     outlier_multiplier: float = 8.0,
+    spreads: Iterable[Decimal] | None = None,
 ) -> DataQualityReport:
     ordered = sorted(bars, key=lambda b: b.ts)
     total = len(ordered)
     if total == 0:
-        return DataQualityReport(0, 0, 0, (), (), None, None)
+        negative = count_negative_spreads(spreads) if spreads is not None else 0
+        return DataQualityReport(0, 0, 0, (), (), negative, None, None)
 
     seen: set[datetime] = set()
     duplicate_timestamps = 0
@@ -53,12 +56,14 @@ def assess_bars(
     threshold = median_range * Decimal(str(outlier_multiplier))
     outliers = tuple(bar.ts for bar in ordered if (bar.high - bar.low) > threshold and median_range > 0)
 
+    negative = count_negative_spreads(spreads) if spreads is not None else 0
     return DataQualityReport(
         total_bars=total,
         duplicate_timestamps=duplicate_timestamps,
         gap_count=len(gaps),
         gaps=tuple(gaps),
         outlier_timestamps=outliers,
+        negative_spread_count=negative,
         min_ts=ordered[0].ts,
         max_ts=ordered[-1].ts,
     )
