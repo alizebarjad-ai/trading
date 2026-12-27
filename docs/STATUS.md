@@ -202,3 +202,9 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 ## فاز ۶
 
 شروع نشده است.
+
+## P2 کد-محور (بدون حساب/دادهٔ واقعی)
+
+- موتورهای استراتژی `price_action` و `session_adr` به strategy lab اضافه شدند.
+- ماژول‌های `market_structure`، `session_levels` و تست‌های واحد آن‌ها اضافه شدند.
+- فایل‌های cron/systemd برای audit verify و اسکریپت `scripts/audit_verify.sh` اضافه شدند.
