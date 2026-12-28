@@ -378,18 +378,25 @@ def run_backtest(
     symbols = sorted(symbol for symbol, bars in bars_by_symbol.items() if bars)
     if not symbols:
         raise ValueError("no bars in dataset")
-    # The current event loop owns one equity/risk state per symbol. Aggregating
-    # those independent runs does not create a shared portfolio risk model.
-    # Fail closed rather than publish misleading multi-instrument results.
-    if len(symbols) != 1:
-        raise ValueError(
-            "multi-symbol portfolio backtests are disabled until a shared, "
-            "timestamp-synchronized portfolio engine is implemented"
-        )
     if cost_model.asset_class.lower() == "forex" and fx_rate is None:
         raise ValueError(
             "forex backtests require an explicit quote-to-account FX conversion rate; "
             "implicit fx_rate=1.0 is unsafe"
+        )
+    if len(symbols) > 1:
+        from aat_strategy_lab.portfolio_engine import run_portfolio_backtest
+
+        return run_portfolio_backtest(
+            bars_by_symbol,
+            strategy_code,
+            params,
+            cost_model,
+            initial_equity=initial_equity,
+            data_version=data_version,
+            strategy_id=strategy_id,
+            version=version,
+            max_dd_halt=max_dd_halt,
+            fx_rate=fx_rate,
         )
     allocation = initial_equity
     code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
