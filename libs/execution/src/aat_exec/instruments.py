@@ -20,6 +20,8 @@ class InstrumentSpec:
     asset_class: str  # forex | gold | crypto | equity
     base_currency: str
     quote_currency: str
+    settlement_currency: str
+    contract_type: str  # spot | linear | inverse
     contract_size: Decimal
     lot_step: Decimal
     min_quantity: Decimal
@@ -44,6 +46,8 @@ def _spec(
     asset_class: str,
     base: str,
     quote: str,
+    settlement: str,
+    contract_type: str,
     contract_size: str,
     lot_step: str = "0.01",
     min_qty: str = "0.01",
@@ -65,6 +69,8 @@ def _spec(
         asset_class=asset_class,
         base_currency=base,
         quote_currency=quote,
+        settlement_currency=settlement,
+        contract_type=contract_type,
         contract_size=Decimal(contract_size),
         lot_step=Decimal(lot_step),
         min_quantity=Decimal(min_qty),
@@ -98,6 +104,8 @@ for _sym, _base, _quote in [
         "forex",
         _base,
         _quote,
+        _quote,
+        "spot",
         _FOREX_CONTRACT,
         tick="0.00001",
         caps=_FOREX_CAPS,
@@ -111,6 +119,8 @@ for _sym, _base, _quote in [
             "forex",
             _base,
             _quote,
+            _quote,
+            "spot",
             _FOREX_CONTRACT,
             tick="0.001",
             price_prec=3,
@@ -125,6 +135,8 @@ DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
     "gold",
     "XAU",
     "USD",
+    "USD",
+    "spot",
     "100",
     tick="0.01",
     price_prec=2,
@@ -133,22 +145,68 @@ DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
 )
 
 # Crypto (Bybit testnet): 1 unit = 1 contract typically
+_CRYPTO_CAPS = ("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only")
 for _sym in ["BTC-USD", "ETH-USD"]:
-    DEFAULT_SPECS[f"bybit-testnet:{_sym}"] = _spec(
+    _base = _sym.split("-")[0]
+    # Spot: quote = settlement = USD
+    DEFAULT_SPECS[f"bybit-testnet:{_sym}:spot"] = _spec(
         _sym,
         _sym.replace("-", ""),
         "bybit-testnet",
         "crypto",
-        _sym.split("-")[0],
+        _base,
         "USD",
+        "USD",
+        "spot",
         "1",
         lot_step="0.001",
         min_qty="0.001",
         tick="0.01",
         price_prec=2,
         qty_prec=3,
-        caps=("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only"),
+        caps=_CRYPTO_CAPS,
     )
+    # Linear (USDT-margined): quote USDT, settlement USDT
+    DEFAULT_SPECS[f"bybit-testnet:{_sym}:linear"] = _spec(
+        _sym,
+        f"{_base}USDT",
+        "bybit-testnet",
+        "crypto",
+        _base,
+        "USDT",
+        "USDT",
+        "linear",
+        "1",
+        lot_step="0.001",
+        min_qty="0.001",
+        tick="0.01",
+        price_prec=2,
+        qty_prec=3,
+        caps=_CRYPTO_CAPS,
+    )
+    # Inverse (coin-margined): quote USD, settlement base coin
+    DEFAULT_SPECS[f"bybit-testnet:{_sym}:inverse"] = _spec(
+        _sym,
+        f"{_base}USD",
+        "bybit-testnet",
+        "crypto",
+        _base,
+        "USD",
+        _base,
+        "inverse",
+        "1",
+        lot_step="1",
+        min_qty="1",
+        tick="0.5",
+        price_prec=1,
+        qty_prec=0,
+        caps=_CRYPTO_CAPS,
+    )
+
+# Backward-compatible alias: plain symbol resolves to spot.
+for _sym in ["BTC-USD", "ETH-USD"]:
+    if f"bybit-testnet:{_sym}:spot" in DEFAULT_SPECS:
+        DEFAULT_SPECS[f"bybit-testnet:{_sym}"] = DEFAULT_SPECS[f"bybit-testnet:{_sym}:spot"]
 
 
 class InstrumentRegistry:

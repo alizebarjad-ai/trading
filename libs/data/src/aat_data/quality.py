@@ -26,6 +26,9 @@ class DataQualityReport:
     max_ts: datetime | None
     invalid_ohlc_count: int = 0
     sudden_price_change_count: int = 0
+    future_timestamp_count: int = 0
+    invalid_volume_count: int = 0
+    non_positive_spread_count: int = 0
 
 
 def assess_bars(
@@ -34,20 +37,37 @@ def assess_bars(
     expected_interval_minutes: int = 1,
     outlier_multiplier: float = 8.0,
     spreads: Iterable[Decimal] | None = None,
+    now: datetime | None = None,
 ) -> DataQualityReport:
     ordered = sorted(bars, key=lambda b: b.ts)
     total = len(ordered)
+    ref_now = now if now is not None else datetime.now(UTC)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=UTC)
     if total == 0:
-        negative = count_negative_spreads(spreads) if spreads is not None else 0
-        return DataQualityReport(0, 0, 0, (), (), negative, None, None, 0, 0)
+        negative = count_non_positive_spreads(spreads) if spreads is not None else 0
+        return DataQualityReport(0, 0, 0, (), (), negative, None, None, 0, 0, 0, 0, negative)
 
     seen: set[datetime] = set()
     duplicate_timestamps = 0
+    future_timestamps = 0
+    invalid_volume = 0
     for bar in ordered:
         ts = bar.ts if bar.ts.tzinfo is not None else bar.ts.replace(tzinfo=UTC)
         if ts in seen:
             duplicate_timestamps += 1
         seen.add(ts)
+        if ts > ref_now:
+            future_timestamps += 1
+        vol = getattr(bar, "volume", None)
+        if vol is not None:
+            try:
+                fv = float(vol)
+            except (TypeError, ValueError):
+                invalid_volume += 1
+            else:
+                if not math.isfinite(fv) or fv < 0:
+                    invalid_volume += 1
 
     expected = timedelta(minutes=expected_interval_minutes)
     gaps: list[tuple[datetime, datetime]] = []
@@ -61,6 +81,7 @@ def assess_bars(
     outliers = tuple(bar.ts for bar in ordered if (bar.high - bar.low) > threshold and median_range > 0)
 
     negative = count_negative_spreads(spreads) if spreads is not None else 0
+    non_positive = count_non_positive_spreads(spreads) if spreads is not None else 0
     invalid = sum(1 for b in ordered if not validate_bar(b))
     jumps = len(sudden_price_change_detected(ordered))
     return DataQualityReport(
@@ -74,11 +95,19 @@ def assess_bars(
         max_ts=ordered[-1].ts,
         invalid_ohlc_count=invalid,
         sudden_price_change_count=jumps,
+        future_timestamp_count=future_timestamps,
+        invalid_volume_count=invalid_volume,
+        non_positive_spread_count=non_positive,
     )
 
 
 def count_negative_spreads(spreads: Iterable[Decimal]) -> int:
     return sum(1 for spread in spreads if spread < 0)
+
+
+def count_non_positive_spreads(spreads: Iterable[Decimal]) -> int:
+    """Count zero or negative spreads (both are invalid for a tradable quote)."""
+    return sum(1 for spread in spreads if spread <= 0)
 
 
 def is_stale(last_ts: datetime, now: datetime, *, max_age_seconds: int) -> bool:
@@ -110,6 +139,14 @@ def validate_bar(bar: Bar) -> bool:
         return False
     if not (h >= low):
         return False
+    vol = getattr(bar, "volume", None)
+    if vol is not None:
+        try:
+            fv = float(vol)
+        except (TypeError, ValueError):
+            return False
+        if not math.isfinite(fv) or fv < 0:
+            return False
     return bar.ts is not None
 
 
@@ -161,7 +198,7 @@ def data_quality_gate(
 ) -> dict[str, Any]:
     """Report whether a (symbol, timeframe, period) passes the data quality gate."""
     ordered = sorted(bars, key=lambda b: b.ts)
-    report = assess_bars(ordered, expected_interval_minutes=expected_interval_minutes)
+    report = assess_bars(ordered, expected_interval_minutes=expected_interval_minutes, now=now)
     reasons: list[str] = []
     if report.total_bars == 0:
         reasons.append("no_bars")
@@ -173,6 +210,12 @@ def data_quality_gate(
         reasons.append("outliers")
     if report.negative_spread_count > 0:
         reasons.append("negative_spreads")
+    if report.non_positive_spread_count > 0:
+        reasons.append("non_positive_spreads")
+    if report.future_timestamp_count > 0:
+        reasons.append("future_timestamps")
+    if report.invalid_volume_count > 0:
+        reasons.append("invalid_volume")
     jumps = sudden_price_change_detected(ordered)
     if jumps:
         reasons.append("sudden_price_change")

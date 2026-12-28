@@ -64,49 +64,61 @@ def run_walk_forward(
     # Build fold boundaries over aligned timestamps.
     n = len(common_ts)
     n_blocks = n_folds + 2
-    fold_size = n // n_blocks
+    if n < n_blocks * 2:
+        raise ValueError("not enough bars for walk-forward blocks")
+    # Distribute bars across blocks so no trailing data is dropped.
+    base = n // n_blocks
+    rem = n % n_blocks
+    sizes = [base + (1 if k < rem else 0) for k in range(n_blocks)]
     bounds: list[tuple[Any, Any]] = []
+    cursor = 0
     for k in range(n_blocks):
-        lo = common_ts[k * fold_size]
-        hi = common_ts[min((k + 1) * fold_size - 1, n - 1)]
+        sz = sizes[k]
+        lo = common_ts[cursor]
+        hi = common_ts[cursor + sz - 1]
         bounds.append((lo, hi))
+        cursor += sz
 
     windows: list[dict[str, Any]] = []
     oos_trades: list[Any] = []
     oos_returns: list[float] = []
     is_returns: list[float] = []
     val_returns: list[float] = []
+    # prefix sums of block sizes for index math
+    prefix = [0]
+    for sz in sizes:
+        prefix.append(prefix[-1] + sz)
+
     for fold in range(1, n_folds + 1):
-        # block indices: train = 0..fold-1, validation = fold, test = fold+1
         val_block = fold
         test_block = fold + 1
         if test_block >= n_blocks:
             test_block = n_blocks - 1
-        # train end with purge gap before validation
-        train_end_idx = val_block * fold_size - purge - 1
-        if train_end_idx < 0:
-            train_end_idx = max(0, fold * fold_size - 1)
-        train_end = common_ts[train_end_idx]
+        val_start_global = prefix[val_block]
+        val_end_global = prefix[val_block + 1] - 1
+        test_start_global = prefix[test_block]
+        test_end_global = prefix[test_block + 1] - 1
+        train_end_global = prefix[val_block] - purge - 1
+        if train_end_global < 0:
+            train_end_global = 0
         # validation with embargo at start, purge at end
-        val_start_idx = min(len(common_ts) - 1, val_block * fold_size + embargo)
-        val_end_idx = (val_block + 1) * fold_size - purge - 1
+        val_start_idx = min(len(common_ts) - 1, val_start_global + embargo)
+        val_end_idx = val_end_global - purge
         if val_end_idx < val_start_idx:
             val_end_idx = val_start_idx
         val_start = common_ts[val_start_idx]
         val_end = common_ts[val_end_idx]
         # test with embargo+purge at start
-        test_start_idx = min(len(common_ts) - 1, test_block * fold_size + embargo + purge)
-        test_end_idx = min(len(common_ts) - 1, (test_block + 1) * fold_size - 1)
+        test_start_idx = min(len(common_ts) - 1, test_start_global + embargo + purge)
+        test_end_idx = test_end_global
         if test_end_idx < test_start_idx:
             test_end_idx = test_start_idx
         test_start = common_ts[test_start_idx]
         test_end = common_ts[test_end_idx]
+        train_end = common_ts[train_end_global]
 
         train = slice_dataset(dataset, bounds[0][0], train_end)
-        try:
-            validation = slice_dataset(dataset, val_start, val_end)
-        except ValueError:
-            validation = train
+        validation = slice_dataset(dataset, val_start, val_end)
         test = slice_dataset(dataset, test_start, test_end)
 
         # Train: initial optimization of parameters.

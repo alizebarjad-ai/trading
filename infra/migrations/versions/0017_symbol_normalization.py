@@ -57,13 +57,6 @@ def _normalize_symbol(raw: Any) -> str:
     return f"{base}-{quote}"
 
 
-def _is_us_equity_single_token(symbol: str) -> bool:
-    # Single-token symbols in this domain are legacy US equities; the active
-    # trading domain only uses BASE-QUOTE instruments, so drop them from the
-    # allow-list. Historical data is untouched.
-    return "-" not in symbol and symbol.isalpha() and len(symbol) <= 6
-
-
 def upgrade() -> None:
     conn = op.get_bind()
     rows = conn.execute(text("SELECT policy_id, params FROM core.risk_policies")).fetchall()
@@ -82,8 +75,7 @@ def upgrade() -> None:
                 raise RuntimeError(
                     f"cannot normalize symbol {entry!r} in policy {policy_id}: {exc}"
                 ) from exc
-            if _is_us_equity_single_token(canon):
-                continue  # drop legacy US equities from active allow-list
+            # Only normalize; do not drop any entry without an explicit decision.
             if canon not in seen:
                 seen.add(canon)
                 normalized.append(canon)
