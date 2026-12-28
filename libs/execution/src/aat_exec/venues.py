@@ -137,6 +137,8 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
         status, data = self._request("POST", "/v2/orders", headers=self._headers(), body=body)
         if status >= 500:
             raise VenueAPIError(f"oanda submit outcome unknown HTTP {status}: {data}")
+        if status >= 500:
+            raise VenueAPIError(f"oanda submit outcome unknown HTTP {status}: {data}")
         if status >= 400:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
         state = _alpaca_state(str(data.get("status", "accepted")))
@@ -340,7 +342,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         status, _ = self._request(
             "PUT", f"/v3/accounts/{self._account_id}/orders/{oid}/cancel", headers=self._headers()
         )
-        return status in (200, 204, 404)
+        return status in (200, 204)
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         status, data = self._request(
@@ -772,9 +774,9 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                 return False
             symbol = existing.symbol
             oid = existing.venue_order_id
-        spec = GLOBAL_REGISTRY.get("bybit-testnet", symbol)
+        spec = GLOBAL_REGISTRY.get("bybit-testnet", symbol, contract_type="linear")
         if spec is None:
-            raise VenueAPIError(f"bybit cancel cannot resolve instrument category for {symbol}")
+            raise VenueAPIError(f"bybit cancel cannot resolve linear instrument for {symbol}")
         category = self._category_for(symbol)
         body = {"category": category, "symbol": spec.broker_symbol, "orderId": oid}
         body_str = _json.dumps(body, separators=(",", ":"))
