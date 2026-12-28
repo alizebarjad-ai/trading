@@ -100,7 +100,11 @@ def evaluate_gates(
 
     data_years = float(oos_metrics.get("data_years", 0.0))
     total_years = float(train_metrics.get("data_years", 0.0)) + data_years
-    regime_cycles = int(oos_metrics.get("regime_cycles", 0)) + int(train_metrics.get("regime_cycles", 0))
+    regime_labels = set(train_metrics.get("regimes_traded", [])) | set(oos_metrics.get("regimes_traded", []))
+    regime_cycles = len(regime_labels) or max(
+        int(oos_metrics.get("regime_cycles", 0)),
+        int(train_metrics.get("regime_cycles", 0)),
+    )
     train_trades = int(train_metrics.get("num_trades", 0))
     oos_trades_n = int(oos_metrics.get("num_trades", 0))
     g1_ok = (
