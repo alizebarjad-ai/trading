@@ -160,7 +160,7 @@ def test_submit_rejects_unknown_instrument() -> None:
 def test_cancel_sends_symbol_and_category() -> None:
     adapter = _make_adapter()
     # seed cache
-    adapter._order_symbols["BY-5"] = "BTCUSDT"
+    adapter._order_symbols["BY-5"] = "BTC-USD"
     captured: dict[str, Any] = {}
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
@@ -214,6 +214,8 @@ def test_open_orders_parses_partial_and_full_fills() -> None:
     assert len(orders) == 2
     assert orders[0].filled_quantity == Decimal("0.4")
     assert orders[1].filled_quantity == Decimal("0.5")
+    assert orders[0].symbol == "BTC-USD"
+    assert orders[1].symbol == "BTC-USD"
 
 
 def test_api_error_is_raised_not_swallowed() -> None:
