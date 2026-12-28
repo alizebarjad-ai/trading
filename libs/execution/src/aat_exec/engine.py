@@ -669,18 +669,18 @@ class ExecutionEngine:
                     {"id": str(order_id)},
                 ).scalar()
             if decision_id is not None:
-                self._ensure_protective_stop(UUID(str(decision_id)), fill_at=fill_at)
+                self._ensure_protective_stop(UUID(str(decision_id)), now=now)
         if closed_account is not None:
             self._cancel_resting_stops(
-                closed_account[0], closed_account[1], strategy_id=closed_account[2], fill_at=fill_at
+                closed_account[0], closed_account[1], strategy_id=closed_account[2], now=now
             )
         return self._order_state(order_id)
 
     # ----------------------------------------------------------- protection
 
-    def _ensure_protective_stop(self, decision_id: UUID, *, fill_at: datetime) -> None:
+    def _ensure_protective_stop(self, decision_id: UUID, *, now: datetime) -> None:
         """Place the reduce_only protective stop after an entry fill (docs/05 §1, §2)."""
-        fill_at = as_utc(fill_at)
+        now = as_utc(now)
         entry: Any = None
         key = ""
         prot_order_id: UUID | None = None
@@ -759,7 +759,7 @@ class ExecutionEngine:
                             conn,
                             position_id=UUID(str(position["position_id"])),
                             event=PositionEvent.STOP_CONFIRMED,
-                            occurred_at=fill_at,
+                            occurred_at=now,
                             audit_action="position.protected",
                             payload={"protective_order_id": str(existing["order_id"])},
                         )
@@ -771,17 +771,17 @@ class ExecutionEngine:
                     ):
                         return
                     # Cancel the stale protective order before replacing it.
-                    self._adapter.cancel(key, now=fill_at)
+                    self._adapter.cancel(key, now=now)
                     transition_order_state(
                         conn,
                         order_id=UUID(str(existing["order_id"])),
                         expected=OrderState.ACKNOWLEDGED,
                         event=OrderEvent.CANCEL_ACK,
-                        occurred_at=fill_at,
+                        occurred_at=now,
                         audit_action="order.canceled",
                         payload={"reason": "protective_resize"},
                     )
-                    prot_order_id = uuid7(fill_at)
+                    prot_order_id = uuid7(now)
                 else:
                     return
             if entry["stop_price"] is None or entry["entry_ref_price"] is None:
@@ -829,7 +829,7 @@ class ExecutionEngine:
                 stop_price=stop_price,
                 time_in_force="GTC",
                 reduce_only=True,
-                occurred_at=fill_at,
+                occurred_at=now,
                 audit_action="order.protective.created",
             )
             transition_order_state(
@@ -837,7 +837,7 @@ class ExecutionEngine:
                 order_id=prot_order_id,
                 expected=OrderState.RISK_APPROVED,
                 event=OrderEvent.SEND,
-                occurred_at=fill_at,
+                occurred_at=now,
                 audit_action="order.sent",
                 payload={"protective": True, "decision_id": str(decision_id)},
             )
@@ -853,7 +853,7 @@ class ExecutionEngine:
             reduce_only=True,
             reference_price=ref_price,
         )
-        outcome = self._dispatch(prot_order_id, request, now=fill_at)
+        outcome = self._dispatch(prot_order_id, request, now=now)
         if outcome.state is OrderState.ACKNOWLEDGED:
             with self._engine.begin() as conn:
                 position = (
@@ -878,12 +878,12 @@ class ExecutionEngine:
                         conn,
                         position_id=UUID(str(position["position_id"])),
                         event=PositionEvent.STOP_CONFIRMED,
-                        occurred_at=fill_at,
+                        occurred_at=now,
                         audit_action="position.protected",
                         payload={"protective_order_id": str(prot_order_id)},
                     )
             if outcome.ack is not None and outcome.ack.fill is not None:
-                self._apply_fill(prot_order_id, outcome.ack.fill, now=fill_at)
+                self._apply_fill(prot_order_id, outcome.ack.fill, now=now)
             return
         # Fail-safe: protective stop could not be confirmed -> flatten immediately (P1 audit).
         failure_position_id: UUID | None = None
@@ -909,7 +909,7 @@ class ExecutionEngine:
                         conn,
                         position_id=failure_position_id,
                         event=PositionEvent.STOP_FAILED,
-                        occurred_at=fill_at,
+                        occurred_at=now,
                         audit_action="position.protection_failed",
                         payload={
                             "protective_order_id": str(prot_order_id),
@@ -921,14 +921,15 @@ class ExecutionEngine:
             with contextlib.suppress(ExecutionError):
                 self.flatten_position(
                     failure_position_id,
-                    now=fill_at,
+                    now=now,
                     actor="system:protection-failed",
                     reason="PROTECTION_FAILED",
                 )
 
     def _cancel_resting_stops(
-        self, account_id: UUID, symbol: str, *, strategy_id: UUID | None = None, fill_at: datetime
+        self, account_id: UUID, symbol: str, *, strategy_id: UUID | None = None, now: datetime
     ) -> None:
+        now = as_utc(now)
         params: dict[str, Any] = {"aid": str(account_id), "sym": symbol}
         strategy_filter = ""
         if strategy_id is not None:
@@ -952,7 +953,7 @@ class ExecutionEngine:
         for row in rows:
             key = protective_order_key(str(row["idempotency_key"]), "sl")
             vo = row.get("venue_order_id")
-            if not self._adapter.cancel(key, now=fill_at, venue_order_id=str(vo) if vo else None):
+            if not self._adapter.cancel(key, now=now, venue_order_id=str(vo) if vo else None):
                 continue
             with self._engine.begin() as conn:
                 current = (
@@ -973,7 +974,7 @@ class ExecutionEngine:
                     order_id=UUID(str(row["order_id"])),
                     expected=state_now,
                     event=OrderEvent.CANCEL_ACK,
-                    occurred_at=fill_at,
+                    occurred_at=now,
                     audit_action="order.canceled",
                     payload={"reason": "position_closed"},
                 )
