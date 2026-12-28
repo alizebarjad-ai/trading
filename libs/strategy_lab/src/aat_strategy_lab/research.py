@@ -245,26 +245,30 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
 
     planned_strategy_id = str(uuid4())
     artifact = write_artifact(config.root, planned_strategy_id, 1, spec)
-    strategy_id, version = create_strategy(
-        engine,
-        strategy_id=planned_strategy_id,
-        name=spec.name,
-        family=family,
-        asset_class=asset_class,
-        origin="generated",
-        code_hash=artifact["code_hash"],
-        entrypoint=str(artifact["manifest"]["entrypoint"]),
-        params_schema=artifact["params_schema"],
-        manifest=artifact["manifest"],
-        created_by="strategy_research_agent",
-    )
-    transition(
-        engine,
-        strategy_id=strategy_id,
-        version=version,
-        to_status="hypothesis",
-        actor="strategy_research_agent",
-    )
+    if config.persist:
+        strategy_id, version = create_strategy(
+            engine,
+            strategy_id=planned_strategy_id,
+            name=spec.name,
+            family=family,
+            asset_class=asset_class,
+            origin="generated",
+            code_hash=artifact["code_hash"],
+            entrypoint=str(artifact["manifest"]["entrypoint"]),
+            params_schema=artifact["params_schema"],
+            manifest=artifact["manifest"],
+            created_by="strategy_research_agent",
+        )
+        transition(
+            engine,
+            strategy_id=strategy_id,
+            version=version,
+            to_status="hypothesis",
+            actor="strategy_research_agent",
+        )
+    else:
+        # Dry-run mode reads market data but does not mutate strategy or run tables.
+        strategy_id, version = planned_strategy_id, 1
 
     opt = optimize_params(
         train_ds.bars_by_symbol,
@@ -276,9 +280,10 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         initial_equity=config.initial_equity,
     )
     best_params = opt.best_params
-    transition(
-        engine, strategy_id=strategy_id, version=version, to_status="coded", actor="strategy_research_agent"
-    )
+    if config.persist:
+        transition(
+            engine, strategy_id=strategy_id, version=version, to_status="coded", actor="strategy_research_agent"
+        )
 
     train_result = run_backtest(
         train_ds.bars_by_symbol,
@@ -300,12 +305,13 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         strategy_id=strategy_id,
         version=version,
     )
-    transition(
-        engine, strategy_id=strategy_id, version=version, to_status="backtested", actor="backtest_worker"
-    )
-    transition(
-        engine, strategy_id=strategy_id, version=version, to_status="optimized", actor="optimizer_worker"
-    )
+    if config.persist:
+        transition(
+            engine, strategy_id=strategy_id, version=version, to_status="backtested", actor="backtest_worker"
+        )
+        transition(
+            engine, strategy_id=strategy_id, version=version, to_status="optimized", actor="optimizer_worker"
+        )
 
     train_run_id = str(uuid4())
     oos_run_id = str(uuid4())
