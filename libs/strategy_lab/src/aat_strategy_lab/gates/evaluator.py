@@ -182,8 +182,10 @@ def evaluate_gates(
         status="insufficient_data" if monte_carlo.get("status") == "insufficient_data" else None,
     )
 
-    stress_ok = bool(stress.get("passed", False)) and bool(stress.get("all_scenarios_exercised", True)) and float(
-        p["stress_max_loss"]
+    stress_ok = (
+        bool(stress.get("passed", False))
+        and bool(stress.get("all_scenarios_exercised", True))
+        and float(stress.get("max_loss", 1.0)) <= float(p["stress_max_loss"])
     )
     gates["G7"] = _gate(
         stress_ok,
@@ -214,6 +216,7 @@ def evaluate_gates(
         {"max_asset_share": conc["max_asset_share"], "max_year_share": conc["max_year_share"]},
         conc["threshold"],
         evidence,
+        status="insufficient_data" if not oos_trades else None,
     )
 
     cvar = float(oos_metrics.get("cvar_95", 0.0))
@@ -229,7 +232,13 @@ def evaluate_gates(
     regime = evaluate_regime_stability(
         oos_trades, int(p["regime_min_count"]), float(p["regime_max_loss_share"])
     )
-    gates["G11"] = _gate(bool(regime["passed"]), regime, regime["threshold"], evidence)
+    gates["G11"] = _gate(
+        bool(regime["passed"]),
+        regime,
+        regime["threshold"],
+        evidence,
+        status="insufficient_data" if not oos_trades or len(regime["regimes"]) < int(p["regime_min_count"]) else None,
+    )
 
     required_checks = ("ast_scan", "strategy_contract_checks", "no_lookahead", "reproducible")
     tech_ok = all(bool(technical_checks.get(k, False)) for k in required_checks)
