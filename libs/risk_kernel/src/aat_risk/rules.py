@@ -571,7 +571,7 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
     return Evaluation(verdict, resize_codes if resize_codes else [], desired, checks, halted)
 
 
-def feed_disruption_detected(ctx: "RiskContext", policy: "RiskPolicy") -> bool:
+def feed_disruption_detected(ctx: RiskContext, policy: RiskPolicy) -> bool:
     """Independent feed-disruption detector (docs/06 emergency-flatten path).
 
     Returns True when the last bar is older than ``feed_staleness_threshold_bars``

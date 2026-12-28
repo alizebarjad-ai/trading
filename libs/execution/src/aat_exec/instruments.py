@@ -89,7 +89,15 @@ for _sym, _base, _quote in [
     ("USD-CHF", "USD", "CHF"),
 ]:
     DEFAULT_SPECS[f"oanda-demo:{_sym}"] = _spec(
-        _sym, _sym.replace("-", "_"), "oanda-demo", "forex", _base, _quote, _FOREX_CONTRACT, tick="0.00001", caps=_FOREX_CAPS
+        _sym,
+        _sym.replace("-", "_"),
+        "oanda-demo",
+        "forex",
+        _base,
+        _quote,
+        _FOREX_CONTRACT,
+        tick="0.00001",
+        caps=_FOREX_CAPS,
     )
     # JPY pairs tick 0.001
     if "JPY" in _sym:
@@ -108,7 +116,16 @@ for _sym, _base, _quote in [
 
 # Gold: 1 lot = 100 oz
 DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
-    "XAU-USD", "XAU_USD", "oanda-demo", "gold", "XAU", "USD", "100", tick="0.01", price_prec=2, caps=_FOREX_CAPS
+    "XAU-USD",
+    "XAU_USD",
+    "oanda-demo",
+    "gold",
+    "XAU",
+    "USD",
+    "100",
+    tick="0.01",
+    price_prec=2,
+    caps=_FOREX_CAPS,
 )
 
 # Crypto (Bybit testnet): 1 unit = 1 contract typically

@@ -5,7 +5,6 @@ from __future__ import annotations
 import math
 
 import numpy as np
-
 from aat_strategy_lab.statistical_validation import cscv_analysis, probability_of_backtest_overfitting
 
 EPS = 1e-9

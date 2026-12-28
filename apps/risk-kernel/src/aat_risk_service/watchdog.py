@@ -43,9 +43,7 @@ def watchdog_state(
     return "up"
 
 
-def write_kill_switch_file(
-    path: Path, *, reason: str, written_at: datetime, owner: str = "watchdog"
-) -> None:
+def write_kill_switch_file(path: Path, *, reason: str, written_at: datetime, owner: str = "watchdog") -> None:
     """Atomically write the no-new-orders signal file.
 
     ``owner`` records who created the file so manual/operator files are not

@@ -10,8 +10,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-
-from aat_exec.adapter import OrderRequest
+from aat_exec.adapter import OrderRequest, VenueAPIError
 from aat_exec.venues import OandaDemoAdapter, VenueTimeout
 
 NOW = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
@@ -26,7 +25,7 @@ def _resp(payload: dict[str, Any], status: int = 200) -> Any:
         def read(self) -> bytes:
             return json.dumps(payload).encode()
 
-        def __enter__(self) -> "_R":
+        def __enter__(self) -> _R:
             return self
 
         def __exit__(self, *a: Any) -> None:
@@ -218,9 +217,8 @@ def test_timeout_raises_venue_timeout() -> None:
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
         raise urllib.error.URLError("timeout")
 
-    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
-        with pytest.raises(VenueTimeout):
-            adapter.open_orders(ACCOUNT)
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), pytest.raises(VenueTimeout):
+        adapter.open_orders(ACCOUNT)
 
 
 def test_api_error_is_raised() -> None:
@@ -229,6 +227,5 @@ def test_api_error_is_raised() -> None:
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
         return _resp({}, status=404)
 
-    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
-        with pytest.raises(Exception):
-            adapter.open_orders(ACCOUNT)
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), pytest.raises(VenueAPIError):
+        adapter.open_orders(ACCOUNT)

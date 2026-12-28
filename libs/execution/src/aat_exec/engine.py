@@ -122,7 +122,9 @@ class ExecutionEngine:
                 raise ExecutionError(
                     "KILL_SWITCH_ACTIVE", f"kill switch file unreadable: {exc}", status=409
                 ) from exc
-            state = str(payload.get("state", "no_new_orders")) if isinstance(payload, dict) else "no_new_orders"
+            state = (
+                str(payload.get("state", "no_new_orders")) if isinstance(payload, dict) else "no_new_orders"
+            )
             if state != "up":
                 raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
         if not self._adapter.connected():
