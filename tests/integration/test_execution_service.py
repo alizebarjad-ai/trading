@@ -758,7 +758,6 @@ def test_risk_context_includes_open_position(engine: Engine) -> None:
     assert position.open_risk == Decimal("83.33") * Decimal("3")
 
 
-
 def test_unknown_filled_submit_reconciles_individual_execution_history(engine: Engine) -> None:
     _seed_market(engine)
     ids = _seed_portfolio(engine)
