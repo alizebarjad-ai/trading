@@ -103,30 +103,34 @@ def test_bybit_execution_history_returns_individual_fills_and_paginates(monkeypa
             return 200, {
                 "retCode": 0,
                 "result": {
-                    "list": [{
-                        "orderId": "venue-1",
-                        "orderLinkId": "local-1",
-                        "orderStatus": "Filled",
-                        "qty": "0.003",
-                        "cumExecQty": "0.003",
-                        "symbol": "BTCUSDT",
-                        "orderType": "Market",
-                        "reduceOnly": False,
-                    }]
+                    "list": [
+                        {
+                            "orderId": "venue-1",
+                            "orderLinkId": "local-1",
+                            "orderStatus": "Filled",
+                            "qty": "0.003",
+                            "cumExecQty": "0.003",
+                            "symbol": "BTCUSDT",
+                            "orderType": "Market",
+                            "reduceOnly": False,
+                        }
+                    ]
                 },
             }
         if path.startswith("/v5/execution/list?") and "cursor=" not in path:
             return 200, {
                 "retCode": 0,
                 "result": {
-                    "list": [{
-                        "execId": "fill-1",
-                        "execQty": "0.001",
-                        "execPrice": "60000",
-                        "execFee": "0.06",
-                        "feeCurrency": "USDT",
-                        "execTime": "1798459200000",
-                    }],
+                    "list": [
+                        {
+                            "execId": "fill-1",
+                            "execQty": "0.001",
+                            "execPrice": "60000",
+                            "execFee": "0.06",
+                            "feeCurrency": "USDT",
+                            "execTime": "1798459200000",
+                        }
+                    ],
                     "nextPageCursor": "next",
                 },
             }
@@ -134,14 +138,16 @@ def test_bybit_execution_history_returns_individual_fills_and_paginates(monkeypa
             return 200, {
                 "retCode": 0,
                 "result": {
-                    "list": [{
-                        "execId": "fill-2",
-                        "execQty": "0.002",
-                        "execPrice": "60010",
-                        "execFee": "0.12",
-                        "feeCurrency": "USDT",
-                        "execTime": "1798459201000",
-                    }],
+                    "list": [
+                        {
+                            "execId": "fill-2",
+                            "execQty": "0.002",
+                            "execPrice": "60010",
+                            "execFee": "0.12",
+                            "feeCurrency": "USDT",
+                            "execTime": "1798459201000",
+                        }
+                    ],
                     "nextPageCursor": "",
                 },
             }
