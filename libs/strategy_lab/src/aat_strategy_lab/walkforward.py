@@ -189,7 +189,8 @@ def run_walk_forward(
     no_trade_windows = sum(1 for window in windows if window["test_trade_count"] == 0)
     efficiency_valid = bool(nwin == n_folds and no_trade_windows == 0 and avg_is > 0)
     efficiency = avg_oos / avg_is if efficiency_valid else 0.0
-    positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0    return {
+    positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0
+    return {
         "windows": windows,
         "avg_train_return": avg_is,
         "avg_validation_return": avg_val,
