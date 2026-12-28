@@ -152,6 +152,18 @@ def _settings(token: str | None = None) -> Settings:
     return Settings(**data)  # type: ignore[arg-type]
 
 
+def test_non_dev_environment_refuses_implicit_paper_adapter() -> None:
+    settings = Settings(
+        AAT_ENV="paper",
+        DATABASE_URL=TEST_DB_URL,
+        RISK_SIGNING_KEY=KEY.decode(),
+        INTERNAL_SERVICE_TOKEN="integration-service-token",
+    )
+
+    with pytest.raises(RuntimeError, match="explicit broker adapter is required"):
+        create_app(settings)
+
+
 def _client(engine: Engine, adapter: Any, *, now: datetime = NOW) -> TestClient:
     app = create_app(
         _settings(),
