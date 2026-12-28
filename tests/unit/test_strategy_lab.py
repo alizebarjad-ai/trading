@@ -301,3 +301,28 @@ def test_metrics_count_regime_transitions_not_unique_labels() -> None:
     metrics = compute_metrics([(trades[0].entry_ts, 10000.0), (trades[-1].exit_ts, 10100.0)], trades, 10000.0)
     assert metrics["regime_cycles"] == len(trades)
     assert len(metrics["regimes_traded"]) == 4
+
+
+def test_g1_requires_minimum_history_even_when_regime_cycles_are_sufficient() -> None:
+    inputs = _passing_inputs()
+    inputs["train_metrics"]["data_years"] = 1.0
+    inputs["oos_metrics"]["data_years"] = 1.5
+    inputs["train_metrics"]["regime_cycles"] = 10
+    inputs["oos_metrics"]["regime_cycles"] = 10
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G1"]["passed"] is False
+
+
+def test_g5_rejects_walk_forward_with_no_trade_windows() -> None:
+    inputs = _passing_inputs()
+    inputs["walk_forward"]["no_trade_windows"] = 1
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G5"]["passed"] is False
+
+
+def test_monte_carlo_reports_insufficient_data_for_small_samples() -> None:
+    from aat_strategy_lab.montecarlo import run_monte_carlo
+
+    report = run_monte_carlo(_synthetic_trades()[:10], n_samples=100, seed=3)
+    assert report["status"] == "insufficient_data"
+    assert report["p5_annual_return"] == -1.0
