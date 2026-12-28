@@ -438,19 +438,47 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
         cs = spec.contract_size
         quantity = units_to_lots(Decimal(str(create_tx.get("units", "0")).lstrip("-") or "0"), cs)
-        state = "ACKNOWLEDGED"
-        filled_quantity = Decimal("0")
-        avg_price: Decimal | None = None
+        filled_units = Decimal("0")
+        weighted_fill_value = Decimal("0")
+        canceled = False
         for tx in transactions:
             if str(tx.get("orderID", "")) != venue_order_id:
                 continue
             if tx.get("type") == "ORDER_FILL":
-                state = "FILLED"
-                filled_quantity = quantity
-                if tx.get("price") is not None:
-                    avg_price = Decimal(str(tx.get("price")))
+                try:
+                    execution_units = abs(Decimal(str(tx["units"])))
+                    execution_price = Decimal(str(tx["price"]))
+                except (KeyError, ArithmeticError, ValueError) as exc:
+                    raise VenueAPIError(
+                        f"oanda order history has incomplete fill details for order {venue_order_id}"
+                    ) from exc
+                if (
+                    not execution_units.is_finite()
+                    or execution_units <= 0
+                    or not execution_price.is_finite()
+                    or execution_price <= 0
+                ):
+                    raise VenueAPIError(
+                        f"oanda order history has invalid fill details for order {venue_order_id}"
+                    )
+                filled_units += execution_units
+                weighted_fill_value += execution_units * execution_price
             elif tx.get("type") == "ORDER_CANCEL":
-                state = "REJECTED"
+                canceled = True
+        filled_quantity = units_to_lots(filled_units, cs)
+        avg_price = (
+            weighted_fill_value / filled_units
+            if filled_units > 0
+            else None
+        )
+        if filled_quantity >= quantity:
+            state = "FILLED"
+        elif filled_quantity > 0:
+            state = "PARTIALLY_FILLED"
+        elif canceled:
+            state = "CANCELED"
+        else:
+            state = "ACKNOWLEDGED"
         return VenueOrderView(
             client_order_id=client_order_id,
             venue_order_id=venue_order_id,
