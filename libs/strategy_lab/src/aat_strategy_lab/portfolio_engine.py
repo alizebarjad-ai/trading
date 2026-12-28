@@ -395,7 +395,8 @@ def run_portfolio_backtest(
             }
             raw_signal = state["strategy"].on_bar(context)
             if raw_signal is not None and state["position"] is None and not halted:
-                state["pending_entry"] = _validate_signal(raw_signal)\n                state["pending_entry"]["_signal_bar_ts"] = bar.ts
+                state["pending_entry"] = _validate_signal(raw_signal)
+                state["pending_entry"]["_signal_bar_ts"] = bar.ts
             if state["position"] is not None:
                 raw_exit = state["strategy"].on_position(context)
                 if raw_exit is not None:

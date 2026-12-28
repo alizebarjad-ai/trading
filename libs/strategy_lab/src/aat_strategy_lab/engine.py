@@ -316,7 +316,8 @@ def _run_symbol(
         }
         raw_signal = strategy.on_bar(ctx)
         if raw_signal is not None and position is None and not halted:
-            pending_entry = _validate_signal(raw_signal)\n            pending_entry["_signal_bar_ts"] = bar.ts
+            pending_entry = _validate_signal(raw_signal)
+            pending_entry["_signal_bar_ts"] = bar.ts
         if position is not None:
             raw_exit = strategy.on_position(ctx)
             if raw_exit is not None:

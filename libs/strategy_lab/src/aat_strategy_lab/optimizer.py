@@ -87,7 +87,7 @@ def optimize_params(
     best_params = validate_params(
         template, {k: v for k, v in best_trial.params.items() if k in PARAM_RANGES[template]}
     )
-    if strategy_family is not None:\n        best_params[\"strategy_family\"] = strategy_family\n    if strategy_family is not None:
+    if strategy_family is not None:
         best_params["strategy_family"] = strategy_family
     spread = (values[-1] - values[0]) if len(values) > 1 else 0.0
     overfit_flag = bool(
