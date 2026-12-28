@@ -64,7 +64,9 @@ def run_monte_carlo(
         sampled: list[float] = []
         while len(sampled) < n_observations:
             start = int(rng.integers(0, n_observations))
-            sampled.extend(float(returns[(start + offset) % n_observations]) for offset in range(block_length))
+            sampled.extend(
+                float(returns[(start + offset) % n_observations]) for offset in range(block_length)
+            )
         return np.asarray(sampled[:n_observations], dtype=float)
 
     years = max(data_years, 1e-6)
