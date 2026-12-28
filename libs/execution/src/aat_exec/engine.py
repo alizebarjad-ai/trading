@@ -1302,6 +1302,21 @@ class ExecutionEngine:
                 continue
             summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
             summary["issues"] += self._reconcile_fills(account_id, venue_open, now=now)
+            # Reconciliation may create protective orders or update positions.
+            # Compare the database against a fresh venue snapshot afterwards.
+            try:
+                venue_open = self._adapter.open_orders(ref)
+                venue_positions = self._adapter.positions(ref)
+            except (VenueAPIError, VenueTimeout) as exc:
+                issue = ReconIssue(
+                    issue_type="VENUE_API_ERROR_AFTER_RECONCILIATION",
+                    account_id=account_id,
+                    subject_id=str(account_id),
+                    severity="P1",
+                    detail={"error": str(exc)},
+                )
+                summary["issues"] += self._record_issues(account_id, venue, [issue], now=now)
+                continue
             with self._engine.connect() as conn:
                 db_open_rows = (
                     conn.execute(

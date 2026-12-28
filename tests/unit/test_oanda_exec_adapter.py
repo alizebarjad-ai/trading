@@ -217,122 +217,157 @@ def test_open_orders_converts_units_to_lots() -> None:
     assert orders[1].quantity == Decimal("0.02")
 
 
-def test_get_order_filled_via_transaction_history() -> None:
+def test_get_order_filled_uses_client_order_and_transaction_idrange() -> None:
     adapter = _make_adapter()
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
-        if "pendingOrders" in req.full_url:
-            return _resp({"orders": []})
-        assert "transactions" in req.full_url
-        return _resp(
-            {
-                "transactions": [
-                    {
-                        "id": "1",
-                        "type": "ORDER_CREATE",
-                        "orderID": "O-20",
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/orders/@cid-20"):
+            return _resp(
+                {
+                    "order": {
+                        "id": "20",
+                        "state": "FILLED",
+                        "clientExtensions": {"id": "cid-20"},
                         "instrument": "EUR_USD",
                         "units": "10000",
-                        "clientExtensions": {"id": "cid-20"},
+                        "type": "MARKET",
+                        "positionFill": "DEFAULT",
+                        "fillingTransactionID": "21",
                     },
-                    {
-                        "id": "2",
-                        "type": "ORDER_FILL",
-                        "orderID": "O-20",
-                        "units": "10000",
-                        "price": "1.09000",
-                    },
-                ]
-            }
-        )
+                    "lastTransactionID": "21",
+                }
+            )
+        if req.full_url.endswith(
+            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=20&to=21"
+        ):
+            return _resp(
+                {
+                    "transactions": [
+                        {
+                            "id": "21",
+                            "type": "ORDER_FILL",
+                            "orderID": "20",
+                            "units": "10000",
+                            "price": "1.09000",
+                        }
+                    ],
+                    "lastTransactionID": "21",
+                }
+            )
+        raise AssertionError(f"unexpected OANDA request: {req.full_url}")
 
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         view = adapter.get_order("cid-20", now=NOW)
     assert view is not None
+    assert view.venue_order_id == "20"
     assert view.state == "FILLED"
     assert view.filled_quantity == Decimal("0.1")
     assert view.avg_filled_price == Decimal("1.09000")
 
-
-def test_get_order_aggregates_multiple_partial_fills_by_actual_units() -> None:
+def test_get_order_aggregates_partial_fills_before_cancellation() -> None:
     adapter = _make_adapter()
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
-        if "pendingOrders" in req.full_url:
-            return _resp({"orders": []})
-        return _resp(
-            {
-                "transactions": [
-                    {
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/orders/@cid-30"):
+            return _resp(
+                {
+                    "order": {
                         "id": "30",
-                        "type": "ORDER_CREATE",
-                        "orderID": "O-30",
+                        "state": "CANCELLED",
+                        "clientExtensions": {"id": "cid-30"},
                         "instrument": "EUR_USD",
                         "units": "10000",
-                        "clientExtensions": {"id": "cid-30"},
+                        "type": "MARKET",
+                        "positionFill": "DEFAULT",
+                        "cancellingTransactionID": "33",
                     },
-                    {
-                        "id": "31",
-                        "type": "ORDER_FILL",
-                        "orderID": "O-30",
-                        "units": "4000",
-                        "price": "1.10000",
-                    },
-                    {
-                        "id": "32",
-                        "type": "ORDER_FILL",
-                        "orderID": "O-30",
-                        "units": "2000",
-                        "price": "1.20000",
-                    },
-                ]
-            }
-        )
+                    "lastTransactionID": "33",
+                }
+            )
+        if req.full_url.endswith(
+            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"
+        ):
+            return _resp(
+                {
+                    "transactions": [
+                        {
+                            "id": "31",
+                            "type": "ORDER_FILL",
+                            "orderID": "30",
+                            "units": "4000",
+                            "price": "1.10000",
+                        },
+                        {
+                            "id": "32",
+                            "type": "ORDER_FILL",
+                            "orderID": "30",
+                            "units": "2000",
+                            "price": "1.20000",
+                        },
+                        {"id": "33", "type": "ORDER_CANCEL", "orderID": "30"},
+                    ],
+                    "lastTransactionID": "33",
+                }
+            )
+        raise AssertionError(f"unexpected OANDA request: {req.full_url}")
 
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         view = adapter.get_order("cid-30", now=NOW)
     assert view is not None
-    assert view.state == "PARTIALLY_FILLED"
+    assert view.state == "CANCELED"
+    assert view.quantity == Decimal("0.1")
     assert view.filled_quantity == Decimal("0.06")
     assert view.avg_filled_price == Decimal("1.133333333333333333333333333")
 
-
 def test_executions_returns_individual_oanda_fill_transactions() -> None:
     adapter = _make_adapter()
-    transactions = [
-        {
-            "id": "30",
-            "type": "ORDER_CREATE",
-            "orderID": "O-30",
-            "instrument": "EUR_USD",
-            "units": "10000",
-            "clientExtensions": {"id": "cid-30"},
-        },
-        {
-            "id": "31",
-            "type": "ORDER_FILL",
-            "orderID": "O-30",
-            "units": "4000",
-            "price": "1.10000",
-            "commission": "0.10",
-            "time": "2026-12-24T15:00:01.000000000Z",
-        },
-        {
-            "id": "32",
-            "type": "ORDER_FILL",
-            "orderID": "O-30",
-            "units": "2000",
-            "price": "1.20000",
-            "commission": "0.20",
-            "time": "2026-12-24T15:00:02.000000000Z",
-        },
-    ]
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
-        if "pendingOrders" in req.full_url:
-            return _resp({"orders": []})
-        if "transactions" in req.full_url:
-            return _resp({"transactions": transactions})
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/orders/@cid-30"):
+            return _resp(
+                {
+                    "order": {
+                        "id": "30",
+                        "state": "CANCELLED",
+                        "clientExtensions": {"id": "cid-30"},
+                        "instrument": "EUR_USD",
+                        "units": "10000",
+                        "type": "MARKET",
+                        "positionFill": "DEFAULT",
+                        "cancellingTransactionID": "33",
+                    },
+                    "lastTransactionID": "33",
+                }
+            )
+        if req.full_url.endswith(
+            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"
+        ):
+            return _resp(
+                {
+                    "transactions": [
+                        {
+                            "id": "31",
+                            "type": "ORDER_FILL",
+                            "orderID": "30",
+                            "units": "4000",
+                            "price": "1.10000",
+                            "commission": "0.10",
+                            "time": "2026-12-24T15:00:01.000000000Z",
+                        },
+                        {
+                            "id": "32",
+                            "type": "ORDER_FILL",
+                            "orderID": "30",
+                            "units": "2000",
+                            "price": "1.20000",
+                            "commission": "0.20",
+                            "time": "2026-12-24T15:00:02.000000000Z",
+                        },
+                        {"id": "33", "type": "ORDER_CANCEL", "orderID": "30"},
+                    ],
+                    "lastTransactionID": "33",
+                }
+            )
         if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}"):
             return _resp({"account": {"currency": "USD"}})
         raise AssertionError(f"unexpected OANDA request: {req.full_url}")
@@ -348,19 +383,43 @@ def test_executions_returns_individual_oanda_fill_transactions() -> None:
     assert all(fill.fee_currency == "USD" for fill in fills)
     assert fills[0].filled_at == datetime(2026, 12, 24, 15, 0, 1, tzinfo=UTC)
 
-
 def test_get_order_returns_none_when_not_found() -> None:
     adapter = _make_adapter()
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
-        if "pendingOrders" in req.full_url:
-            return _resp({"orders": []})
-        return _resp({"transactions": []})
+        assert req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/orders/@cid-missing")
+        return _resp({"errorMessage": "Order does not exist"}, status=404)
 
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         view = adapter.get_order("cid-missing", now=NOW)
     assert view is None
 
+
+def test_pending_order_lookup_does_not_query_transaction_history() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        assert req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/orders/@cid-pending")
+        return _resp(
+            {
+                "order": {
+                    "id": "40",
+                    "state": "PENDING",
+                    "clientExtensions": {"id": "cid-pending"},
+                    "instrument": "EUR_USD",
+                    "units": "10000",
+                    "type": "LIMIT",
+                    "positionFill": "DEFAULT",
+                },
+                "lastTransactionID": "40",
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-pending", now=NOW)
+    assert view is not None
+    assert view.state == "ACKNOWLEDGED"
+    assert view.filled_quantity == Decimal("0")
 
 def test_cancel_calls_correct_endpoint() -> None:
     adapter = _make_adapter()

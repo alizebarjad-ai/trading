@@ -423,133 +423,135 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             )
         return tuple(out)
 
-    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
-        del now
+    def _order_record(self, client_order_id: str) -> dict[str, Any] | None:
         if not self._account_id or not self._token:
             return None
+        order_specifier = urllib.parse.quote(f"@{client_order_id}", safe="@")
         status, data = self._request(
-            "GET", f"/v3/accounts/{self._account_id}/pendingOrders", headers=self._headers()
+            "GET",
+            f"/v3/accounts/{self._account_id}/orders/{order_specifier}",
+            headers=self._headers(),
         )
+        if status == 404:
+            return None
         if status >= 400:
             raise VenueAPIError(f"oanda get_order HTTP {status}")
-        for o in data.get("orders") or []:
-            cid = str(o.get("clientExtensions", {}).get("id", o.get("id", "")))
-            if cid != client_order_id:
-                continue
-            sym = str(o.get("instrument", "")).replace("_", "-")
-            spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
-            if spec is None:
-                raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
-            cs = spec.contract_size
-            units = Decimal(str(o.get("units", "0")).lstrip("-") or "0")
-            return VenueOrderView(
-                client_order_id=cid,
-                venue_order_id=str(o.get("id", "")),
-                state="ACKNOWLEDGED",
-                quantity=units_to_lots(units, cs),
-                filled_quantity=Decimal("0"),
-                symbol=sym,
-                order_type=str(o.get("type", "market")).lower(),
-                reduce_only=bool(o.get("reduceOnly", False)),
-            )
-        # Fall back to transaction history for filled/canceled orders (paginated).
-        transactions: list[Any] = []
-        cursor: str | None = None
-        pages = 0
-        while pages < 10:
-            pages += 1
-            path = f"/v3/accounts/{self._account_id}/transactions?count=100"
-            if cursor is not None:
-                path += f"&from={cursor}"
-            status, data = self._request("GET", path, headers=self._headers())
-            if status >= 400:
-                raise VenueAPIError(f"oanda get_order HTTP {status}")
-            page = (data.get("transactions") or []) if isinstance(data, dict) else []
-            transactions.extend(page)
-            if len(page) < 100:
-                break
-            last_id = page[-1].get("id") if isinstance(page[-1], dict) else None
-            try:
-                cursor = str(int(str(last_id)) + 1)
-            except (TypeError, ValueError):
-                break
-            if cursor is None:
-                break
+        order = data.get("order") if isinstance(data, dict) else None
+        if not isinstance(order, dict):
+            raise VenueAPIError("oanda get_order response did not contain an order")
+        returned_client_id = str(order.get("clientExtensions", {}).get("id", ""))
+        if returned_client_id != client_order_id:
+            raise VenueAPIError("oanda get_order returned a different client order id")
+        if not str(order.get("id", "")).strip():
+            raise VenueAPIError("oanda get_order response did not contain an order id")
+        return order
 
-        create_tx = None
-        for tx in transactions:
-            if tx.get("type") != "ORDER_CREATE":
-                continue
-            if str(tx.get("clientExtensions", {}).get("id", "")) != client_order_id:
-                continue
-            create_tx = tx
-            break
-        if create_tx is None:
+    def _order_fill_transactions(self, order: dict[str, Any]) -> tuple[dict[str, Any], ...]:
+        order_id = str(order["id"])
+        state = str(order.get("state", "")).upper()
+        terminal_transaction_id = order.get("fillingTransactionID") or order.get(
+            "cancellingTransactionID"
+        )
+        if terminal_transaction_id is None:
+            if state in {"FILLED", "CANCELLED"}:
+                raise VenueAPIError(
+                    f"oanda {state.lower()} order {order_id} is missing its terminal transaction id"
+                )
+            return ()
+        try:
+            if int(str(terminal_transaction_id)) < int(order_id):
+                raise ValueError("transaction range is reversed")
+        except ValueError as exc:
+            raise VenueAPIError(f"oanda order {order_id} has invalid transaction identifiers") from exc
+        query = (
+            f"from={urllib.parse.quote(order_id, safe='')}"
+            f"&to={urllib.parse.quote(str(terminal_transaction_id), safe='')}"
+        )
+        status, data = self._request(
+            "GET",
+            f"/v3/accounts/{self._account_id}/transactions/idrange?{query}",
+            headers=self._headers(),
+        )
+        if status >= 400:
+            raise VenueAPIError(f"oanda order transaction lookup HTTP {status}")
+        transactions = data.get("transactions") if isinstance(data, dict) else None
+        if not isinstance(transactions, list):
+            raise VenueAPIError(f"oanda transaction range for order {order_id} is malformed")
+        return tuple(
+            tx
+            for tx in transactions
+            if isinstance(tx, dict)
+            and tx.get("type") == "ORDER_FILL"
+            and str(tx.get("orderID", "")) == order_id
+        )
+
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+        del now
+        order = self._order_record(client_order_id)
+        if order is None:
             return None
-        venue_order_id = str(create_tx.get("orderID", create_tx.get("id", "")))
-        sym = str(create_tx.get("instrument", "")).replace("_", "-")
-        spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
+        symbol = str(order.get("instrument", "")).replace("_", "-")
+        spec = GLOBAL_REGISTRY.get("oanda-demo", symbol)
         if spec is None:
-            raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
-        cs = spec.contract_size
-        quantity = units_to_lots(Decimal(str(create_tx.get("units", "0")).lstrip("-") or "0"), cs)
+            raise VenueAPIError(f"oanda response contains unregistered instrument: {symbol}")
+        try:
+            requested_units = abs(Decimal(str(order["units"])))
+            if not requested_units.is_finite() or requested_units <= 0:
+                raise ValueError("invalid requested units")
+            quantity = units_to_lots(requested_units, spec.contract_size)
+        except (KeyError, ArithmeticError, ValueError) as exc:
+            raise VenueAPIError(f"oanda order {order['id']} has invalid quantity") from exc
+
+        transactions = self._order_fill_transactions(order)
         filled_units = Decimal("0")
-        weighted_fill_value = Decimal("0")
-        canceled = False
+        weighted_value = Decimal("0")
         for tx in transactions:
-            if str(tx.get("orderID", "")) != venue_order_id:
-                continue
-            if tx.get("type") == "ORDER_FILL":
-                try:
-                    execution_units = abs(Decimal(str(tx["units"])))
-                    execution_price = Decimal(str(tx["price"]))
-                except (KeyError, ArithmeticError, ValueError) as exc:
-                    raise VenueAPIError(
-                        f"oanda order history has incomplete fill details for order {venue_order_id}"
-                    ) from exc
-                if (
-                    not execution_units.is_finite()
-                    or execution_units <= 0
-                    or not execution_price.is_finite()
-                    or execution_price <= 0
-                ):
-                    raise VenueAPIError(
-                        f"oanda order history has invalid fill details for order {venue_order_id}"
-                    )
-                filled_units += execution_units
-                weighted_fill_value += execution_units * execution_price
-            elif tx.get("type") == "ORDER_CANCEL":
-                canceled = True
-        filled_quantity = units_to_lots(filled_units, cs)
-        avg_price = weighted_fill_value / filled_units if filled_units > 0 else None
-        if filled_quantity >= quantity:
-            state = "FILLED"
-        elif canceled:
+            try:
+                units = abs(Decimal(str(tx["units"])))
+                price = Decimal(str(tx["price"]))
+            except (KeyError, ArithmeticError, ValueError) as exc:
+                raise VenueAPIError(f"oanda order {order['id']} has incomplete fill details") from exc
+            if not units.is_finite() or units <= 0 or not price.is_finite() or price <= 0:
+                raise VenueAPIError(f"oanda order {order['id']} has invalid fill details")
+            filled_units += units
+            weighted_value += units * price
+
+        filled_quantity = units_to_lots(filled_units, spec.contract_size)
+        average_price = weighted_value / filled_units if filled_units > 0 else None
+        venue_state = str(order.get("state", "")).upper()
+        if venue_state == "FILLED":
+            state = "FILLED" if filled_quantity >= quantity else "PARTIALLY_FILLED"
+        elif venue_state == "CANCELLED":
             state = "CANCELED"
-        elif filled_quantity > 0:
-            state = "PARTIALLY_FILLED"
+        elif venue_state in {"PENDING", "TRIGGERED"}:
+            state = "PARTIALLY_FILLED" if filled_quantity > 0 else "ACKNOWLEDGED"
         else:
-            state = "ACKNOWLEDGED"
+            raise VenueAPIError(f"oanda order {order['id']} has unsupported state {venue_state!r}")
+
         return VenueOrderView(
             client_order_id=client_order_id,
-            venue_order_id=venue_order_id,
+            venue_order_id=str(order["id"]),
             state=state,
             quantity=quantity,
             filled_quantity=filled_quantity,
-            avg_filled_price=avg_price,
-            symbol=str(create_tx.get("instrument", "")).replace("_", "-"),
-            order_type=str(create_tx.get("type", "market")).lower(),
-            reduce_only=bool(create_tx.get("reduceOnly", False)),
+            symbol=symbol,
+            order_type=str(order.get("type", "market")).lower(),
+            reduce_only=str(order.get("positionFill", "")).upper() == "REDUCE_ONLY",
+            avg_filled_price=average_price,
         )
 
     def executions(self, client_order_id: str) -> tuple[VenueFill, ...]:
-        """Return complete individual OANDA ORDER_FILL transactions for an order."""
-        order = self.get_order(client_order_id)
+        """Return individual ORDER_FILL transactions for the exact OANDA client order."""
+        order = self._order_record(client_order_id)
         if order is None:
             return ()
-        spec = GLOBAL_REGISTRY.get("oanda-demo", order.symbol)
+        symbol = str(order.get("instrument", "")).replace("_", "-")
+        spec = GLOBAL_REGISTRY.get("oanda-demo", symbol)
         if spec is None:
-            raise VenueAPIError(f"oanda execution history contains unregistered instrument: {order.symbol}")
+            raise VenueAPIError(f"oanda execution history contains unregistered instrument: {symbol}")
+        transactions = self._order_fill_transactions(order)
+        if not transactions:
+            return ()
 
         account_status, account_data = self._request(
             "GET", f"/v3/accounts/{self._account_id}", headers=self._headers()
@@ -561,47 +563,19 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         if not fee_currency:
             raise VenueAPIError("oanda account response did not include account currency")
 
-        transactions: list[Any] = []
-        cursor: str | None = None
-        pages = 0
-        while pages < 100:
-            pages += 1
-            path = f"/v3/accounts/{self._account_id}/transactions?count=100"
-            if cursor is not None:
-                path += f"&from={cursor}"
-            status, data = self._request("GET", path, headers=self._headers())
-            if status >= 400:
-                raise VenueAPIError(f"oanda execution history HTTP {status}")
-            page = (data.get("transactions") or []) if isinstance(data, dict) else []
-            transactions.extend(page)
-            if len(page) < 100:
-                break
-            last_id = page[-1].get("id") if isinstance(page[-1], dict) else None
-            try:
-                next_cursor = str(int(str(last_id)) + 1)
-            except (TypeError, ValueError) as exc:
-                raise VenueAPIError("oanda transaction history pagination cursor is invalid") from exc
-            if cursor is not None and int(next_cursor) <= int(cursor):
-                raise VenueAPIError("oanda transaction history pagination did not advance")
-            cursor = next_cursor
-        else:
-            raise VenueAPIError("oanda transaction history exceeded the pagination safety limit")
-
         fills: list[VenueFill] = []
         for tx in transactions:
-            if tx.get("type") != "ORDER_FILL" or str(tx.get("orderID", "")) != order.venue_order_id:
-                continue
             try:
                 units = abs(Decimal(str(tx["units"])))
                 price = Decimal(str(tx["price"]))
                 fee = Decimal(str(tx.get("commission", "0") or "0"))
                 timestamp = datetime.fromisoformat(str(tx["time"]).replace("Z", "+00:00"))
+                fill_id = str(tx["id"]).strip()
             except (KeyError, ArithmeticError, TypeError, ValueError) as exc:
-                raise VenueAPIError(
-                    f"oanda execution history has incomplete fields for order {order.venue_order_id}"
-                ) from exc
+                raise VenueAPIError(f"oanda order {order['id']} has incomplete execution details") from exc
             if (
-                not units.is_finite()
+                not fill_id
+                or not units.is_finite()
                 or units <= 0
                 or not price.is_finite()
                 or price <= 0
@@ -609,12 +583,10 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                 or fee < 0
                 or timestamp.tzinfo is None
             ):
-                raise VenueAPIError(
-                    f"oanda execution history has invalid values for order {order.venue_order_id}"
-                )
+                raise VenueAPIError(f"oanda order {order['id']} has invalid execution details")
             fills.append(
                 VenueFill(
-                    venue_fill_id=str(tx["id"]),
+                    venue_fill_id=fill_id,
                     quantity=units_to_lots(units, spec.contract_size),
                     price=price,
                     fee=fee,
@@ -625,7 +597,10 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         return tuple(
             sorted(
                 fills,
-                key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id),
+                key=lambda fill: (
+                    fill.filled_at or datetime.min.replace(tzinfo=UTC),
+                    fill.venue_fill_id,
+                ),
             )
         )
 
