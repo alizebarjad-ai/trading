@@ -66,8 +66,7 @@ class _Position:
     entry_ts: datetime
     entry_equity: float
     regime: str
-    funding_bps_per_day: float
-    bars_per_day: float
+    daily_financing_bps: float
 
 
 def _validate_signal(signal: Any) -> dict[str, Any]:
@@ -132,16 +131,13 @@ def _run_symbol(
             exit_price = raw_price * (1.0 + cost_rate)
             pnl = position.qty * (position.entry_price - exit_price)
         held = index - position.entry_index
-        funding = 0.0
-        if position.funding_bps_per_day > 0 and held > 0:
-            funding = (
-                position.qty
-                * position.entry_price
-                * position.funding_bps_per_day
-                / 10000.0
-                * (held / bars_per_day)
-            )
-        pnl -= funding
+        elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+        financing = (
+            position.qty * position.entry_price
+            * position.daily_financing_bps / 10000.0 * elapsed_days
+        )
+        # Positive rates are charges; negative swap rates are credits.
+        pnl -= financing
         equity += pnl
         trades.append(
             Trade(
@@ -209,8 +205,7 @@ def _run_symbol(
                     entry_ts=bar.ts,
                     entry_equity=equity,
                     regime=classify_regime(closes, i),
-                    funding_bps_per_day=cost.funding_bps_per_day,
-                    bars_per_day=bars_per_day,
+                    daily_financing_bps=cost.daily_financing_bps,
                 )
             pending_entry = None
 
