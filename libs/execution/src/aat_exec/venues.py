@@ -320,17 +320,66 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             raise VenueAPIError(f"oanda submit outcome unknown HTTP {status}: {data}")
         if status >= 400:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
-        order = data.get("orderFillTransaction") or data.get("orderCreateTransaction") or {}
-        vo = str(order.get("id", request.client_order_id))
-        state = "FILLED" if data.get("orderFillTransaction") else "ACKNOWLEDGED"
-        fill = None
-        if state == "FILLED":
-            fill = VenueFill(
-                venue_fill_id=str(order.get("id", request.client_order_id)),
-                quantity=request.quantity,
-                price=Decimal(str(order.get("price", request.reference_price or "0"))),
+        fill_tx = data.get("orderFillTransaction")
+        create_tx = data.get("orderCreateTransaction")
+        if not fill_tx and not create_tx:
+            raise VenueAPIError(
+                "oanda submit response contains neither orderFillTransaction nor orderCreateTransaction"
             )
-        return VenueAck(venue_order_id=vo, state=state, fill=fill)
+        venue_order_id = str((create_tx or {}).get("id") or (fill_tx or {}).get("orderID") or "")
+        if not venue_order_id:
+            raise VenueAPIError("oanda submit response does not contain a recoverable venue order ID")
+
+        fill = None
+        state = "ACKNOWLEDGED"
+        if fill_tx:
+            try:
+                units_filled = abs(Decimal(str(fill_tx["units"])))
+                fill_price = Decimal(str(fill_tx["price"]))
+                fee = Decimal(str(fill_tx.get("commission", "0") or "0"))
+                fill_time = datetime.fromisoformat(str(fill_tx["time"]).replace("Z", "+00:00"))
+                fill_id = str(fill_tx["id"])
+            except (KeyError, ArithmeticError, TypeError, ValueError) as exc:
+                # The POST may have succeeded. Never downgrade an unparseable
+                # execution response to a clean rejection.
+                raise VenueAPIError("oanda submit returned incomplete fill details") from exc
+            fill_quantity = units_to_lots(units_filled, spec.contract_size)
+            if (
+                not units_filled.is_finite()
+                or units_filled <= 0
+                or not fill_quantity.is_finite()
+                or fill_quantity <= 0
+                or fill_quantity > request.quantity
+                or not fill_price.is_finite()
+                or fill_price <= 0
+                or not fee.is_finite()
+                or fee < 0
+                or fill_time.tzinfo is None
+                or not fill_id
+            ):
+                raise VenueAPIError("oanda submit returned invalid fill details")
+
+            account_status, account_data = self._request(
+                "GET", f"/v3/accounts/{self._account_id}", headers=self._headers()
+            )
+            if account_status >= 400:
+                raise VenueAPIError(f"oanda account currency lookup HTTP {account_status}")
+            account = account_data.get("account", {}) if isinstance(account_data, dict) else {}
+            fee_currency = str(account.get("currency", "")).strip()
+            if not fee_currency:
+                raise VenueAPIError("oanda account response did not include account currency")
+
+            fill = VenueFill(
+                venue_fill_id=fill_id,
+                quantity=fill_quantity,
+                price=fill_price,
+                fee=fee,
+                fee_currency=fee_currency,
+                filled_at=fill_time.astimezone(UTC),
+            )
+            state = "FILLED" if fill_quantity == request.quantity else "PARTIALLY_FILLED"
+
+        return VenueAck(venue_order_id=venue_order_id, state=state, fill=fill)
 
     def cancel(
         self,
