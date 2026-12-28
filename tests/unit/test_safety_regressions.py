@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-
 from aat_data.canonical import Bar
 from aat_data.quality import assess_bars
 from aat_exec.instruments import InstrumentRegistry, _spec
