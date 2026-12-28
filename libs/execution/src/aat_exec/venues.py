@@ -716,7 +716,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                     raise VenueAPIError(f"bybit open_orders error: {data.get('retMsg')}")
                 result = data.get("result", {}) if isinstance(data, dict) else {}
                 for o in result.get("list", []) or []:
-                    view = self._bybit_view(o, str(o.get("orderLinkId") or o.get("orderId", "")))
+                    view = self._bybit_view(o, str(o.get("orderLinkId") or ""))
                     if view is not None:
                         out.append(view)
                 cursor = str(result.get("nextPageCursor", "") or "")
@@ -786,8 +786,8 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         oid = str(o.get("orderId", ""))
         if not oid:
             return None
-        cid = str(o.get("orderLinkId") or client_order_id)
-        if cid != client_order_id:
+        cid = str(o.get("orderLinkId") or "")
+        if client_order_id and cid != client_order_id:
             return None
         qty = Decimal(str(o.get("qty", "0")))
         filled = Decimal(str(o.get("cumExecQty", "0")))
