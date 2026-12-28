@@ -118,7 +118,7 @@ def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
 def test_position_sizing_includes_contract_size_and_cost_buffer() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
-    params = {**params, "risk_per_trade": 0.01}
+    params = {**params, "risk_per_trade": 0.01, "max_spread_bps": 30.0}
     base = dict(
         venue="test",
         asset_class="equity",
@@ -182,7 +182,7 @@ def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
 def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
-    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 1.1}
+    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 0.4}
     portfolio = run_backtest(
         {"AAA": bars, "BBB": bars},
         source,

@@ -41,6 +41,7 @@ def test_golden_backtest_fingerprint() -> None:
     params = validate_params(
         spec.template, {"lookback": 15, "ema_exit": 15, "risk_per_trade": 0.01, "max_bars": 20}
     )
+    params["strategy_family"] = spec.family
     source = generate_strategy_code(spec)
     result = run_backtest(
         {"GOLD": _bars()}, source, params, load_cost_model("equity"), data_version="golden-v1"
@@ -51,7 +52,7 @@ def test_golden_backtest_fingerprint() -> None:
         "actual_fingerprint": actual_fingerprint,
         "num_trades": result.metrics["num_trades"],
         "total_return": result.metrics["total_return"],
-        "metrics": result.metrics,
+        "metrics": {\n            key: result.metrics[key]\n            for key in ("num_trades", "total_return", "sharpe", "profit_factor", "win_rate", "max_drawdown", "expectancy")\n        },
     }
     assert result.metrics["num_trades"] == expected["num_trades"]
     assert round(float(result.metrics["total_return"]), 6) == expected["total_return"]
