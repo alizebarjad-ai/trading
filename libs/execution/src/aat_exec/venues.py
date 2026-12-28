@@ -698,35 +698,44 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
 
     def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
         del now
-        for category in ("linear",):
-            # Realtime first (open orders).
-            query = f"category={category}&orderLinkId={client_order_id}"
-            headers = self._sign(query)
-            status, data = self._request("GET", f"/v5/order/realtime?{query}", headers=headers)
-            if status < 400 and isinstance(data, dict) and data.get("retCode", 0) == 0:
-                result = data.get("result", {}) or {}
-                for o in result.get("list", []) or []:
-                    view = self._bybit_view(o, client_order_id)
-                    if view is not None:
-                        return view
-            # Fall back to order history with pagination.
-            cursor = ""
-            while True:
-                q = f"category={category}&orderLinkId={client_order_id}"
-                if cursor:
-                    q += f"&cursor={cursor}"
-                headers = self._sign(q)
-                status, data = self._request("GET", f"/v5/order/history?{q}", headers=headers)
-                if status >= 400 or not (isinstance(data, dict) and data.get("retCode", 0) == 0):
-                    break
-                result = data.get("result", {}) or {}
-                for o in result.get("list", []) or []:
-                    view = self._bybit_view(o, client_order_id)
-                    if view is not None:
-                        return view
-                cursor = str(result.get("nextPageCursor", "") or "")
-                if not cursor:
-                    break
+        # The execution path is explicitly linear-only until contract type is
+        # represented in the persisted instrument and order contracts.
+        category = "linear"
+        query = f"category={category}&orderLinkId={client_order_id}"
+        headers = self._sign(query)
+        status, data = self._request("GET", f"/v5/order/realtime?{query}", headers=headers)
+        if status >= 400:
+            raise VenueAPIError(f"bybit get_order realtime HTTP {status}: {data}")
+        if not isinstance(data, dict) or data.get("retCode", 0) != 0:
+            detail = data.get("retMsg") if isinstance(data, dict) else data
+            raise VenueAPIError(f"bybit get_order realtime error: {detail}")
+        result = data.get("result", {}) or {}
+        for o in result.get("list", []) or []:
+            view = self._bybit_view(o, client_order_id)
+            if view is not None:
+                return view
+
+        # Fall back to order history with pagination. API errors are not "not found".
+        cursor = ""
+        while True:
+            q = f"category={category}&orderLinkId={client_order_id}"
+            if cursor:
+                q += f"&cursor={cursor}"
+            headers = self._sign(q)
+            status, data = self._request("GET", f"/v5/order/history?{q}", headers=headers)
+            if status >= 400:
+                raise VenueAPIError(f"bybit get_order history HTTP {status}: {data}")
+            if not isinstance(data, dict) or data.get("retCode", 0) != 0:
+                detail = data.get("retMsg") if isinstance(data, dict) else data
+                raise VenueAPIError(f"bybit get_order history error: {detail}")
+            result = data.get("result", {}) or {}
+            for o in result.get("list", []) or []:
+                view = self._bybit_view(o, client_order_id)
+                if view is not None:
+                    return view
+            cursor = str(result.get("nextPageCursor", "") or "")
+            if not cursor:
+                break
         return None
 
     def _bybit_view(self, o: dict[str, Any], client_order_id: str) -> VenueOrderView | None:
