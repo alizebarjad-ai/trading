@@ -63,6 +63,24 @@ def test_submit_market_uses_ioc_tif() -> None:
     assert ack.venue_order_id == "O-1"
 
 
+def test_submit_server_error_is_unknown_not_rejected() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({"errorMessage": "temporary server failure"}, status=500)
+
+    req = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-500",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.1"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), pytest.raises(VenueAPIError):
+        adapter.submit(req, now=NOW)
+
+
 def test_submit_limit_keeps_gtc_tif() -> None:
     adapter = _make_adapter()
 
@@ -253,6 +271,16 @@ def test_cancel_calls_correct_endpoint() -> None:
     assert ok is True
     assert captured["method"] == "PUT"
     assert captured["url"].endswith(f"/v3/accounts/{ACCOUNT}/orders/O-9/cancel")
+
+
+def test_cancel_not_found_is_not_treated_as_confirmed() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({"errorMessage": "order not pending"}, status=404)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        assert adapter.cancel("cid-missing", now=NOW, venue_order_id="O-missing") is False
 
 
 def test_timeout_raises_venue_timeout() -> None:
