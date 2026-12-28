@@ -37,10 +37,11 @@ def evaluate_decision(
     quantity, checks and signature. `decided_at` comes from the injected clock.
     """
     result = evaluate_rules(intent, policy, ctx)
+    effective_order = order if order is not None else OrderSpec()
     decision = RiskDecision(
         risk_decision_id=decision_id_for(intent.portfolio_id, intent.idempotency_key),
         decision_ref=intent.idempotency_key,
-        intent_hash=trade_intent_hash(intent, order),
+        intent_hash=trade_intent_hash(intent, effective_order),
         portfolio_id=intent.portfolio_id,
         account_id=intent.account_id,
         mode=intent.mode,
