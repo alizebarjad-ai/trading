@@ -284,7 +284,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         if err is not None:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
         # Lot -> units conversion
-        units = lots_to_units(request.quantity, spec.contract_size) if spec is not None else request.quantity
+        units = lots_to_units(request.quantity, spec.contract_size)
         if units <= 0:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="INVALID_QUANTITY")
         signed_units = units if request.side.lower() == "buy" else -units
@@ -653,8 +653,10 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         oid = str(result.get("orderId", request.client_order_id))
         if not oid or oid == "None":
             oid = request.client_order_id
-        self._order_symbols[request.client_order_id] = spec.broker_symbol
-        self._order_symbols[oid] = spec.broker_symbol
+        # Persist canonical symbol in the in-memory cache; API payloads use
+        # broker_symbol from the explicit linear InstrumentSpec.
+        self._order_symbols[request.client_order_id] = request.symbol
+        self._order_symbols[oid] = request.symbol
         # persist client_order_id mapping via orderLinkId
         return VenueAck(
             venue_order_id=oid,
@@ -689,7 +691,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         if spec is None:
             raise VenueAPIError(f"bybit cancel cannot resolve instrument category for {symbol}")
         category = self._category_for(symbol)
-        body = {"category": category, "symbol": symbol, "orderId": oid}
+        body = {"category": category, "symbol": spec.broker_symbol, "orderId": oid}
         body_str = _json.dumps(body, separators=(",", ":"))
         headers = self._sign(body_str)
         status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body_str)
@@ -714,19 +716,9 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                     raise VenueAPIError(f"bybit open_orders error: {data.get('retMsg')}")
                 result = data.get("result", {}) if isinstance(data, dict) else {}
                 for o in result.get("list", []) or []:
-                    out.append(
-                        VenueOrderView(
-                            client_order_id=str(o.get("orderLinkId") or o.get("orderId", "")),
-                            venue_order_id=str(o.get("orderId", "")),
-                            state=_bybit_state(str(o.get("orderStatus", "New"))),
-                            quantity=Decimal(str(o.get("qty", "0"))),
-                            filled_quantity=Decimal(str(o.get("cumExecQty", "0"))),
-                            symbol=str(o.get("symbol", "")),
-                            order_type=str(o.get("orderType", "market")).lower(),
-                            reduce_only=bool(o.get("reduceOnly", False)),
-                            avg_filled_price=_dec_or_none(o.get("avgPrice")),
-                        )
-                    )
+                    view = self._bybit_view(o, str(o.get("orderLinkId") or o.get("orderId", "")))
+                    if view is not None:
+                        out.append(view)
                 cursor = str(result.get("nextPageCursor", "") or "")
                 if not cursor:
                     break
@@ -774,17 +766,8 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                 break
         return None
 
-    def _bybit_view(self, o: dict[str, Any], client_order_id: str) -> VenueOrderView | None:
-        oid = str(o.get("orderId", ""))
-        if not oid:
-            return None
-        cid = str(o.get("orderLinkId") or client_order_id)
-        if cid != client_order_id:
-            return None
-        qty = Decimal(str(o.get("qty", "0")))
-        filled = Decimal(str(o.get("cumExecQty", "0")))
-        avg = _dec_or_none(o.get("avgPrice"))
-        broker_symbol = str(o.get("symbol", ""))
+    @staticmethod
+    def _canonical_linear_symbol(broker_symbol: str) -> str:
         spec = next(
             (
                 item
@@ -797,13 +780,27 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         )
         if spec is None:
             raise VenueAPIError(f"bybit response contains unknown linear symbol: {broker_symbol}")
+        return spec.symbol
+
+    def _bybit_view(self, o: dict[str, Any], client_order_id: str) -> VenueOrderView | None:
+        oid = str(o.get("orderId", ""))
+        if not oid:
+            return None
+        cid = str(o.get("orderLinkId") or client_order_id)
+        if cid != client_order_id:
+            return None
+        qty = Decimal(str(o.get("qty", "0")))
+        filled = Decimal(str(o.get("cumExecQty", "0")))
+        avg = _dec_or_none(o.get("avgPrice"))
+        broker_symbol = str(o.get("symbol", ""))
+        canonical_symbol = self._canonical_linear_symbol(broker_symbol)
         return VenueOrderView(
             client_order_id=cid,
             venue_order_id=oid,
             state=_bybit_state(str(o.get("orderStatus", "New"))),
             quantity=qty,
             filled_quantity=filled,
-            symbol=spec.symbol,
+            symbol=canonical_symbol,
             order_type=str(o.get("orderType", "market")).lower(),
             reduce_only=bool(o.get("reduceOnly", False)),
             avg_filled_price=avg,
@@ -826,7 +823,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                 continue
             out.append(
                 VenuePositionView(
-                    symbol=str(p.get("symbol", "")),
+                    symbol=self._canonical_linear_symbol(str(p.get("symbol", ""))),
                     side="long" if str(p.get("side", "")).lower() == "buy" else "short",
                     quantity=size,
                     avg_entry_price=Decimal(str(p.get("avgPrice", "0"))),
