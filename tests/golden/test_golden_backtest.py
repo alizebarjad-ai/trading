@@ -45,6 +45,13 @@ def test_golden_backtest_fingerprint() -> None:
     result = run_backtest(
         {"GOLD": _bars()}, source, params, load_cost_model("equity"), data_version="golden-v1"
     )
-    assert result_fingerprint(result) == expected["fingerprint"]
+    actual_fingerprint = result_fingerprint(result)
+    assert actual_fingerprint == expected["fingerprint"], {
+        "expected_fingerprint": expected["fingerprint"],
+        "actual_fingerprint": actual_fingerprint,
+        "num_trades": result.metrics["num_trades"],
+        "total_return": result.metrics["total_return"],
+        "metrics": result.metrics,
+    }
     assert result.metrics["num_trades"] == expected["num_trades"]
     assert round(float(result.metrics["total_return"]), 6) == expected["total_return"]
