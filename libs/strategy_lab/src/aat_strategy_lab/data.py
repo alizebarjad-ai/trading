@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -38,7 +39,7 @@ def filter_research_bars(
     accepted: list[Bar] = []
     for bar in bars:
         o, h, low, close = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
-        if low <= 0 or h < low or h < max(o, close) or low > min(o, close):
+        if not all(math.isfinite(value) for value in (o, h, low, close)) or low <= 0 or h < low or h < max(o, close) or low > min(o, close):
             quality["invalid_ohlc"] += 1
             continue
         if interval_seconds is not None:
