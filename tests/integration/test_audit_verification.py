@@ -177,9 +177,7 @@ def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
             list(pool.map(append_one, range(32)))
 
         with engine.connect() as conn:
-            rows = conn.execute(
-                text("SELECT seq, prev_hash, hash FROM audit.events ORDER BY seq")
-            ).all()
+            rows = conn.execute(text("SELECT seq, prev_hash, hash FROM audit.events ORDER BY seq")).all()
 
         assert len(rows) == 32
         previous = GENESIS_HASH
