@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     run = sub.add_parser("analyze", help="run the analysis graph on stored data")
-    run.add_argument("--symbols", default="BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,AAPL,MSFT,NVDA,SPY,QQQ")
+    run.add_argument("--symbols", default="BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY")
     run.add_argument("--timeframe", default="1h")
     run.add_argument("--as-of", default=None, help="ISO-8601 UTC instant (default: now)")
     run.add_argument("--no-persist", action="store_true", help="do not write intel.graph_runs rows")

@@ -7,18 +7,15 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from aat_core.symbols import normalize_symbol
+
 HARD_FLOOR_MAX_RISK_PER_TRADE_PCT = Decimal("0.50")
 HARD_FLOOR_MAX_LEVERAGE = Decimal("0")
 
 DEFAULT_ALLOWED_INSTRUMENTS: tuple[str, ...] = (
-    "EURUSD",
-    "GBPUSD",
-    "USDJPY",
-    "AAPL",
-    "MSFT",
-    "SPY",
-    "QQQ",
-    "XLK",
+    "EUR-USD",
+    "GBP-USD",
+    "USD-JPY",
     "BTC-USD",
     "ETH-USD",
 )
@@ -126,7 +123,7 @@ class RiskPolicy:
         risk_per_trade = min(risk_per_trade, max_risk_per_trade)
 
         raw_instruments = params.get("allowed_instruments", DEFAULT_ALLOWED_INSTRUMENTS)
-        allowed_instruments = tuple(str(s) for s in raw_instruments)
+        allowed_instruments = tuple(normalize_symbol(s) for s in raw_instruments)
         raw_families = params.get(
             "allowed_families_by_regime",
             {k: list(v) for k, v in DEFAULT_ALLOWED_FAMILIES_BY_REGIME.items()},

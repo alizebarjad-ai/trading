@@ -84,7 +84,7 @@ def test_policy_has_documented_defaults() -> None:
     assert policy.max_decision_age_s == 30
     assert policy.max_exit_decision_age_s == 5
     assert policy.max_bar_staleness_bars == 2
-    assert "EURUSD" in policy.allowed_instruments
+    assert "EUR-USD" in policy.allowed_instruments
     assert "crisis_shock" in policy.allowed_families_by_regime
     assert policy.allowed_families_by_regime["crisis_shock"] == ()
     assert isinstance(policy.policy_id, UUID)

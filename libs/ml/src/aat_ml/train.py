@@ -28,7 +28,7 @@ from aat_ml.registry import activate_model, passes_acceptance_gate, save_evaluat
 
 REGIME_MODEL_NAME = "regime_hmm"
 DIRECTION_MODEL_NAME = "direction_lgbm"
-DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,AAPL,MSFT,NVDA,SPY,QQQ"
+DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY"
 DEFAULT_REPORT = "reports/brier_report.json"
 
 

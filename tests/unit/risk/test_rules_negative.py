@@ -272,39 +272,39 @@ def test_r016_concentration_caps() -> None:
     policy = make_policy()
     intent = make_intent()
     # instrument cap: same symbol, 19,500 already open of 20,000 cap -> room 500 -> 3 shares
-    same_symbol = open_position(instrument_id=INSTRUMENT_ID, symbol="AAPL", notional=Decimal("19500"))
+    same_symbol = open_position(instrument_id=INSTRUMENT_ID, symbol="EUR-USD", notional=Decimal("19500"))
     ev = evaluate_rules(intent, policy, make_ctx(open_positions=(same_symbol,)))
     assert ev.verdict is RiskVerdict.RESIZE
     assert ev.reason_codes == ["R016"]
     assert ev.approved_quantity == Decimal("3")
     # family cap: other symbol same family 38,000 of 40,000 -> room 2,000 -> 13 shares
-    same_family = open_position(symbol="MSFT", family="trend_following", notional=Decimal("38000"))
+    same_family = open_position(symbol="GBP-USD", family="trend_following", notional=Decimal("38000"))
     ev_fam = evaluate_rules(intent, policy, make_ctx(open_positions=(same_family,)))
     assert ev_fam.verdict is RiskVerdict.RESIZE
     assert ev_fam.reason_codes == ["R016"]
     assert ev_fam.approved_quantity == Decimal("13")
     # reject: instrument room fully used
-    full = open_position(instrument_id=INSTRUMENT_ID, symbol="AAPL", notional=Decimal("20000"))
+    full = open_position(instrument_id=INSTRUMENT_ID, symbol="EUR-USD", notional=Decimal("20000"))
     assert_reject(evaluate_rules(intent, policy, make_ctx(open_positions=(full,))), "R016")
 
 
 def test_r017_correlation_cap() -> None:
     policy = make_policy()
     intent = make_intent()
-    cluster = ("AAPL", "MSFT")
+    cluster = ("EUR-USD", "GBP-USD")
     # resize: correlated MSFT notional 39,000 of 40,000 -> room 1,000 -> 6 shares
-    pos = open_position(symbol="MSFT", family="momentum", notional=Decimal("39000"))
+    pos = open_position(symbol="GBP-USD", family="momentum", notional=Decimal("39000"))
     ev = evaluate_rules(intent, policy, make_ctx(open_positions=(pos,), correlation_cluster=cluster))
     assert ev.verdict is RiskVerdict.RESIZE
     assert ev.reason_codes == ["R017"]
     assert ev.approved_quantity == Decimal("6")
     # boundary: room == desired notional (12,450) -> passes
-    pos_ok = open_position(symbol="MSFT", family="momentum", notional=Decimal("27550"))
+    pos_ok = open_position(symbol="GBP-USD", family="momentum", notional=Decimal("27550"))
     ev_ok = evaluate_rules(intent, policy, make_ctx(open_positions=(pos_ok,), correlation_cluster=cluster))
     assert check_result(ev_ok, "R017") == "pass"
     assert ev_ok.verdict is RiskVerdict.APPROVE
     # reject: correlated cap fully used
-    pos_full = open_position(symbol="MSFT", family="momentum", notional=Decimal("40000"))
+    pos_full = open_position(symbol="GBP-USD", family="momentum", notional=Decimal("40000"))
     assert_reject(
         evaluate_rules(intent, policy, make_ctx(open_positions=(pos_full,), correlation_cluster=cluster)),
         "R017",
@@ -366,7 +366,7 @@ def test_r019_duplicate_key_or_open_position() -> None:
     # same strategy/instrument/side already open
     same = open_position(
         instrument_id=INSTRUMENT_ID,
-        symbol="AAPL",
+        symbol="EUR-USD",
         family="trend_following",
         strategy_id=STRATEGY_ID,
         side="long",
@@ -377,7 +377,7 @@ def test_r019_duplicate_key_or_open_position() -> None:
     # boundary: opposite side allowed
     opposite = open_position(
         instrument_id=INSTRUMENT_ID,
-        symbol="AAPL",
+        symbol="EUR-USD",
         family="trend_following",
         strategy_id=STRATEGY_ID,
         side="short",
@@ -483,7 +483,7 @@ def test_exit_still_obeys_kill_switch_and_spread_and_staleness() -> None:
 def test_exit_uses_open_position_quantity_when_not_requested() -> None:
     pos = open_position(
         instrument_id=INSTRUMENT_ID,
-        symbol="AAPL",
+        symbol="EUR-USD",
         strategy_id=STRATEGY_ID,
         quantity=Decimal("5"),
     )

@@ -14,6 +14,7 @@ from typing import Any
 
 from aat_core.config.constants import IntentType, OrderSide, RiskVerdict
 from aat_core.contracts.risk import RiskCheckResult, TradeIntent
+from aat_core.symbols import normalize_symbol
 
 from aat_risk.context import RiskContext
 from aat_risk.cross_portfolio import check_cross_portfolio
@@ -83,7 +84,9 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
     halted = False
 
     # R001 INSTRUMENT_ALLOWED
-    r001_ok = inst.tradable and inst.symbol in policy.allowed_instruments
+    r001_ok = inst.tradable and normalize_symbol(inst.symbol) in {
+        normalize_symbol(s) for s in policy.allowed_instruments
+    }
     if not r001_ok:
         return reject("R001", {"symbol": inst.symbol, "tradable": inst.tradable})
     pass_check("R001", {"symbol": inst.symbol})

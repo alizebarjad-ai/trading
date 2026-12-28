@@ -352,7 +352,14 @@ def activate_model(
     if not force and not passes_acceptance_gate(metrics):
         raise ValueError("model failed acceptance gate")
     # Advisory lock + atomic activation in one transaction.
-    lock_key = hash((record.name, record.instrument_id, record.timeframe)) & 0x7FFFFFFFFFFFFFFF
+    import hashlib as _hashlib
+
+    # Stable, cross-process advisory lock key derived from a namespaced SHA-256
+    # digest. Python's built-in hash() is randomized per process and must not be
+    # used for lock keys.
+    namespace = "aat_ml.activate_model"
+    payload = f"{namespace}|{record.name}|{record.instrument_id}|{record.timeframe}"
+    lock_key = int(_hashlib.sha256(payload.encode("utf-8")).hexdigest(), 16) % (2**63)
     with engine.begin() as conn:
         conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock_key})
         # Re-read under lock.

@@ -30,8 +30,8 @@ def make_policy(**param_overrides: Any) -> RiskPolicy:
 
 def make_instrument(**overrides: Any) -> InstrumentInfo:
     data: dict[str, Any] = {
-        "symbol": "AAPL",
-        "asset_class": "equity",
+        "symbol": "EUR-USD",
+        "asset_class": "forex",
         "contract_size": Decimal("1"),
         "tick_size": Decimal("0.01"),
         "lot_step": Decimal("1"),
@@ -102,7 +102,7 @@ def make_ctx(**overrides: Any) -> RiskContext:
 def open_position(**overrides: Any) -> OpenPosition:
     data: dict[str, Any] = {
         "instrument_id": uuid4(),
-        "symbol": "MSFT",
+        "symbol": "GBP-USD",
         "family": "momentum",
         "strategy_id": uuid4(),
         "side": "long",
