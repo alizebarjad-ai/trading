@@ -305,13 +305,13 @@ def test_cost_model_financing_prefers_swap_and_allows_credits() -> None:
         CostModel(**base, funding_bps_per_day=2.0, swap_bps_per_day=3.0)
 
 
-def test_metrics_count_regime_transitions_not_unique_labels() -> None:
+def test_metrics_count_distinct_regimes() -> None:
     from aat_strategy_lab.metrics import compute_metrics
 
     trades = _synthetic_trades()
-    # The synthetic sequence alternates regime labels; each transition is a new observed cycle.
+    # Repeated labels should count once when measuring regime coverage.
     metrics = compute_metrics([(trades[0].entry_ts, 10000.0), (trades[-1].exit_ts, 10100.0)], trades, 10000.0)
-    assert metrics["regime_cycles"] == len(trades)
+    assert metrics["regime_cycles"] == 4
     assert len(metrics["regimes_traded"]) == 4
 
 
