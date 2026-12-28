@@ -345,3 +345,19 @@ def test_research_data_filter_rejects_bad_intraday_candles() -> None:
     accepted, quality = filter_research_bars(bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30))
     assert [item.ts for item in accepted] == [start]
     assert quality == {"invalid_ohlc": 0, "misaligned_timestamps": 1, "incomplete_bars": 1}
+
+
+def test_g7_rejects_stress_loss_above_policy_limit() -> None:
+    inputs = _passing_inputs()
+    inputs["stress"]["max_loss"] = 0.20
+    inputs["stress"]["passed"] = True
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G7"]["passed"] is False
+
+
+def test_g6_marks_small_monte_carlo_sample_as_insufficient() -> None:
+    inputs = _passing_inputs()
+    inputs["monte_carlo"]["status"] = "insufficient_data"
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G6"]["passed"] is False
+    assert report["gates"]["G6"]["status"] == "insufficient_data"
