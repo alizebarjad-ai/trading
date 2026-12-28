@@ -351,6 +351,7 @@ def test_intraday_annualization_respects_asset_class_sessions() -> None:
 
 def test_research_data_filter_rejects_bad_intraday_candles() -> None:
     start = datetime(2026, 12, 28, 1, 0, tzinfo=UTC)
+
     def bar(ts: datetime) -> Bar:
         return Bar(
             ts=ts,
