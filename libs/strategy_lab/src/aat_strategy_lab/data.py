@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from aat_data.canonical import Bar, bars_data_version, to_utc
@@ -19,6 +19,7 @@ class Dataset:
     timeframes: tuple[str, ...]
     start: datetime
     end: datetime
+    data_quality: dict[str, int] = field(default_factory=dict)
 
 
 def load_dataset(
@@ -36,6 +37,7 @@ def load_dataset(
     asset_class = ""
     h = hashlib.sha256()
     days: list[datetime] = []
+    quality = {"bars_received": 0, "bars_used": 0, "invalid_ohlc": 0}
     for symbol in symbols:
         inst = instruments.get(symbol)
         if inst is None:
@@ -49,7 +51,18 @@ def load_dataset(
             as_of=as_of_utc,
             start=to_utc(start) if start else None,
         )
-        if bars:
+        quality["bars_received"] += len(bars)
+        valid_bars = [
+            bar for bar in bars
+            if float(bar.low) > 0
+            and float(bar.high) >= float(bar.low)
+            and float(bar.high) >= max(float(bar.open), float(bar.close))
+            and float(bar.low) <= min(float(bar.open), float(bar.close))
+        ]
+        quality["invalid_ohlc"] += len(bars) - len(valid_bars)
+        quality["bars_used"] += len(valid_bars)
+        if valid_bars:
+            bars = valid_bars
             bars_by_symbol[symbol] = bars
             days.extend([bars[0].ts, bars[-1].ts])
             h.update(symbol.encode())
@@ -63,6 +76,7 @@ def load_dataset(
         timeframes=(timeframe,),
         start=min(days),
         end=max(days),
+        data_quality=quality,
     )
 
 
@@ -92,4 +106,5 @@ def slice_dataset(dataset: Dataset, start: datetime | None, end: datetime | None
         timeframes=dataset.timeframes,
         start=min(days),
         end=max(days),
+        data_quality=dict(dataset.data_quality),
     )
