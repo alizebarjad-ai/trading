@@ -98,7 +98,8 @@ def evaluate_gates(
     g1_ok = (
         train_trades >= int(p["min_train_trades"])
         and oos_trades_n >= int(p["min_oos_trades"])
-        and (total_years >= float(p["min_data_years"]) or regime_cycles >= int(p["min_regime_cycles"]))
+        and total_years >= float(p["min_data_years"])
+        and regime_cycles >= int(p["min_regime_cycles"])
     )
     gates["G1"] = _gate(
         g1_ok,
@@ -150,7 +151,10 @@ def evaluate_gates(
     wfo_eff = float(walk_forward.get("efficiency", 0.0))
     wfo_pos = float(walk_forward.get("positive_fraction", 0.0))
     gates["G5"] = _gate(
-        wfo_eff >= float(p["min_wfo_efficiency"]) and wfo_pos >= float(p["min_wfo_positive_windows"]),
+        bool(walk_forward.get("efficiency_valid", False))
+        and int(walk_forward.get("no_trade_windows", 0)) == 0
+        and wfo_eff >= float(p["min_wfo_efficiency"])
+        and wfo_pos >= float(p["min_wfo_positive_windows"]),
         {"efficiency": wfo_eff, "positive_fraction": wfo_pos},
         {"min_efficiency": p["min_wfo_efficiency"], "min_positive_windows": p["min_wfo_positive_windows"]},
         evidence,
@@ -159,13 +163,15 @@ def evaluate_gates(
     mc_p5 = float(monte_carlo.get("p5_annual_return", -1.0))
     mc_dd = float(monte_carlo.get("p95_max_drawdown", 1.0))
     gates["G6"] = _gate(
-        mc_p5 > float(p["mc_p5_annual_return_min"]) and mc_dd <= float(p["mc_p95_max_dd_max"]),
+        monte_carlo.get("status", "valid") == "valid"
+        and mc_p5 > float(p["mc_p5_annual_return_min"])
+        and mc_dd <= float(p["mc_p95_max_dd_max"]),
         {"p5_annual_return": mc_p5, "p95_max_drawdown": mc_dd},
         {"p5_min": p["mc_p5_annual_return_min"], "p95_max_dd": p["mc_p95_max_dd_max"]},
         evidence,
     )
 
-    stress_ok = bool(stress.get("passed", False)) and float(stress.get("max_loss", 1.0)) <= float(
+    stress_ok = bool(stress.get("passed", False)) and bool(stress.get("all_scenarios_exercised", True)) and float(
         p["stress_max_loss"]
     )
     gates["G7"] = _gate(
@@ -222,5 +228,5 @@ def evaluate_gates(
         "passed": passed,
         "passed_count": sum(1 for g in gates.values() if g["passed"]),
         "failed_gates": [k for k, g in gates.items() if not g["passed"]],
-        "policy_version": "gates_policy:v1",
+        "policy_version": "gates_policy:v2",
     }
