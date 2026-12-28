@@ -349,6 +349,82 @@ def test_get_order_pagination() -> None:
     assert any("cursor=abc" in u for u in calls)
 
 
+def test_executions_returns_paginated_individual_bybit_fills() -> None:
+    adapter = _make_adapter()
+    calls: list[str] = []
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        calls.append(req.full_url)
+        if "/v5/order/realtime" in req.full_url:
+            return _resp(
+                {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "orderId": "BY-30",
+                                "orderLinkId": "cid-30",
+                                "qty": "1.0",
+                                "cumExecQty": "0.3",
+                                "symbol": "BTCUSDT",
+                                "orderType": "Market",
+                                "orderStatus": "PartiallyFilled",
+                                "avgPrice": "50000",
+                            }
+                        ]
+                    },
+                }
+            )
+        assert "/v5/execution/list" in req.full_url
+        if "cursor=next-page" in req.full_url:
+            return _resp(
+                {
+                    "retCode": 0,
+                    "result": {
+                        "list": [
+                            {
+                                "execId": "exec-2",
+                                "execQty": "0.2",
+                                "execPrice": "50100",
+                                "execFee": "0.02",
+                                "feeCurrency": "USDT",
+                                "execTime": "1798124402000",
+                            }
+                        ],
+                        "nextPageCursor": "",
+                    },
+                }
+            )
+        return _resp(
+            {
+                "retCode": 0,
+                "result": {
+                    "list": [
+                        {
+                            "execId": "exec-1",
+                            "execQty": "0.1",
+                            "execPrice": "49900",
+                            "execFee": "0.01",
+                            "feeCurrency": "USDT",
+                            "execTime": "1798124401000",
+                        }
+                    ],
+                    "nextPageCursor": "next-page",
+                },
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        fills = adapter.executions("cid-30")
+
+    assert [fill.venue_fill_id for fill in fills] == ["exec-1", "exec-2"]
+    assert sum((fill.quantity for fill in fills), Decimal("0")) == Decimal("0.3")
+    assert [fill.price for fill in fills] == [Decimal("49900"), Decimal("50100")]
+    assert [fill.fee for fill in fills] == [Decimal("0.01"), Decimal("0.02")]
+    assert all(fill.fee_currency == "USDT" for fill in fills)
+    assert any("cursor=next-page" in url for url in calls)
+
+
 def test_get_order_returns_none_when_not_found() -> None:
     adapter = _make_adapter()
 
