@@ -368,9 +368,7 @@ def test_executions_returns_individual_oanda_fill_transactions() -> None:
                     "lastTransactionID": "33",
                 }
             )
-        if req.full_url.endswith(
-            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"
-        ):
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"):
             return _resp(
                 {
                     "transactions": [
