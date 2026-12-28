@@ -241,7 +241,7 @@ def _passing_inputs() -> dict[str, Any]:
             "regime_cycles": 4,
         },
         "oos_trades": trades,
-        "walk_forward": {"efficiency": 0.75, "positive_fraction": 0.8},
+        "walk_forward": {"efficiency": 0.75, "efficiency_valid": True, "no_trade_windows": 0, "positive_fraction": 0.8},
         "monte_carlo": {"p5_annual_return": -0.02, "p95_max_drawdown": 0.08},
         "stress": {"passed": True, "max_loss": 0.08, "safe_mode_all": True},
         "sensitivity": {"passed": True, "base_expectancy": 50.0, "all_positive": True, "cliff": False},
@@ -281,3 +281,23 @@ def test_gates_all_pass_with_good_inputs_and_fail_when_one_gate_breaks() -> None
     }
     report4 = evaluate_gates(**bad_tech)
     assert "G12" in report4["failed_gates"]
+
+
+def test_cost_model_financing_prefers_swap_and_allows_credits() -> None:
+    base = dict(venue="test", asset_class="forex", spread_bps=1.0, commission_bps=0.0, slippage_base_bps=0.0, slippage_k_sqrt=0.0)
+    charged = CostModel(**base, swap_bps_per_day=8.0)
+    credited = CostModel(**base, swap_bps_per_day=-3.0)
+    assert charged.daily_financing_bps == 8.0
+    assert credited.daily_financing_bps == -3.0
+    with pytest.raises(CostModelError):
+        CostModel(**base, funding_bps_per_day=2.0, swap_bps_per_day=3.0)
+
+
+def test_metrics_count_regime_transitions_not_unique_labels() -> None:
+    from aat_strategy_lab.metrics import compute_metrics
+
+    trades = _synthetic_trades()
+    # The synthetic sequence alternates regime labels; each transition is a new observed cycle.
+    metrics = compute_metrics([(trades[0].entry_ts, 10000.0), (trades[-1].exit_ts, 10100.0)], trades, 10000.0)
+    assert metrics["regime_cycles"] == len(trades)
+    assert len(metrics["regimes_traded"]) == 4
