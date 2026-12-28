@@ -1294,7 +1294,7 @@ class ExecutionEngine:
                 summary["issues"] += self._record_issues(account_id, venue, [issue], now=now)
                 continue
             summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
-            self._reconcile_fills(account_id, venue_open, now=now)
+            summary["issues"] += self._reconcile_fills(account_id, venue_open, now=now)
             with self._engine.connect() as conn:
                 db_open_rows = (
                     conn.execute(
@@ -1417,18 +1417,21 @@ class ExecutionEngine:
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
-        """Record fills observed at the venue (partial or full) that the DB has not yet seen.
+        """Flag cumulative fill gaps; never fabricate individual fills from an average price.
 
-        Uses a deterministic venue_fill_id derived from the cumulative filled quantity so
-        repeated reconciliation runs do not create duplicate fills.
+        VenueOrderView exposes cumulative quantity and average price, not the
+        individual execution IDs/prices/fees required by the ledger. Until an
+        adapter supplies authoritative execution history, the account remains
+        blocked for manual/venue-history reconciliation.
         """
-        applied = 0
+        issues: list[ReconIssue] = []
         with self._engine.connect() as conn:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.filled_quantity, o.reduce_only, o.order_type, d.idempotency_key "
-                        "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "SELECT o.order_id, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.state IN ('ACKNOWLEDGED','PARTIALLY_FILLED')"
                     ),
                     {"aid": str(account_id)},
@@ -1442,38 +1445,32 @@ class ExecutionEngine:
                 reduce_only=bool(r["reduce_only"]),
                 order_type=str(r["order_type"]),
                 decision_ref=str(r["idempotency_key"]),
-                order_id=str(r["order_id"]),
+                order_id=str(order_id),
             )
             match = next((v for v in venue_open if v.client_order_id == key), None)
-            if match is None or match.avg_filled_price is None:
+            if match is None:
                 continue
             db_filled = Decimal(str(r["filled_quantity"]))
             if match.filled_quantity <= db_filled:
                 continue
-            delta = match.filled_quantity - db_filled
-            fill = VenueFill(
-                venue_fill_id=f"recon:{order_id}:{match.filled_quantity}",
-                quantity=delta,
-                price=match.avg_filled_price,
-            )
-            try:
-                self._apply_fill(order_id, fill, now=now)
-                applied += 1
-            except Exception as exc:
-                _logger.exception(
-                    "reconciliation fill apply failed: order=%s fill=%s", order_id, fill.venue_fill_id
-                )
-                # Record a reconciliation issue so the failure is not hidden.
-                issue = ReconIssue(
-                    issue_type="FILL_APPLY_FAILED",
+            issues.append(
+                ReconIssue(
+                    issue_type="FILL_DETAIL_UNAVAILABLE",
                     account_id=account_id,
                     subject_id=str(order_id),
                     severity="P1",
-                    detail={"fill_id": fill.venue_fill_id, "error": str(exc)},
+                    detail={
+                        "order_id": str(order_id),
+                        "db_filled_quantity": str(db_filled),
+                        "venue_cumulative_filled_quantity": str(match.filled_quantity),
+                        "venue_average_fill_price": (
+                            str(match.avg_filled_price) if match.avg_filled_price is not None else None
+                        ),
+                        "required_action": "fetch authoritative individual executions before applying fills",
+                    },
                 )
-                self._record_issues(account_id, self._adapter.venue, [issue], now=now)
-                raise
-        return applied
+            )
+        return self._record_issues(account_id, self._adapter.venue, issues, now=now)
 
     def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:
         inserted = 0
