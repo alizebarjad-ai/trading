@@ -74,6 +74,21 @@ class EventImpact:
     hit_rate: float
 
 
+@dataclass(frozen=True)
+class Spread:
+    """One historical bid/ask/spread observation, visible at `as_of`."""
+
+    spread_id: str | None
+    instrument_id: str
+    ts: datetime
+    bid: Decimal | None
+    ask: Decimal | None
+    spread_bps: Decimal | None
+    received_at: datetime
+    source: str | None = None
+    version: int | None = None
+
+
 class DataGateway:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -321,3 +336,75 @@ class DataGateway:
         with self._engine.connect() as conn:
             rows = conn.execute(text(sql), params).all()
         return [Bar(ts=to_utc(r[0]), open=r[1], high=r[2], low=r[3], close=r[4], volume=r[5]) for r in rows]
+
+    def _spread_row_to_obj(self, row: Any) -> Spread:
+        return Spread(
+            spread_id=str(row["spread_id"]) if row.get("spread_id") is not None else None,
+            instrument_id=str(row["instrument_id"]),
+            ts=to_utc(row["ts"]),
+            bid=Decimal(str(row["bid"])) if row.get("bid") is not None else None,
+            ask=Decimal(str(row["ask"])) if row.get("ask") is not None else None,
+            spread_bps=Decimal(str(row["spread_bps"])) if row.get("spread_bps") is not None else None,
+            received_at=to_utc(row["received_at"]),
+        )
+
+    def get_spread(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
+        """Latest spread observation visible at `as_of` (ts <= as_of, received_at <= as_of)."""
+        as_of_utc = to_utc(as_of)
+        sql = (
+            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at "
+            "FROM market_data.spreads "
+            "WHERE instrument_id = :i AND ts <= :as_of AND received_at <= :as_of "
+            "ORDER BY ts DESC, received_at DESC LIMIT 1"
+        )
+        with self._engine.connect() as conn:
+            row = conn.execute(text(sql), {"i": instrument_id, "as_of": as_of_utc}).mappings().first()
+        if row is None:
+            return None
+        return self._spread_row_to_obj(row)
+
+    def get_spreads(
+        self,
+        *,
+        instrument_id: str,
+        as_of: datetime,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[Spread]:
+        """All spread observations visible at `as_of`, optionally bounded by ts range."""
+        as_of_utc = to_utc(as_of)
+        clauses = ["instrument_id = :i", "ts <= :as_of", "received_at <= :as_of"]
+        params: dict[str, Any] = {"i": instrument_id, "as_of": as_of_utc}
+        if start is not None:
+            clauses.append("ts >= :start")
+            params["start"] = to_utc(start)
+        if end is not None:
+            clauses.append("ts <= :end")
+            params["end"] = to_utc(end)
+        sql = (
+            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at "
+            f"FROM market_data.spreads WHERE {' AND '.join(clauses)} ORDER BY ts ASC, received_at ASC"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [self._spread_row_to_obj(r) for r in rows]
+
+    # Aliases for historical-spread retrieval (no future data).
+    def historical_spread(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
+        return self.get_spread(instrument_id=instrument_id, as_of=as_of)
+
+    def get_historical_spread(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
+        return self.get_spread(instrument_id=instrument_id, as_of=as_of)
+
+    def spread_as_of(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
+        return self.get_spread(instrument_id=instrument_id, as_of=as_of)
+
+    def get_spread_history(
+        self,
+        *,
+        instrument_id: str,
+        as_of: datetime,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[Spread]:
+        return self.get_spreads(instrument_id=instrument_id, as_of=as_of, start=start, end=end)

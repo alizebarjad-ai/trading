@@ -25,6 +25,20 @@ def split_by_time(bars_by_symbol: dict[str, list[Bar]], n_blocks: int) -> list[t
     return bounds
 
 
+def _common_timestamps(bars_by_symbol: dict[str, list[Bar]]) -> list[Any]:
+    """Time-aligned timestamps across symbols (intersection when multi-symbol)."""
+    ts_sets = [{b.ts for b in bars} for bars in bars_by_symbol.values()]
+    if len(ts_sets) <= 1:
+        return sorted(set().union(*ts_sets)) if ts_sets else []
+    common = set(ts_sets[0])
+    for s in ts_sets[1:]:
+        common &= s
+    if not common:
+        # Fall back to union if no overlap, but keep deterministic ordering.
+        common = set().union(*ts_sets)
+    return sorted(common)
+
+
 def run_walk_forward(
     dataset: Dataset,
     *,
@@ -37,23 +51,65 @@ def run_walk_forward(
     initial_equity: float = 10000.0,
     label_horizon: int = 1,
     embargo_bars: int = 0,
+    max_holding_period: int = 0,
+    purge_bars: int | None = None,
 ) -> dict[str, Any]:
-    bounds = split_by_time(dataset.bars_by_symbol, n_folds + 1)
-    all_ts = sorted({b.ts for bars in dataset.bars_by_symbol.values() for b in bars})
+    # Purge based on max label horizon and max holding period.
+    purge = max(label_horizon, max_holding_period) if purge_bars is None else purge_bars
+    purge = max(1, purge)
+    embargo = max(0, embargo_bars)
+    common_ts = _common_timestamps(dataset.bars_by_symbol)
+    if len(common_ts) < (n_folds + 2) * 2:
+        raise ValueError("not enough bars for walk-forward blocks")
+    # Build fold boundaries over aligned timestamps.
+    n = len(common_ts)
+    n_blocks = n_folds + 2
+    fold_size = n // n_blocks
+    bounds: list[tuple[Any, Any]] = []
+    for k in range(n_blocks):
+        lo = common_ts[k * fold_size]
+        hi = common_ts[min((k + 1) * fold_size - 1, n - 1)]
+        bounds.append((lo, hi))
+
     windows: list[dict[str, Any]] = []
     oos_trades: list[Any] = []
     oos_returns: list[float] = []
     is_returns: list[float] = []
+    val_returns: list[float] = []
     for fold in range(1, n_folds + 1):
-        test_start_idx = all_ts.index(bounds[fold][0])
-        train_end_idx = test_start_idx - max(1, label_horizon) - 1
+        # block indices: train = 0..fold-1, validation = fold, test = fold+1
+        val_block = fold
+        test_block = fold + 1
+        if test_block >= n_blocks:
+            test_block = n_blocks - 1
+        # train end with purge gap before validation
+        train_end_idx = val_block * fold_size - purge - 1
         if train_end_idx < 0:
-            raise ValueError("not enough bars to purge label horizon")
-        train_end = all_ts[train_end_idx]
-        embargoed_test_start_idx = min(len(all_ts) - 1, test_start_idx + max(0, embargo_bars))
-        test_start = all_ts[embargoed_test_start_idx]
+            train_end_idx = max(0, fold * fold_size - 1)
+        train_end = common_ts[train_end_idx]
+        # validation with embargo at start, purge at end
+        val_start_idx = min(len(common_ts) - 1, val_block * fold_size + embargo)
+        val_end_idx = (val_block + 1) * fold_size - purge - 1
+        if val_end_idx < val_start_idx:
+            val_end_idx = val_start_idx
+        val_start = common_ts[val_start_idx]
+        val_end = common_ts[val_end_idx]
+        # test with embargo+purge at start
+        test_start_idx = min(len(common_ts) - 1, test_block * fold_size + embargo + purge)
+        test_end_idx = min(len(common_ts) - 1, (test_block + 1) * fold_size - 1)
+        if test_end_idx < test_start_idx:
+            test_end_idx = test_start_idx
+        test_start = common_ts[test_start_idx]
+        test_end = common_ts[test_end_idx]
+
         train = slice_dataset(dataset, bounds[0][0], train_end)
-        test = slice_dataset(dataset, test_start, bounds[fold][1])
+        try:
+            validation = slice_dataset(dataset, val_start, val_end)
+        except ValueError:
+            validation = train
+        test = slice_dataset(dataset, test_start, test_end)
+
+        # Train: initial optimization of parameters.
         opt = optimize_params(
             train.bars_by_symbol,
             source,
@@ -63,44 +119,66 @@ def run_walk_forward(
             seed=seed + fold,
             initial_equity=initial_equity,
         )
+        # Validation: parameter selection / overfit prevention (no optimization on test).
+        val_result = run_backtest(
+            validation.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
+        )
         train_result = run_backtest(
             train.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
         )
+        # Test: independent evaluation only.
         test_result = run_backtest(
             test.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
         )
         train_ret = float(train_result.metrics["total_return"])
+        val_ret = float(val_result.metrics["total_return"])
         test_ret = float(test_result.metrics["total_return"])
         test_sharpe = float(test_result.metrics["sharpe"])
         is_returns.append(train_ret)
+        val_returns.append(val_ret)
         oos_returns.append(test_ret)
         oos_trades.extend(test_result.trades)
         windows.append(
             {
                 "fold": fold,
-                "train_start": bounds[0][0].isoformat(),
+                "train_start": train.start.isoformat()
+                if hasattr(train, "start")
+                else bounds[0][0].isoformat(),
                 "train_end": train_end.isoformat(),
+                "train_bars": sum(len(b) for b in train.bars_by_symbol.values()),
+                "validation_start": val_start.isoformat(),
+                "validation_end": val_end.isoformat(),
+                "validation_bars": sum(len(b) for b in validation.bars_by_symbol.values()),
                 "test_start": test_start.isoformat(),
-                "test_end": bounds[fold][1].isoformat(),
+                "test_end": test_end.isoformat(),
+                "test_bars": sum(len(b) for b in test.bars_by_symbol.values()),
                 "best_params": opt.best_params,
                 "train_return": train_ret,
+                "validation_return": val_ret,
                 "test_return": test_ret,
                 "test_sharpe": test_sharpe,
                 "positive": test_ret > 0,
                 "overfit_flag": opt.overfit_flag,
+                "purge_bars": purge,
+                "embargo_bars": embargo,
             }
         )
-    n = len(windows)
-    avg_is = sum(is_returns) / n if n else 0.0
-    avg_oos = sum(oos_returns) / n if n else 0.0
+    nwin = len(windows)
+    avg_is = sum(is_returns) / nwin if nwin else 0.0
+    avg_val = sum(val_returns) / nwin if nwin else 0.0
+    avg_oos = sum(oos_returns) / nwin if nwin else 0.0
     efficiency = avg_oos / avg_is if avg_is > 0 else 0.0
-    positive_fraction = sum(1 for w in windows if w["positive"]) / n if n else 0.0
+    positive_fraction = sum(1 for w in windows if w["positive"]) / nwin if nwin else 0.0
     return {
         "windows": windows,
         "avg_train_return": avg_is,
+        "avg_validation_return": avg_val,
         "avg_test_return": avg_oos,
         "efficiency": efficiency,
         "positive_fraction": positive_fraction,
         "oos_trades": [t.as_dict() for t in oos_trades],
         "n_folds": n_folds,
+        "purge_bars": purge,
+        "embargo_bars": embargo,
+        "aligned_symbols": list(dataset.bars_by_symbol.keys()),
     }

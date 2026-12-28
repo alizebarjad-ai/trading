@@ -127,13 +127,39 @@ def retry_delay_s(error: Exception, attempt: int) -> float:
     return 2.0 * (attempt + 1)
 
 
-def kline_url(venue_symbol: str, timeframe: str, limit: int = MAX_LIMIT) -> tuple[str, dict[str, Any]]:
+MARKETS = ("spot", "linear")
+
+
+def _category_for(market: str | None, category: str | None) -> str:
+    if category is not None:
+        return str(category)
+    if market is None:
+        return "spot"
+    m = str(market).lower()
+    if m in ("spot",):
+        return "spot"
+    if m in ("linear", "perpetual", "linear_perpetual"):
+        return "linear"
+    return m
+
+
+def kline_url(
+    venue_symbol: str,
+    timeframe: str,
+    limit: int = MAX_LIMIT,
+    *,
+    category: str | None = None,
+    market: str | None = None,
+) -> tuple[str, dict[str, Any]]:
     if timeframe not in TIMEFRAME_TO_INTERVAL:
         raise ValueError(f"unsupported timeframe {timeframe!r}")
     if not 1 <= limit <= MAX_LIMIT:
         raise ValueError(f"limit must be in [1, {MAX_LIMIT}]")
+    cat = _category_for(market, category)
+    if cat not in MARKETS:
+        raise ValueError(f"unsupported market/category {cat!r}")
     return f"{BASE_URL}/v5/market/kline", {
-        "category": "spot",
+        "category": cat,
         "symbol": venue_symbol,
         "interval": TIMEFRAME_TO_INTERVAL[timeframe],
         "limit": str(limit),
@@ -190,9 +216,11 @@ def fetch_candles(
     limit: int = MAX_LIMIT,
     end_ms: int | None = None,
     get: HttpGet = http_get,
+    category: str | None = None,
+    market: str | None = None,
 ) -> FetchResult:
     """One page. `end_ms` is the venue cursor: only candles with open time <= end_ms are returned."""
-    url, params = kline_url(venue_symbol, timeframe, limit)
+    url, params = kline_url(venue_symbol, timeframe, limit, category=category, market=market)
     if end_ms is not None:
         params["end"] = str(end_ms)
     status, body = get(url, params)
@@ -228,6 +256,8 @@ def fetch_history(
     until: datetime | None = None,
     get: HttpGet = http_get,
     now: datetime | None = None,
+    category: str | None = None,
+    market: str | None = None,
 ) -> HistoryFetch:
     """Fetch up to `pages` pages going backwards from the newest candle.
 
@@ -248,7 +278,9 @@ def fetch_history(
     exhausted = False
 
     for _ in range(pages):
-        res = fetch_candles(venue_symbol, timeframe, limit=limit, end_ms=end_ms, get=get)
+        res = fetch_candles(
+            venue_symbol, timeframe, limit=limit, end_ms=end_ms, get=get, category=category, market=market
+        )
         data = decode(res)
         rows = data.get("result", {}).get("list") or []
         parsed = parse_klines(data, timeframe=timeframe, now=now_utc)
@@ -270,3 +302,53 @@ def fetch_history(
 
     bars = sorted(merged.values(), key=lambda b: b.ts)
     return HistoryFetch(pages=results, bars=bars, unclosed_dropped=dropped, exhausted=exhausted)
+
+
+@dataclass(frozen=True)
+class FundingRate:
+    symbol: str
+    funding_rate: float
+    funding_time: datetime
+    category: str = "linear"
+
+
+def funding_url(
+    venue_symbol: str, *, limit: int = 200, category: str = "linear"
+) -> tuple[str, dict[str, Any]]:
+    return f"{BASE_URL}/v5/market/funding/history", {
+        "category": category,
+        "symbol": venue_symbol,
+        "limit": str(limit),
+    }
+
+
+def fetch_funding(
+    venue_symbol: str,
+    *,
+    limit: int = 200,
+    category: str = "linear",
+    market: str | None = None,
+    get: HttpGet = http_get,
+) -> list[FundingRate]:
+    """Fetch funding rate history for a perpetual (linear) market."""
+    cat = _category_for(market, category)
+    url, params = funding_url(venue_symbol, limit=limit, category=cat)
+    status, body = get(url, params)
+    if status != 200:
+        raise VenueError(f"bybit HTTP {status} for funding {venue_symbol}")
+    data = json.loads(body)
+    if data.get("retCode") != 0:
+        raise VenueError(f"bybit error {data.get('retCode')}: {data.get('retMsg')}")
+    rows = data.get("result", {}).get("list") or []
+    out: list[FundingRate] = []
+    for row in rows:
+        ts = datetime.fromtimestamp(int(row.get("fundingRateTimestamp", 0)) / 1000, tz=UTC)
+        out.append(
+            FundingRate(
+                symbol=venue_symbol,
+                funding_rate=float(row.get("fundingRate", 0.0)),
+                funding_time=ts,
+                category=cat,
+            )
+        )
+    return out

@@ -84,7 +84,7 @@ def train_symbol(
             instrument_id=instrument_id,
             timeframe=timeframe,
         )
-        activate_model(engine, model_id=rec.model_id, force=True)
+        # HMM is a candidate only; it is never force-activated past the gate.
         entry["regime_hmm"] = {
             "model_id": rec.model_id,
             "version": rec.version,

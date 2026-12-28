@@ -213,18 +213,58 @@ class ModelStore:
 
 
 def passes_acceptance_gate(metrics: dict[str, Any] | None) -> bool:
-    """Conservative acceptance gate for candidate models."""
-    if not metrics:
+    """Conservative acceptance gate for candidate models.
+
+    Returns False when metrics are missing, incomplete, or contain non-finite
+    values. No incomplete or NaN/Infinity metric is treated as success.
+    """
+    import math
+
+    if not isinstance(metrics, dict) or not metrics:
+        return False
+    required = ("brier_skill_score", "brier_calibrated", "brier_raw", "accuracy_calibrated")
+    for key in required:
+        if key not in metrics or metrics.get(key) is None:
+            return False
+
+    # Finiteness check across scalar and nested dict values.
+    def _finite(value: Any) -> bool:
+        if isinstance(value, bool):
+            return True
+        if isinstance(value, (int, float)):
+            return math.isfinite(float(value))
+        if isinstance(value, dict):
+            return all(_finite(v) for v in value.values())
+        if isinstance(value, (list, tuple)):
+            return all(_finite(v) for v in value)
         return True
+
+    if not _finite(metrics):
+        return False
     bss = metrics.get("brier_skill_score")
-    if bss is not None and float(bss) <= 0.0:
+    if float(bss) <= 0.0:  # type: ignore[arg-type]
         return False
     brier_cal = metrics.get("brier_calibrated")
     brier_raw = metrics.get("brier_raw")
-    if brier_cal is not None and brier_raw is not None and float(brier_cal) > float(brier_raw) + 1e-9:
+    if float(brier_cal) > float(brier_raw) + 1e-9:  # type: ignore[arg-type]
         return False
     acc = metrics.get("accuracy_calibrated")
-    return not (acc is not None and float(acc) <= 1.0 / 3.0)
+    if float(acc) <= 1.0 / 3.0:  # type: ignore[arg-type]
+        return False
+    # Economic performance after costs, when reported, must be positive.
+    econ = None
+    for key in ("economic_performance_after_costs", "net_return", "expected_value"):
+        if key in metrics and metrics.get(key) is not None:
+            econ = metrics.get(key)
+            break
+    return not (econ is not None and float(econ) <= 0.0)
+
+
+def _is_hmm(record: ModelRecord) -> bool:
+    name = (record.name or "").lower()
+    purpose = (record.purpose or "").lower()
+    ref = (record.model_ref or "").lower()
+    return "hmm" in name or "regime" in purpose or "hmm" in ref
 
 
 def activate_model(
@@ -234,7 +274,13 @@ def activate_model(
     metrics: dict[str, Any] | None = None,
     force: bool = False,
 ) -> ModelRecord:
-    """Activate a candidate model after (optionally) checking the acceptance gate."""
+    """Activate a candidate model after (optionally) checking the acceptance gate.
+
+    HMM models can never bypass the gate via ``force=True``. Activation is atomic
+    and concurrency-safe: the previous active model is kept until the new one is
+    successfully activated within a single transaction.
+    """
+    # Concurrency guard: advisory lock scoped to this model's identity.
     with engine.connect() as conn:
         row = (
             conn.execute(
@@ -250,20 +296,42 @@ def activate_model(
     if row is None:
         raise ValueError(f"unknown model_id: {model_id}")
     record = _record(row)
+    # HMM must never bypass the gate, even when force=True is requested.
+    if _is_hmm(record):
+        force = False
     if metrics is None:
         ev = latest_evaluation(engine, model_id=model_id)
         if ev is not None:
             metrics = ev.get("metrics")
     if not force and not passes_acceptance_gate(metrics):
         raise ValueError("model failed acceptance gate")
+    # Advisory lock + atomic activation in one transaction.
+    lock_key = hash((record.name, record.instrument_id, record.timeframe)) & 0x7FFFFFFFFFFFFFFF
     with engine.begin() as conn:
+        conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": lock_key})
+        # Re-read under lock.
+        row = (
+            conn.execute(
+                text(
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "timeframe, params, active FROM ml.models WHERE model_id = :id FOR UPDATE"
+                ),
+                {"id": model_id},
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            raise ValueError(f"unknown model_id: {model_id}")
+        record = _record(row)
+        # Keep previous active until new is activated: deactivate scope then activate new atomically.
         conn.execute(
             text(
                 "UPDATE ml.models SET active = FALSE "
                 "WHERE name = :n AND instrument_id IS NOT DISTINCT FROM :i "
-                "AND timeframe IS NOT DISTINCT FROM :tf"
+                "AND timeframe IS NOT DISTINCT FROM :tf AND model_id <> :id"
             ),
-            {"n": record.name, "i": record.instrument_id, "tf": record.timeframe},
+            {"n": record.name, "i": record.instrument_id, "tf": record.timeframe, "id": model_id},
         )
         conn.execute(
             text("UPDATE ml.models SET active = TRUE WHERE model_id = :id"),
