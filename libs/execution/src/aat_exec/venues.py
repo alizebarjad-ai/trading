@@ -466,11 +466,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             elif tx.get("type") == "ORDER_CANCEL":
                 canceled = True
         filled_quantity = units_to_lots(filled_units, cs)
-        avg_price = (
-            weighted_fill_value / filled_units
-            if filled_units > 0
-            else None
-        )
+        avg_price = weighted_fill_value / filled_units if filled_units > 0 else None
         if filled_quantity >= quantity:
             state = "FILLED"
         elif canceled:
@@ -724,7 +720,9 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                     break
         return tuple(out)
 
-    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+    def get_order(
+        self, client_order_id: str, *, now: datetime | None = None
+    ) -> VenueOrderView | None:
         del now
         # The execution path is explicitly linear-only until contract type is
         # represented in the persisted instrument and order contracts.
