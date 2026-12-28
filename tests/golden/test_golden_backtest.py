@@ -54,7 +54,15 @@ def test_golden_backtest_fingerprint() -> None:
         "total_return": result.metrics["total_return"],
         "metrics": {
             key: result.metrics[key]
-            for key in ("num_trades", "total_return", "sharpe", "profit_factor", "win_rate", "max_drawdown", "expectancy")
+            for key in (
+                "num_trades",
+                "total_return",
+                "sharpe",
+                "profit_factor",
+                "win_rate",
+                "max_drawdown",
+                "expectancy",
+            )
         },
     }
     assert result.metrics["num_trades"] == expected["num_trades"]
