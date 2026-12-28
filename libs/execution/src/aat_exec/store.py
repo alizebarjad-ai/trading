@@ -60,9 +60,7 @@ def append_audit(
     # Serialize the global hash-chain append across processes and transactions.
     # The lock is transaction-scoped, so it is released automatically on commit/rollback.
     conn.execute(text("SELECT pg_advisory_xact_lock(742019861234567890::bigint)"))
-    prev_hash = conn.execute(
-        text("SELECT hash FROM audit.events ORDER BY seq DESC LIMIT 1")
-    ).scalar()
+    prev_hash = conn.execute(text("SELECT hash FROM audit.events ORDER BY seq DESC LIMIT 1")).scalar()
     prev = str(prev_hash) if prev_hash else GENESIS_HASH
     record = AuditRecord(
         actor=actor,
