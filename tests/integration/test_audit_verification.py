@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
@@ -159,35 +159,36 @@ def test_verification_job_and_chain_verified(engine: Engine, client: TestClient)
 
 def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
     _clean_audit_tables(engine)
+    try:
+        def append_one(index: int) -> None:
+            with engine.begin() as conn:
+                append_audit(
+                    conn,
+                    actor="service:concurrency-test",
+                    action="audit.concurrent",
+                    subject_type="test",
+                    subject_id=str(index),
+                    payload={"index": index},
+                    occurred_at=T0,
+                )
 
-    def append_one(index: int) -> None:
-        with engine.begin() as conn:
-            append_audit(
-                conn,
-                actor="service:concurrency-test",
-                action="audit.concurrent",
-                subject_type="test",
-                subject_id=str(index),
-                payload={"index": index},
-                occurred_at=T0,
-            )
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(append_one, range(32)))
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(append_one, range(32)))
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT seq, prev_hash, hash FROM audit.events ORDER BY seq")
+            ).all()
 
-    with engine.connect() as conn:
-        rows = conn.execute(
-            text("SELECT seq, prev_hash, hash FROM audit.events ORDER BY seq")
-        ).all()
+        assert len(rows) == 32
+        previous = GENESIS_HASH
+        for _seq, prev_hash, entry_hash in rows:
+            assert prev_hash == previous
+            previous = str(entry_hash)
 
-    assert len(rows) == 32
-    previous = GENESIS_HASH
-    for _seq, prev_hash, entry_hash in rows:
-        assert prev_hash == previous
-        previous = str(entry_hash)
-
-    result = verify_chain_in_db(engine, full=True)
-    assert result.ok is True
-    assert result.events_verified == 32
-    _clean_audit_tables(engine)
+        result = verify_chain_in_db(engine, full=True)
+        assert result.ok is True
+        assert result.events_verified == 32
+    finally:
+        _clean_audit_tables(engine)
 
