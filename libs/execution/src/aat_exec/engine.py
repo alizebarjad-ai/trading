@@ -39,7 +39,14 @@ from aat_exec.adapter import (
 )
 from aat_exec.errors import ExecutionError, StaleTransition
 from aat_exec.ids import uuid7
-from aat_exec.reconcile import OrderMirror, PositionMirror, ReconIssue, diff_open_orders, diff_positions
+from aat_exec.reconcile import (
+    OrderMirror,
+    PositionMirror,
+    ReconIssue,
+    diff_open_orders,
+    diff_positions,
+    is_unfilled_acknowledged_match,
+)
 from aat_exec.state_machine import (
     TERMINAL_ORDER_STATES,
     OrderEvent,
@@ -1350,7 +1357,7 @@ class ExecutionEngine:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.quantity, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "SELECT o.order_id, o.symbol, o.quantity, o.filled_quantity, o.reduce_only, o.order_type, "
                         "d.idempotency_key FROM trading.orders o "
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT' FOR UPDATE OF o"
@@ -1376,26 +1383,30 @@ class ExecutionEngine:
                             match = lookup(key, now=now)
                         except TypeError:
                             match = lookup(key)
-                if match is not None:
-                    transition_order_state(
-                        conn,
-                        order_id=order_id,
-                        expected=OrderState.UNKNOWN_SUBMIT,
-                        event=OrderEvent.RECONCILE_FOUND,
-                        occurred_at=now,
-                        audit_action="order.reconciled",
-                        payload={
-                            "venue_order_id": match.venue_order_id,
-                            "venue_state": match.state,
-                            "venue_filled": str(match.filled_quantity),
-                        },
-                        venue_order_id=match.venue_order_id,
-                        filled_quantity=match.filled_quantity,
-                        reconcile_filled=match.filled_quantity,
-                    )
-                    resolved += 1
-                # If the venue cannot prove the order's terminal state, keep the
-                # order UNKNOWN_SUBMIT and the account locked (fail closed).
+                if match is None or not is_unfilled_acknowledged_match(
+                    match,
+                    expected_symbol=str(r["symbol"]),
+                    expected_quantity=Decimal(str(r["quantity"])),
+                ):
+                    # A filled/partial/canceled/rejected result needs fill and
+                    # terminal-state reconciliation before UNKNOWN_SUBMIT can clear.
+                    continue
+                transition_order_state(
+                    conn,
+                    order_id=order_id,
+                    expected=OrderState.UNKNOWN_SUBMIT,
+                    event=OrderEvent.RECONCILE_FOUND,
+                    occurred_at=now,
+                    audit_action="order.reconciled",
+                    payload={
+                        "venue_order_id": match.venue_order_id,
+                        "venue_state": match.state,
+                        "venue_filled": str(match.filled_quantity),
+                    },
+                    venue_order_id=match.venue_order_id,
+                )
+                resolved += 1
+                # Only a verified, still-unfilled acknowledged order is resolved here.
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
