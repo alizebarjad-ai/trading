@@ -132,8 +132,7 @@ def _run_symbol(
         held = index - position.entry_index
         elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
         financing = (
-            position.qty * position.entry_price
-            * position.daily_financing_bps / 10000.0 * elapsed_days
+            position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
         )
         # Positive rates are charges; negative swap rates are credits.
         pnl -= financing
