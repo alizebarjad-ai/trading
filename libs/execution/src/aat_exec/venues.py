@@ -473,10 +473,10 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         )
         if filled_quantity >= quantity:
             state = "FILLED"
-        elif filled_quantity > 0:
-            state = "PARTIALLY_FILLED"
         elif canceled:
             state = "CANCELED"
+        elif filled_quantity > 0:
+            state = "PARTIALLY_FILLED"
         else:
             state = "ACKNOWLEDGED"
         return VenueOrderView(
@@ -836,9 +836,11 @@ def _bybit_state(status: str) -> str:
     s = status.strip().lower().replace(" ", "").replace("_", "")
     if s == "filled":
         return "FILLED"
-    if s in {"partiallyfilled", "partiallyfilledcanceled"}:
+    if s == "partiallyfilled":
         return "PARTIALLY_FILLED"
-    if s in {"cancelled", "rejected", "deactivated", "canceled"}:
+    if s in {"partiallyfilledcanceled", "cancelled", "canceled"}:
+        return "CANCELED"
+    if s in {"rejected", "deactivated"}:
         return "REJECTED"
     return "ACKNOWLEDGED"
 
