@@ -46,26 +46,6 @@ def test_golden_backtest_fingerprint() -> None:
     result = run_backtest(
         {"GOLD": _bars()}, source, params, load_cost_model("equity"), data_version="golden-v1"
     )
-    print(
-        "GOLDEN_METRICS="
-        + json.dumps(
-            {
-                key: result.metrics[key]
-                for key in (
-                    "num_trades",
-                    "total_return",
-                    "sharpe",
-                    "profit_factor",
-                    "win_rate",
-                    "max_drawdown",
-                    "expectancy",
-                    "gross_profit",
-                    "gross_loss",
-                )
-            },
-            sort_keys=True,
-        )
-    )
     actual_fingerprint = result_fingerprint(result)
     assert actual_fingerprint == expected["fingerprint"], {
         "expected_fingerprint": expected["fingerprint"],

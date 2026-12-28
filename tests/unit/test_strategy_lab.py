@@ -191,13 +191,14 @@ def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
     )
     assert portfolio.trades
     first_entry = min(trade.entry_ts for trade in portfolio.trades)
-    print(
-        "PORTFOLIO_FIRST_ENTRIES",
-        [(trade.symbol, trade.qty) for trade in portfolio.trades if trade.entry_ts == first_entry],
+    simultaneous = sorted(
+        (trade for trade in portfolio.trades if trade.entry_ts == first_entry),
+        key=lambda trade: trade.symbol,
     )
-    # Both strategies emit the same first entry. The shared account risk cap
-    # admits the first symbol and rejects the second simultaneous entry.
-    assert sum(trade.entry_ts == first_entry for trade in portfolio.trades) == 1
+    # The first symbol uses the remaining account risk budget; the second is
+    # resized by the same shared Risk Kernel context rather than sized in isolation.
+    assert [trade.symbol for trade in simultaneous] == ["AAA", "BBB"]
+    assert simultaneous[1].qty < simultaneous[0].qty
 
 
 def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
