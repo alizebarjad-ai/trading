@@ -109,8 +109,7 @@ def compute_metrics(
     ordered_trades = sorted(trades, key=lambda trade: (trade.exit_ts, trade.entry_ts, trade.symbol))
     regimes = sorted({t.regime for t in trades})
     regime_cycles = sum(
-        1 for i, trade in enumerate(ordered_trades)
-        if i == 0 or trade.regime != ordered_trades[i - 1].regime
+        1 for i, trade in enumerate(ordered_trades) if i == 0 or trade.regime != ordered_trades[i - 1].regime
     )
     return {
         "total_return": total_return,
