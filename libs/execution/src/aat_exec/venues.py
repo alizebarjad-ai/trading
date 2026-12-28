@@ -135,6 +135,8 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
         if request.reduce_only:
             body["reduce_only"] = True
         status, data = self._request("POST", "/v2/orders", headers=self._headers(), body=body)
+        if status >= 500:
+            raise VenueAPIError(f"oanda submit outcome unknown HTTP {status}: {data}")
         if status >= 400:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
         state = _alpaca_state(str(data.get("status", "accepted")))
@@ -151,7 +153,7 @@ class AlpacaPaperAdapter(_BaseHttpAdapter):
         del now
         oid = venue_order_id or client_order_id
         status, _ = self._request("DELETE", f"/v2/orders/{oid}", headers=self._headers())
-        return status in (200, 204, 404)
+        return status in (200, 204)
 
     def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
         del now
