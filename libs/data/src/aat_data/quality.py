@@ -15,6 +15,13 @@ from .canonical import Bar
 
 
 @dataclass(frozen=True)
+def _utc_timestamp(value: datetime) -> datetime:
+    """Normalize naive timestamps as UTC and convert aware timestamps to UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
 class DataQualityReport:
     total_bars: int
     duplicate_timestamps: int
@@ -41,14 +48,9 @@ def assess_bars(
     skip_weekends: bool = True,
 ) -> DataQualityReport:
     bars_list = list(bars)
-    ordered = sorted(
-        (b for b in bars_list if b.ts is not None),
-        key=lambda b: (b.ts if b.ts.tzinfo is not None else b.ts.replace(tzinfo=UTC)).astimezone(UTC),
-    )
+    ordered = sorted((b for b in bars_list if b.ts is not None), key=lambda b: _utc_timestamp(b.ts))
     total = len(ordered)
-    ref_now = now if now is not None else datetime.now(UTC)
-    if ref_now.tzinfo is None:
-        ref_now = ref_now.replace(tzinfo=UTC)
+    ref_now = _utc_timestamp(now if now is not None else datetime.now(UTC))
     if total == 0:
         negative = count_non_positive_spreads(spreads) if spreads is not None else 0
         return DataQualityReport(0, 0, 0, (), (), negative, None, None, 0, 0, 0, 0, negative)
@@ -58,7 +60,7 @@ def assess_bars(
     future_timestamps = 0
     invalid_volume = 0
     for bar in ordered:
-        ts = bar.ts if bar.ts.tzinfo is not None else bar.ts.replace(tzinfo=UTC)
+        ts = _utc_timestamp(bar.ts)
         if ts in seen:
             duplicate_timestamps += 1
         seen.add(ts)
@@ -77,13 +79,15 @@ def assess_bars(
     expected = timedelta(minutes=expected_interval_minutes)
     gaps: list[tuple[datetime, datetime]] = []
     for prev, cur in itertools.pairwise(ordered):
-        delta = cur.ts - prev.ts
+        prev_ts = _utc_timestamp(prev.ts)
+        cur_ts = _utc_timestamp(cur.ts)
+        delta = cur_ts - prev_ts
         if delta <= expected * 2:
             continue
         # Skip weekend/market-closure gaps when requested.
         if skip_weekends:
-            p_ts = prev.ts if prev.ts.tzinfo is not None else prev.ts.replace(tzinfo=UTC)
-            c_ts = cur.ts if cur.ts.tzinfo is not None else cur.ts.replace(tzinfo=UTC)
+            p_ts = prev_ts
+            c_ts = cur_ts
             # If the gap spans a weekend (Sat/Sun) treat as market closure, not a data gap.
             if p_ts.weekday() >= 4 and c_ts.weekday() <= 1 and delta.days >= 1:
                 continue
@@ -126,8 +130,8 @@ def count_non_positive_spreads(spreads: Iterable[Decimal]) -> int:
 
 def is_stale(last_ts: datetime, now: datetime, *, max_age_seconds: int) -> bool:
     """True when ``last_ts`` is older than ``max_age_seconds`` relative to ``now``."""
-    a = last_ts if last_ts.tzinfo is not None else last_ts.replace(tzinfo=UTC)
-    b = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    a = _utc_timestamp(last_ts)
+    b = _utc_timestamp(now)
     delta = (b - a).total_seconds()
     if delta < 0:
         return True  # future timestamp is stale/invalid
@@ -184,7 +188,7 @@ def validate_ohlc(bar: Bar) -> None:
 
 def sudden_price_change_detected(bars: Iterable[Bar], *, threshold_pct: float = 0.10) -> list[datetime]:
     """Timestamps where close-to-close change exceeds threshold_pct."""
-    ordered = sorted(bars, key=lambda b: b.ts)
+    ordered = sorted(bars, key=lambda b: _utc_timestamp(b.ts))
     out: list[datetime] = []
     prev_close: float | None = None
     for bar in ordered:
@@ -196,7 +200,7 @@ def sudden_price_change_detected(bars: Iterable[Bar], *, threshold_pct: float = 
 
 
 def stale_feed_detected(bars: Iterable[Bar], *, now: datetime, max_age_seconds: int) -> bool:
-    ordered = sorted(bars, key=lambda b: b.ts)
+    ordered = sorted(bars, key=lambda b: _utc_timestamp(b.ts))
     if not ordered:
         return True
     return is_stale(ordered[-1].ts, now, max_age_seconds=max_age_seconds)
@@ -216,7 +220,7 @@ def data_quality_gate(
     skip_weekends: bool = True,
 ) -> dict[str, Any]:
     """Report whether a (symbol, timeframe, period) passes the data quality gate."""
-    ordered = sorted(bars, key=lambda b: b.ts)
+    ordered = sorted(bars, key=lambda b: _utc_timestamp(b.ts))
     report = assess_bars(
         ordered,
         expected_interval_minutes=expected_interval_minutes,
