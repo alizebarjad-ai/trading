@@ -80,13 +80,20 @@ def create_app(
     cfg = settings or get_settings()
     if cfg.aat_env != "dev" and cfg.internal_service_token is None:
         raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
+    # Paper is a development-only default. Silently falling back to a simulator
+    # in paper/live mode can make an operator believe a real venue is connected.
+    if adapter is None and cfg.aat_env != "dev":
+        raise RuntimeError(
+            "an explicit broker adapter is required in paper/live environments; "
+            "refusing to start with the implicit PaperBrokerAdapter"
+        )
+    broker: BrokerAdapter = adapter if adapter is not None else PaperBrokerAdapter()
     if engine is None:
         from aat_core.db.session import make_engine
 
         engine = make_engine(cfg.database_url)
     key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
-    broker: BrokerAdapter = adapter if adapter is not None else PaperBrokerAdapter()
     runner = ExecutionEngine(engine, broker)
 
     @asynccontextmanager
