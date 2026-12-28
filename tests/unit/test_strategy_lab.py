@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from aat_data.canonical import Bar
 from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
-from aat_strategy_lab.data import Dataset
+from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
@@ -335,3 +335,13 @@ def test_intraday_annualization_respects_asset_class_sessions() -> None:
     assert periods_per_year(hourly, "forex") == pytest.approx(6048.0)
     assert periods_per_year(hourly, "equity") == pytest.approx(1638.0)
     assert periods_per_year(hourly, "crypto") == pytest.approx(8766.0)
+
+
+def test_research_data_filter_rejects_bad_intraday_candles() -> None:
+    start = datetime(2026, 12, 28, 1, 0, tzinfo=UTC)
+    def bar(ts: datetime) -> Bar:
+        return Bar(ts=ts, open=Decimal("1.0"), high=Decimal("1.2"), low=Decimal("0.8"), close=Decimal("1.1"), volume=Decimal("10"))
+    bars = [bar(start), bar(start + timedelta(minutes=15)), bar(start + timedelta(hours=1))]
+    accepted, quality = filter_research_bars(bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30))
+    assert [item.ts for item in accepted] == [start]
+    assert quality == {"invalid_ohlc": 0, "misaligned_timestamps": 1, "incomplete_bars": 1}
