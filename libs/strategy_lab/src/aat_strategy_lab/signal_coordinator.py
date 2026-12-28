@@ -384,35 +384,6 @@ class SignalCoordinator:
             self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id})
             return res
 
-        # Signature verification (fail-closed: missing key rejects)
-        if self.signing_key is None:
-            self._release(signal.signal_id)
-            res = CoordinatorResult(
-                status="rejected",
-                signal_id=signal.signal_id,
-                trade_intent=intent,
-                risk_decision=decision,
-                reason="missing signing key",
-            )
-            self._results.append(res)
-            self._audit_event(
-                "signal.signature_invalid", {"signal_id": signal.signal_id, "error": "missing signing key"}
-            )
-            return res
-        err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
-        if err is not None:
-            self._release(signal.signal_id)
-            res = CoordinatorResult(
-                status="rejected",
-                signal_id=signal.signal_id,
-                trade_intent=intent,
-                risk_decision=decision,
-                reason=f"invalid signature: {err}",
-            )
-            self._results.append(res)
-            self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
-            return res
-
         # Decision consistency with the original intent
         if decision.portfolio_id != self.portfolio_id:
             self._release(signal.signal_id)
@@ -473,6 +444,36 @@ class SignalCoordinator:
                 self._results.append(res)
                 return res
         # approved quantity consistency is enforced by the risk kernel
+
+        # Signature verification (fail-closed: missing key rejects)
+        if self.signing_key is None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="missing signing key",
+            )
+            self._results.append(res)
+            self._audit_event(
+                "signal.signature_invalid", {"signal_id": signal.signal_id, "error": "missing signing key"}
+            )
+            return res
+        err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
+        if err is not None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason=f"invalid signature: {err}",
+            )
+            self._results.append(res)
+            self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
+            return res
+
         # instrument match already enforced via intent
 
         self._audit_event(
