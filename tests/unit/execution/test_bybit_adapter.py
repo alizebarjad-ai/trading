@@ -86,7 +86,6 @@ def test_bybit_order_lookup_returns_canonical_symbol(monkeypatch: Any) -> None:
     assert view.state == "ACKNOWLEDGED"
 
 
-
 def test_bybit_execution_history_returns_individual_fills_and_paginates(monkeypatch: Any) -> None:
     adapter = BybitTestnetAdapter(api_key="key", api_secret="secret")
     calls: list[str] = []
