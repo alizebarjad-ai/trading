@@ -22,8 +22,16 @@ def load_policy(path: Path | None = None) -> dict[str, Any]:
     return data
 
 
-def _gate(passed: bool, value: Any, threshold: Any, evidence: list[str]) -> dict[str, Any]:
-    return {"passed": bool(passed), "value": value, "threshold": threshold, "evidence_run_ids": evidence}
+def _gate(
+    passed: bool, value: Any, threshold: Any, evidence: list[str], status: str | None = None
+) -> dict[str, Any]:
+    return {
+        "passed": bool(passed),
+        "status": status or ("passed" if passed else "failed"),
+        "value": value,
+        "threshold": threshold,
+        "evidence_run_ids": evidence,
+    }
 
 
 def _concentration(trades: list[Trade], asset_max: float, year_max: float) -> dict[str, Any]:
@@ -116,6 +124,7 @@ def evaluate_gates(
             "min_regime_cycles": p["min_regime_cycles"],
         },
         evidence,
+        status="insufficient_data" if not g1_ok and (train_trades < int(p["min_train_trades"]) or oos_trades_n < int(p["min_oos_trades"]) or total_years < float(p["min_data_years"]) or regime_cycles < int(p["min_regime_cycles"])) else None,
     )
 
     net_return = float(oos_metrics.get("total_return", 0.0))
@@ -158,6 +167,7 @@ def evaluate_gates(
         {"efficiency": wfo_eff, "positive_fraction": wfo_pos},
         {"min_efficiency": p["min_wfo_efficiency"], "min_positive_windows": p["min_wfo_positive_windows"]},
         evidence,
+        status="insufficient_data" if not bool(walk_forward.get("efficiency_valid", False)) or int(walk_forward.get("no_trade_windows", 0)) > 0 else None,
     )
 
     mc_p5 = float(monte_carlo.get("p5_annual_return", -1.0))
@@ -169,6 +179,7 @@ def evaluate_gates(
         {"p5_annual_return": mc_p5, "p95_max_drawdown": mc_dd},
         {"p5_min": p["mc_p5_annual_return_min"], "p95_max_dd": p["mc_p95_max_dd_max"]},
         evidence,
+        status="insufficient_data" if monte_carlo.get("status") == "insufficient_data" else None,
     )
 
     stress_ok = bool(stress.get("passed", False)) and bool(stress.get("all_scenarios_exercised", True)) and float(
@@ -182,6 +193,7 @@ def evaluate_gates(
         },
         {"max_loss": p["stress_max_loss"], "requires_safe_mode": True},
         evidence,
+        status="insufficient_data" if not bool(stress.get("all_scenarios_exercised", True)) else None,
     )
 
     gates["G8"] = _gate(
@@ -193,6 +205,7 @@ def evaluate_gates(
         },
         {"max_drop": p["sensitivity_max_drop"], "requires_positive_expectancy": True},
         evidence,
+        status="insufficient_data" if sensitivity.get("status") == "insufficient_data" else None,
     )
 
     conc = _concentration(oos_trades, float(p["concentration_asset_max"]), float(p["concentration_year_max"]))
