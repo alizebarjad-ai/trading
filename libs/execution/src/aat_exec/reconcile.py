@@ -123,7 +123,6 @@ def diff_positions(
     return issues
 
 
-
 def is_unfilled_acknowledged_match(
     venue_order: VenueOrderView,
     *,
