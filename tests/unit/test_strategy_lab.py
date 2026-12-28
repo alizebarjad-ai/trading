@@ -275,7 +275,7 @@ def test_gates_all_pass_with_good_inputs_and_fail_when_one_gate_breaks() -> None
     bad_tech = dict(inputs)
     bad_tech["technical_checks"] = {
         "ast_scan": True,
-        "strategy_unit_tests": True,
+        "strategy_contract_checks": True,
         "no_lookahead": False,
         "reproducible": True,
     }
