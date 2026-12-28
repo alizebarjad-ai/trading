@@ -190,3 +190,4 @@ def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
         assert result.ok is True
         assert result.events_verified == 32
     finally:
+        _clean_audit_tables(engine)
