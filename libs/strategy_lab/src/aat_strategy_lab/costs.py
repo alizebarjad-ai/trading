@@ -142,4 +142,11 @@ def stress_cost_model(
         swap_bps_per_day=model.swap_bps_per_day,
         latency_bars=model.latency_bars,
         reference_participation=model.reference_participation,
+        contract_size=model.contract_size,
+        lot_step=model.lot_step,
+        min_volume=model.min_volume,
+        max_volume=model.max_volume,
+        base_currency=model.base_currency,
+        quote_currency=model.quote_currency,
+        account_currency=model.account_currency,
     )

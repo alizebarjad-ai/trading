@@ -132,7 +132,9 @@ def _run_symbol(
     max_open_risk_pct = float(params.get("max_open_risk_pct", 0.0) or 0.0)
     kill_switch = bool(params.get("kill_switch", False))
     fx = float(fx_rate) if fx_rate and fx_rate > 0 else 1.0
-    # daily realized pnl tracking: date -> pnl
+    # Daily loss is measured against the equity observed at the first bar
+    # of each trading day, rather than a moving percentage of current equity.
+    daily_start_equity: dict[date, float] = {}
     daily_realized: dict[date, float] = {}
     open_risk_total = 0.0
 
@@ -188,6 +190,7 @@ def _run_symbol(
         volumes.append(float(bar.volume or 0.0))
         timestamps.append(bar.ts.timestamp())
         d = bar.ts.date()
+        daily_start_equity.setdefault(d, equity)
         if d not in day_high or h > day_high[d]:
             day_high[d] = h
         if d not in day_low or low < day_low[d]:
@@ -214,9 +217,18 @@ def _run_symbol(
             d = bar.ts.date()
             day_pnl = daily_realized.get(d, 0.0)
             daily_loss_limit_amount = (
-                equity * (daily_loss_limit_pct / 100.0) if daily_loss_limit_pct > 0 else 0.0
+                daily_start_equity.get(d, equity) * (daily_loss_limit_pct / 100.0)
+                if daily_loss_limit_pct > 0
+                else 0.0
             )
-            daily_loss_breached = daily_loss_limit_pct > 0 and day_pnl <= -daily_loss_limit_amount
+            # Include the current account equity change for the day, not only
+            # closed-trade P&L. This engine is single-symbol until portfolio
+            # synchronization is implemented, so this is the account equity.
+            day_equity_pnl = equity - daily_start_equity.get(d, equity)
+            daily_loss_breached = (
+                daily_loss_limit_pct > 0
+                and min(day_pnl, day_equity_pnl) <= -daily_loss_limit_amount
+            )
             # Sizing via risk kernel (floors to lot_step, never exceeds risk).
             qty = 0.0
             if not daily_loss_breached and entry_price > 0 and stop_distance > 0 and equity > 0:
@@ -352,10 +364,23 @@ def run_backtest(
         raise ValueError("cost_model is required for every backtest")
     if not bars_by_symbol:
         raise ValueError("bars_by_symbol must not be empty")
-    symbols = sorted(symbols for symbols, bars in bars_by_symbol.items() if bars)
+    symbols = sorted(symbol for symbol, bars in bars_by_symbol.items() if bars)
     if not symbols:
         raise ValueError("no bars in dataset")
-    allocation = initial_equity / len(symbols)
+    # The current event loop owns one equity/risk state per symbol. Aggregating
+    # those independent runs does not create a shared portfolio risk model.
+    # Fail closed rather than publish misleading multi-instrument results.
+    if len(symbols) != 1:
+        raise ValueError(
+            "multi-symbol portfolio backtests are disabled until a shared, "
+            "timestamp-synchronized portfolio engine is implemented"
+        )
+    if cost_model.asset_class.lower() == "forex" and fx_rate is None:
+        raise ValueError(
+            "forex backtests require an explicit quote-to-account FX conversion rate; "
+            "implicit fx_rate=1.0 is unsafe"
+        )
+    allocation = initial_equity
     code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
     all_trades: list[Trade] = []
     per_symbol_curves: dict[str, list[tuple[datetime, float]]] = {}
@@ -364,11 +389,15 @@ def run_backtest(
     for symbol in symbols:
         strategy = instantiate_strategy(strategy_code, params)
         if isinstance(fx_rate, dict):
-            sym_fx = float(fx_rate.get(symbol, 1.0))
+            if symbol not in fx_rate:
+                raise ValueError(f"missing quote-to-account FX rate for {symbol}")
+            sym_fx = float(fx_rate[symbol])
         elif fx_rate is None:
             sym_fx = 1.0
         else:
             sym_fx = float(fx_rate)
+        if not math.isfinite(sym_fx) or sym_fx <= 0:
+            raise ValueError(f"FX conversion rate for {symbol} must be finite and positive")
         trades, curve, halted = _run_symbol(
             symbol,
             bars_by_symbol[symbol],

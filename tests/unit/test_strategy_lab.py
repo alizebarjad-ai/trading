@@ -115,6 +115,55 @@ def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
         run_backtest({"AAA": make_bars(60)}, "class TradingStrategy: pass", {}, None)  # type: ignore[arg-type]
 
 
+def test_forex_backtest_requires_explicit_fx_conversion() -> None:
+    bars = make_bars(80)
+    source, params, _ = breakout_source()
+    forex_cost = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+        run_backtest({"EUR-USD": bars}, source, params, forex_cost)
+
+
+def test_backtest_rejects_unsynchronized_multi_symbol_portfolio() -> None:
+    bars = make_bars(80)
+    source, params, _ = breakout_source()
+    cost = load_cost_model("equity")
+    with pytest.raises(ValueError, match="shared, timestamp-synchronized portfolio engine"):
+        run_backtest({"AAA": bars, "BBB": bars}, source, params, cost)
+
+
+def test_stress_cost_model_preserves_instrument_specifications() -> None:
+    model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.5,
+        contract_size=100000.0,
+        lot_step=0.01,
+        min_volume=0.01,
+        max_volume=5.0,
+        base_currency="EUR",
+        quote_currency="USD",
+        account_currency="USD",
+    )
+    stressed = stress_cost_model(model, spread_mult=2.0, extra_slippage_bps=1.0)
+    assert stressed.contract_size == model.contract_size
+    assert stressed.lot_step == model.lot_step
+    assert stressed.min_volume == model.min_volume
+    assert stressed.max_volume == model.max_volume
+    assert stressed.base_currency == model.base_currency
+    assert stressed.quote_currency == model.quote_currency
+    assert stressed.account_currency == model.account_currency
+
+
 def test_backtest_is_reproducible_and_has_no_lookahead() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
