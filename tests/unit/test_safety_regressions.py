@@ -29,7 +29,7 @@ def test_registering_linear_does_not_replace_plain_spot_alias() -> None:
 
     assert registry.get("test", "BTC-USD") is spot
     assert registry.get("test", "BTC-USD", "linear") is linear
-    assert len(registry.all_specs()) == 2
+    assert len([spec for spec in registry.all_specs() if spec.venue == "test"]) == 2
 
 
 def test_non_tradable_instrument_cannot_advertise_capabilities() -> None:
