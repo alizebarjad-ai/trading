@@ -39,7 +39,11 @@ def assess_bars(
     spreads: Iterable[Decimal] | None = None,
     now: datetime | None = None,
 ) -> DataQualityReport:
-    ordered = sorted(bars, key=lambda b: b.ts)
+    bars_list = list(bars)
+    ordered = sorted(
+        (b for b in bars_list if b.ts is not None),
+        key=lambda b: (b.ts if b.ts.tzinfo is not None else b.ts.replace(tzinfo=UTC)).astimezone(UTC),
+    )
     total = len(ordered)
     ref_now = now if now is not None else datetime.now(UTC)
     if ref_now.tzinfo is None:
@@ -114,7 +118,10 @@ def is_stale(last_ts: datetime, now: datetime, *, max_age_seconds: int) -> bool:
     """True when ``last_ts`` is older than ``max_age_seconds`` relative to ``now``."""
     a = last_ts if last_ts.tzinfo is not None else last_ts.replace(tzinfo=UTC)
     b = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    return (b - a).total_seconds() > max_age_seconds
+    delta = (b - a).total_seconds()
+    if delta < 0:
+        return True  # future timestamp is stale/invalid
+    return delta > max_age_seconds
 
 
 def validate_bar(bar: Bar) -> bool:
@@ -195,10 +202,13 @@ def data_quality_gate(
     expected_interval_minutes: int = 1,
     max_stale_age_seconds: int = 3600,
     now: datetime | None = None,
+    spreads: Iterable[Decimal] | None = None,
 ) -> dict[str, Any]:
     """Report whether a (symbol, timeframe, period) passes the data quality gate."""
     ordered = sorted(bars, key=lambda b: b.ts)
-    report = assess_bars(ordered, expected_interval_minutes=expected_interval_minutes, now=now)
+    report = assess_bars(
+        ordered, expected_interval_minutes=expected_interval_minutes, now=now, spreads=spreads
+    )
     reasons: list[str] = []
     if report.total_bars == 0:
         reasons.append("no_bars")

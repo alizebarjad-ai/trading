@@ -109,8 +109,9 @@ class SignalCoordinator:
         self.order_submitter = order_submitter
         self._now = now_fn or (lambda: datetime.now(UTC))
         self._audit = audit or (lambda _a, _p: None)
-        self._claim = idempotency_claim or (lambda _k: True)
-        self._release = idempotency_release or (lambda _k: None)
+        # Fail-closed: without a persistent idempotency claim, never allow submit.
+        self._claim = idempotency_claim if idempotency_claim is not None else (lambda _k: False)
+        self._release = idempotency_release if idempotency_release is not None else (lambda _k: None)
         self.signing_key = signing_key
         self.max_decision_age_s = max_decision_age_s
         self.live_allowed = live_allowed
@@ -168,9 +169,38 @@ class SignalCoordinator:
                 return ("stop loss must be below entry for long", canonical, None, canonical)
             if signal.side is OrderSide.SELL and not (signal.stop_price > signal.reference_price):
                 return ("stop loss must be above entry for short", canonical, None, canonical)
-        # 7. quantity
-        if signal.quantity_hint is not None and signal.quantity_hint <= 0:
-            return ("quantity must be positive", canonical, None, canonical)
+        # 7. quantity (finite)
+        if signal.quantity_hint is not None:
+            if signal.quantity_hint <= 0:
+                return ("quantity must be positive", canonical, None, canonical)
+            try:
+                if not signal.quantity_hint.is_finite():
+                    return ("quantity must be finite", canonical, None, canonical)
+            except Exception:
+                return ("quantity must be finite", canonical, None, canonical)
+        # 8. confidence
+        try:
+            c = float(signal.confidence)
+        except (TypeError, ValueError):
+            return ("invalid confidence", canonical, None, canonical)
+        if c != c or c < 0.0 or c > 1.0:  # NaN check
+            return ("invalid confidence", canonical, None, canonical)
+        # 9. take profit direction
+        if signal.intent_type is IntentType.ENTRY and signal.take_profit_price is not None:
+            if signal.side is OrderSide.BUY and not (signal.take_profit_price > signal.reference_price):
+                return ("take profit must be above entry for long", canonical, None, canonical)
+            if signal.side is OrderSide.SELL and not (signal.take_profit_price < signal.reference_price):
+                return ("take profit must be below entry for short", canonical, None, canonical)
+        # 10. stop finite
+        if signal.stop_price is not None:
+            try:
+                if not signal.stop_price.is_finite():
+                    return ("invalid stop price", canonical, None, canonical)
+            except Exception:
+                return ("invalid stop price", canonical, None, canonical)
+        # 11. expiry positive
+        if signal.expires_after_s <= 0:
+            return ("invalid expiry", canonical, None, canonical)
         # 8. strategy version
         if signal.strategy_version < 1:
             return ("invalid strategy version", canonical, None, canonical)
@@ -354,21 +384,96 @@ class SignalCoordinator:
             self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id})
             return res
 
-        # Signature verification
-        if self.signing_key is not None:
-            err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
-            if err is not None:
+        # Signature verification (fail-closed: missing key rejects)
+        if self.signing_key is None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="missing signing key",
+            )
+            self._results.append(res)
+            self._audit_event(
+                "signal.signature_invalid", {"signal_id": signal.signal_id, "error": "missing signing key"}
+            )
+            return res
+        err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
+        if err is not None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason=f"invalid signature: {err}",
+            )
+            self._results.append(res)
+            self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
+            return res
+
+        # Decision consistency with the original intent
+        if decision.portfolio_id != self.portfolio_id:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="decision portfolio mismatch",
+            )
+            self._results.append(res)
+            return res
+        if decision.account_id != self.account_id:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="decision account mismatch",
+            )
+            self._results.append(res)
+            return res
+        if decision.mode != self.mode:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="decision mode mismatch",
+            )
+            self._results.append(res)
+            return res
+        if decision.decision_ref != intent.idempotency_key:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="decision ref mismatch",
+            )
+            self._results.append(res)
+            return res
+        if decision.intent_hash is not None:
+            from aat_core.contracts.risk import trade_intent_hash
+
+            if decision.intent_hash != trade_intent_hash(intent):
                 self._release(signal.signal_id)
                 res = CoordinatorResult(
                     status="rejected",
                     signal_id=signal.signal_id,
                     trade_intent=intent,
                     risk_decision=decision,
-                    reason=f"invalid signature: {err}",
+                    reason="intent hash mismatch",
                 )
                 self._results.append(res)
-                self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
                 return res
+        # approved quantity consistency is enforced by the risk kernel
+        # instrument match already enforced via intent
 
         self._audit_event(
             "signal.risk_approved",
@@ -389,14 +494,13 @@ class SignalCoordinator:
         try:
             order_result = self.order_submitter(intent, decision)
         except Exception as exc:
-            # release claim to allow retry
-            self._release(signal.signal_id)
+            # Unknown submit: broker may have received the order. Do not release claim.
             res = CoordinatorResult(
-                status="failed",
+                status="unknown_submit",
                 signal_id=signal.signal_id,
                 trade_intent=intent,
                 risk_decision=decision,
-                reason=f"submission failed: {exc}",
+                reason=f"submission unknown: {exc}",
             )
             self._results.append(res)
             self._audit_event("signal.submission_failed", {"signal_id": signal.signal_id, "error": str(exc)})

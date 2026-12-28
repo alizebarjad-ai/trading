@@ -79,6 +79,16 @@ def _ctx() -> RiskContext:
 def test_signal_to_paper_fill_e2e() -> None:
     paper = PaperBrokerAdapter()
     audit_events: list[tuple[str, dict[str, Any]]] = []
+    _claimed: set[str] = set()
+
+    def _claim(k: str) -> bool:
+        if k in _claimed:
+            return False
+        _claimed.add(k)
+        return True
+
+    def _release(k: str) -> None:
+        _claimed.discard(k)
 
     def risk_evaluator(intent):  # type: ignore[no-untyped-def]
         return evaluate_decision(intent, _policy(), _ctx(), signing_key=SIGNING_KEY)
@@ -125,6 +135,8 @@ def test_signal_to_paper_fill_e2e() -> None:
         now_fn=lambda: NOW,
         audit=lambda action, payload: audit_events.append((action, dict(payload))),
         signing_key=SIGNING_KEY,
+        idempotency_claim=_claim,
+        idempotency_release=_release,
     )
 
     signal = Signal(
@@ -172,6 +184,16 @@ def test_signal_to_paper_fill_e2e() -> None:
 def test_rejected_signal_does_not_reach_paper() -> None:
     paper = PaperBrokerAdapter()
     audit_events: list[tuple[str, dict[str, Any]]] = []
+    _claimed: set[str] = set()
+
+    def _claim(k: str) -> bool:
+        if k in _claimed:
+            return False
+        _claimed.add(k)
+        return True
+
+    def _release(k: str) -> None:
+        _claimed.discard(k)
 
     def risk_evaluator(intent):  # type: ignore[no-untyped-def]
         ctx = _ctx()
@@ -207,6 +229,8 @@ def test_rejected_signal_does_not_reach_paper() -> None:
         now_fn=lambda: NOW,
         audit=lambda action, payload: audit_events.append((action, dict(payload))),
         signing_key=SIGNING_KEY,
+        idempotency_claim=_claim,
+        idempotency_release=_release,
     )
 
     signal = Signal(

@@ -80,6 +80,7 @@ def run_walk_forward(
         cursor += sz
 
     windows: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     oos_trades: list[Any] = []
     oos_returns: list[float] = []
     is_returns: list[float] = []
@@ -100,19 +101,22 @@ def run_walk_forward(
         test_end_global = prefix[test_block + 1] - 1
         train_end_global = prefix[val_block] - purge - 1
         if train_end_global < 0:
-            train_end_global = 0
+            skipped.append({"fold": fold, "reason": "insufficient train data"})
+            continue
         # validation with embargo at start, purge at end
         val_start_idx = min(len(common_ts) - 1, val_start_global + embargo)
         val_end_idx = val_end_global - purge
         if val_end_idx < val_start_idx:
-            val_end_idx = val_start_idx
+            skipped.append({"fold": fold, "reason": "insufficient validation data"})
+            continue
         val_start = common_ts[val_start_idx]
         val_end = common_ts[val_end_idx]
         # test with embargo+purge at start
         test_start_idx = min(len(common_ts) - 1, test_start_global + embargo + purge)
         test_end_idx = test_end_global
         if test_end_idx < test_start_idx:
-            test_end_idx = test_start_idx
+            skipped.append({"fold": fold, "reason": "insufficient test data"})
+            continue
         test_start = common_ts[test_start_idx]
         test_end = common_ts[test_end_idx]
         train_end = common_ts[train_end_global]
@@ -192,5 +196,6 @@ def run_walk_forward(
         "n_folds": n_folds,
         "purge_bars": purge,
         "embargo_bars": embargo,
+        "skipped_folds": skipped,
         "aligned_symbols": list(dataset.bars_by_symbol.keys()),
     }

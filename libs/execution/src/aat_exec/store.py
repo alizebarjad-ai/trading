@@ -104,6 +104,11 @@ def append_order_event(
     payload: dict[str, Any],
     occurred_at: datetime,
 ) -> int:
+    # Serialize concurrent appends for the same order via a row lock.
+    conn.execute(
+        text("SELECT 1 FROM trading.orders WHERE order_id = :id FOR UPDATE"),
+        {"id": str(order_id)},
+    )
     seq = conn.execute(
         text("SELECT COALESCE(max(seq), 0) + 1 FROM trading.order_events WHERE order_id = :id"),
         {"id": str(order_id)},

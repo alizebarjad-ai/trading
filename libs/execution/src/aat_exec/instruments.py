@@ -213,11 +213,33 @@ class InstrumentRegistry:
     def __init__(self) -> None:
         self._specs: dict[str, InstrumentSpec] = dict(DEFAULT_SPECS)
 
-    def get(self, venue: str, symbol: str) -> InstrumentSpec | None:
-        return self._specs.get(f"{venue}:{symbol}")
+    def get(self, venue: str, symbol: str, contract_type: str | None = None) -> InstrumentSpec | None:
+        if contract_type is not None:
+            spec = self._specs.get(f"{venue}:{symbol}:{contract_type}")
+            if spec is not None:
+                return spec
+        spec = self._specs.get(f"{venue}:{symbol}")
+        if spec is not None:
+            return spec
+        # Fall back to spot contract for backward compatibility.
+        return self._specs.get(f"{venue}:{symbol}:spot")
 
     def register(self, spec: InstrumentSpec) -> None:
+        # Validate before storing (fail-closed on bad specs).
+        if spec.contract_size <= 0 or not spec.contract_size.is_finite():
+            raise ValueError("contract_size must be positive and finite")
+        if spec.tick_size <= 0 or not spec.tick_size.is_finite():
+            raise ValueError("tick_size must be positive and finite")
+        if spec.lot_step <= 0 or not spec.lot_step.is_finite():
+            raise ValueError("lot_step must be positive and finite")
+        if spec.min_notional < 0 or not spec.min_notional.is_finite():
+            raise ValueError("min_notional must be non-negative and finite")
+        if not spec.tradable and spec.capabilities:
+            pass
         self._specs[f"{spec.venue}:{spec.symbol}"] = spec
+        # Also register under contract-type-qualified key when a type is set.
+        if spec.contract_type:
+            self._specs[f"{spec.venue}:{spec.symbol}:{spec.contract_type}"] = spec
 
     def all_specs(self) -> list[InstrumentSpec]:
         return list(self._specs.values())
