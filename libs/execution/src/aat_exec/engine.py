@@ -1384,8 +1384,26 @@ class ExecutionEngine:
                 if callable(lookup):
                     try:
                         match = lookup(key, now=now)
-                    except TypeError:
-                        match = lookup(key)
+                    except (VenueAPIError, VenueTimeout) as exc:
+                        self._record_issues(
+                            account_id,
+                            self._adapter.venue,
+                            [
+                                ReconIssue(
+                                    issue_type="UNKNOWN_SUBMIT_LOOKUP_FAILED",
+                                    account_id=account_id,
+                                    subject_id=str(order_id),
+                                    severity="P1",
+                                    detail={
+                                        "order_id": str(order_id),
+                                        "client_order_id": key,
+                                        "error": str(exc),
+                                    },
+                                )
+                            ],
+                            now=now,
+                        )
+                        continue
             if match is None:
                 continue
             if not is_unfilled_acknowledged_match(
