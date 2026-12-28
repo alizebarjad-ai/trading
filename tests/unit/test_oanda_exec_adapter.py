@@ -105,12 +105,14 @@ def test_submit_limit_keeps_gtc_tif() -> None:
     assert ack.venue_order_id == "O-2"
 
 
-def test_submit_market_filled_returns_fill() -> None:
+def test_submit_market_filled_returns_fill_without_using_position_stop_as_order_price() -> None:
     adapter = _make_adapter()
+    captured: dict[str, Any] = {}
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
         if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}"):
             return _resp({"account": {"currency": "USD"}})
+        captured["body"] = json.loads(req.data.decode())
         return _resp(
             {
                 "orderCreateTransaction": {"id": "O-3"},
@@ -132,9 +134,11 @@ def test_submit_market_filled_returns_fill() -> None:
         side="buy",
         order_type="market",
         quantity=Decimal("0.1"),
+        stop_price=Decimal("1.07000"),
     )
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         ack = adapter.submit(req, now=NOW)
+    assert "price" not in captured["body"]["order"]
     assert ack.state == "FILLED"
     assert ack.venue_order_id == "O-3"
     assert ack.fill is not None
@@ -144,6 +148,33 @@ def test_submit_market_filled_returns_fill() -> None:
     assert ack.fill.fee == Decimal("0.05")
     assert ack.fill.fee_currency == "USD"
     assert ack.fill.filled_at == NOW
+
+
+def test_submit_stop_maps_to_oanda_stop_order_and_trigger_price() -> None:
+    adapter = _make_adapter()
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["body"] = json.loads(req.data.decode())
+        return _resp({"orderCreateTransaction": {"id": "O-STOP"}})
+
+    request = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-stop",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="stop",
+        quantity=Decimal("0.1"),
+        stop_price=Decimal("1.12000"),
+        reduce_only=True,
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(request, now=NOW)
+
+    assert ack.state == "ACKNOWLEDGED"
+    assert captured["body"]["order"]["type"] == "STOP"
+    assert captured["body"]["order"]["price"] == "1.12000"
+    assert captured["body"]["order"]["positionFill"] == "REDUCE_ONLY"
 
 
 def test_submit_partial_fill_uses_actual_executed_units() -> None:

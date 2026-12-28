@@ -88,7 +88,7 @@ def _spec(
 
 # Forex standard: 1 lot = 100,000 units
 _FOREX_CONTRACT = "100000"
-_FOREX_CAPS = ("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only")
+_FOREX_CAPS = ("market", "limit", "stop", "stop_market", "reduce_only")
 
 for _sym, _base, _quote in [
     ("EUR-USD", "EUR", "USD"),

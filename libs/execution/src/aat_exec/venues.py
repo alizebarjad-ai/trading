@@ -297,17 +297,32 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             tif = "IOC"
         if tif not in {"GTC", "GTD", "GFD", "FOK", "IOC"}:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="INVALID_TIME_IN_FORCE")
+        oanda_order_types = {
+            "market": "MARKET",
+            "limit": "LIMIT",
+            "stop": "STOP",
+            "stop_market": "STOP",
+        }
+        venue_order_type = oanda_order_types.get(order_type)
+        if venue_order_type is None:
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
         order_body: dict[str, Any] = {
-            "type": "MARKET" if order_type == "market" else order_type.upper(),
+            "type": venue_order_type,
             "instrument": spec.broker_symbol,
             "units": str(signed_units),
             "timeInForce": tif,
             "clientExtensions": {"id": request.client_order_id},
         }
-        if request.stop_price is not None:
-            order_body["price"] = str(request.stop_price)
-        if request.limit_price is not None:
+        # A market-entry stop_price is a position stop, not an order trigger.
+        # The engine submits the protective stop separately after the fill.
+        if order_type == "limit":
+            if request.limit_price is None:
+                return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_LIMIT_PRICE")
             order_body["price"] = str(request.limit_price)
+        elif order_type in {"stop", "stop_market"}:
+            if request.stop_price is None:
+                return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_STOP_PRICE")
+            order_body["price"] = str(request.stop_price)
         # OANDA reduce-only via positionFill (close existing position)
         if request.reduce_only:
             order_body["positionFill"] = "REDUCE_ONLY"
