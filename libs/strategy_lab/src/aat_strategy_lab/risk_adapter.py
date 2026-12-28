@@ -4,6 +4,7 @@ The adapter deliberately supplies a deterministic historical context and calls
 `evaluate_rules` directly. It does not create signed execution decisions or
 touch persistence, broker adapters, or live execution.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
