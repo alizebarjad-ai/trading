@@ -380,9 +380,9 @@ def run_portfolio_backtest(
                         raise ValueError("on_position must return {'action': 'exit', ...} or None")
                     state["pending_exit"] = str(raw_exit.get("reason", "signal"))
 
-            state["index"] += 1
-            if state["index"] == len(state["bars"]) and state["position"] is not None:
+            if state["index"] == len(state["bars"]) - 1 and state["position"] is not None:
                 close_position(symbol, bar, float(bar.close), "end")
+            state["index"] += 1
 
         mark = marked_equity(ts, at_open=False)
         if mark > peak_equity:
