@@ -216,7 +216,9 @@ def _run_symbol(
             signal_ts = sig.get("_signal_bar_ts", bars[i - 1].ts if i > 0 else bar.ts)
             timeframe_seconds = max(1, int((bar.ts - bars[i - 1].ts).total_seconds())) if i > 0 else 1
             risk_distance = stop_distance + entry_price * cost_rate * 2.0
-            risk_stop = (\n                entry_price - risk_distance if sig["direction"] == "long" else entry_price + risk_distance\n            )
+            risk_stop = (
+                entry_price - risk_distance if sig["direction"] == "long" else entry_price + risk_distance
+            )
             evaluation = evaluate_backtest_entry(
                 symbol=symbol,
                 signal={
