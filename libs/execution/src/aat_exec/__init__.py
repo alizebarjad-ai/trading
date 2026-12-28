@@ -10,6 +10,12 @@ from aat_exec.adapter import (
     VenueTimeout,
 )
 from aat_exec.errors import ExecutionError, StaleTransition
+from aat_exec.mt5_adapter import (
+    MT5AccountInfo,
+    MT5BrokerAdapter,
+    MT5TradingDisabled,
+    MT5Unavailable,
+)
 from aat_exec.state_machine import (
     InvalidTransition,
     OrderEvent,
@@ -30,6 +36,10 @@ __all__ = [
     "ExecutionError",
     "InvalidTransition",
     "KrakenPaperAdapter",
+    "MT5AccountInfo",
+    "MT5BrokerAdapter",
+    "MT5TradingDisabled",
+    "MT5Unavailable",
     "OandaDemoAdapter",
     "OrderEvent",
     "OrderRequest",

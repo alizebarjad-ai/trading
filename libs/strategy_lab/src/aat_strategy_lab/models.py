@@ -31,6 +31,7 @@ class Trade:
     exit_reason: str  # signal | stop | take_profit | time | end
     regime: str
     year: int
+    fx_rate: float = 1.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +49,7 @@ class Trade:
             "exit_reason": self.exit_reason,
             "regime": self.regime,
             "year": self.year,
+            "fx_rate": self.fx_rate,
         }
 
 
