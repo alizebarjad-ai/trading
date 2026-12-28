@@ -72,7 +72,7 @@ def evaluate_backtest_entry(
     instrument_uuid = uuid5(NAMESPACE_URL, f"aat-instrument:{symbol}")
     entry_price = Decimal(str(signal["entry_price"]))
     stop_price = Decimal(str(signal["stop_price"]))
-    spread = Decimal(str(cost_model.spread_bps))
+    spread = max(Decimal(str(cost_model.spread_bps)), Decimal("0.000001"))
     half_spread = entry_price * spread / Decimal("20000")
     instrument = InstrumentInfo(
         symbol=symbol,

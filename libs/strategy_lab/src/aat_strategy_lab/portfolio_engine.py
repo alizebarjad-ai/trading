@@ -307,6 +307,10 @@ def run_portfolio_backtest(
             qty = float(evaluation.approved_quantity or 0.0)
             if evaluation.halted:
                 halted = True
+            notional_per_unit = entry_price * contract_size * rate
+            available_cash = max(0.0, account_equity - gross_exposure(ts))
+            if notional_per_unit > 0:
+                qty = min(qty, available_cash / notional_per_unit)
             if max_volume > 0:
                 qty = min(qty, max_volume)
             qty = math.floor((qty + 1e-12) / lot_step) * lot_step

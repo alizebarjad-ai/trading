@@ -238,7 +238,7 @@ def _run_symbol(
                 unrealized_pnl=0.0,
                 peak_equity=peak,
                 strategy_id=strategy_id,
-                strategy_version=1,
+                strategy_version=strategy_version,
                 cost_model=cost,
                 params=params,
                 fx_rate=fx,
@@ -407,6 +407,8 @@ def run_backtest(
             cost_model,
             allocation,
             max_dd_halt=max_dd_halt,
+            strategy_id=strategy_id,
+            strategy_version=max(1, version),
             fx_rate=sym_fx,
         )
         all_trades.extend(trades)
