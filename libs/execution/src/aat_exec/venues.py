@@ -639,18 +639,26 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         del now
         oid = venue_order_id or client_order_id
         symbol = self._order_symbols.get(oid) or self._order_symbols.get(client_order_id)
-        # Try linear first (crypto perps), then spot.
-        for category in ("linear", "spot"):
-            body = {"category": category, "orderId": oid}
-            if symbol is not None:
-                body["symbol"] = symbol
-            body_str = _json.dumps(body, separators=(",", ":"))
-            headers = self._sign(body_str)
-            status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body_str)
-            if status >= 400:
-                raise VenueAPIError(f"bybit cancel HTTP {status}: {data}")
-            if isinstance(data, dict) and data.get("retCode", 0) == 0:
-                return True
+        if symbol is None:
+            # The in-memory map is lost on restart. Recover the symbol from the
+            # venue using the stable client order id before attempting cancel.
+            existing = self.get_order(client_order_id, now=now)
+            if existing is None:
+                return False
+            symbol = existing.symbol
+            oid = existing.venue_order_id
+        spec = GLOBAL_REGISTRY.get("bybit-testnet", symbol)
+        if spec is None:
+            raise VenueAPIError(f"bybit cancel cannot resolve instrument category for {symbol}")
+        category = self._category_for(symbol)
+        body = {"category": category, "symbol": symbol, "orderId": oid}
+        body_str = _json.dumps(body, separators=(",", ":"))
+        headers = self._sign(body_str)
+        status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body_str)
+        if status >= 400:
+            raise VenueAPIError(f"bybit cancel HTTP {status}: {data}")
+        if isinstance(data, dict) and data.get("retCode", 0) == 0:
+            return True
         return False
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
