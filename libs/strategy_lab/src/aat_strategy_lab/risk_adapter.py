@@ -61,9 +61,7 @@ def evaluate_backtest_entry(
             for key, values in DEFAULT_ALLOWED_FAMILIES_BY_REGIME.items()
         }
     if "risk_per_trade_pct" not in policy_params:
-        policy_params["risk_per_trade_pct"] = (
-            float(policy_params.get("risk_per_trade", 0.01)) * 100.0
-        )
+        policy_params["risk_per_trade_pct"] = float(policy_params.get("risk_per_trade", 0.01)) * 100.0
 
     policy = RiskPolicy.from_params(
         policy_id=uuid5(NAMESPACE_URL, "aat-backtest-risk-policy"),
@@ -115,9 +113,7 @@ def evaluate_backtest_entry(
         entry_ref_price=entry_price,
         stop_price=stop_price,
         take_profit_price=(
-            Decimal(str(signal["take_profit_price"]))
-            if signal.get("take_profit_price") is not None
-            else None
+            Decimal(str(signal["take_profit_price"])) if signal.get("take_profit_price") is not None else None
         ),
         as_of=signal_bar_ts,
         signal={"source": "historical_backtest"},
