@@ -9,7 +9,6 @@ that tie-break is deterministic and is part of the execution contract.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 from datetime import date, datetime
 from decimal import Decimal
@@ -17,6 +16,7 @@ from typing import Any
 
 from aat_core.sizing import position_size
 from aat_data.canonical import Bar, bars_data_version
+
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.metrics import compute_metrics
 from aat_strategy_lab.models import BacktestResult, Trade
