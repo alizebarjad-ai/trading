@@ -146,6 +146,44 @@ def test_submit_market_filled_returns_fill() -> None:
     assert ack.fill.filled_at == NOW
 
 
+def test_submit_partial_fill_uses_actual_executed_units() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}"):
+            return _resp({"account": {"currency": "USD"}})
+        return _resp(
+            {
+                "orderCreateTransaction": {"id": "O-PARTIAL"},
+                "orderFillTransaction": {
+                    "id": "T-PARTIAL",
+                    "orderID": "O-PARTIAL",
+                    "units": "4000",
+                    "price": "1.08600",
+                    "commission": "0.02",
+                    "time": "2026-12-24T15:00:00.000000000Z",
+                },
+            }
+        )
+
+    request = OrderRequest(
+        account_ref=ACCOUNT,
+        client_order_id="cid-partial",
+        symbol="EUR-USD",
+        side="buy",
+        order_type="market",
+        quantity=Decimal("0.1"),
+    )
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        ack = adapter.submit(request, now=NOW)
+
+    assert ack.state == "PARTIALLY_FILLED"
+    assert ack.venue_order_id == "O-PARTIAL"
+    assert ack.fill is not None
+    assert ack.fill.quantity == Decimal("0.04")
+    assert ack.fill.venue_fill_id == "T-PARTIAL"
+
+
 def test_open_orders_converts_units_to_lots() -> None:
     adapter = _make_adapter()
 
