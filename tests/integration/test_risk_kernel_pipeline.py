@@ -61,8 +61,8 @@ def _ctx(portfolio_id: object, **overrides: object) -> RiskContext:
         "legal_activation": False,
         "account_status": "enabled",
         "instrument": InstrumentInfo(
-            symbol="AAPL",
-            asset_class="equity",
+            symbol="BTC-USD",
+            asset_class="crypto",
             contract_size=Decimal("1"),
             tick_size=Decimal("0.01"),
             lot_step=Decimal("1"),

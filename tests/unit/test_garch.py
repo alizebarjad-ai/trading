@@ -43,7 +43,7 @@ def test_sudden_shock() -> None:
 
 
 def test_gradual_recovery() -> None:
-    returns = [0.2] + [0.05 * (0.9 ** i) for i in range(40)]
+    returns = [0.2] + [0.05 * (0.9**i) for i in range(40)]
     vol = forecast_volatility(returns)
     assert math.isfinite(vol)
 

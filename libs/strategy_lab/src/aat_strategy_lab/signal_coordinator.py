@@ -134,7 +134,9 @@ class SignalCoordinator:
         except Exception:
             logger.exception("audit failed for %s", action)
 
-    def _validate(self, signal: Signal, now: datetime) -> tuple[str | None, str | None, InstrumentRef | None, str | None]:
+    def _validate(
+        self, signal: Signal, now: datetime
+    ) -> tuple[str | None, str | None, InstrumentRef | None, str | None]:
         # Returns (error_reason, normalized_symbol, instrument_ref, normalized_symbol_str)
         # 1. normalize symbol
         try:
@@ -198,7 +200,9 @@ class SignalCoordinator:
 
         # Paper-only guard
         if self.mode is not Mode.PAPER and not self.live_allowed:
-            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason="live trading not allowed")
+            res = CoordinatorResult(
+                status="invalid", signal_id=signal.signal_id, reason="live trading not allowed"
+            )
             self._results.append(res)
             self._audit_event("signal.rejected", {"signal_id": signal.signal_id, "reason": res.reason})
             return res
@@ -258,7 +262,9 @@ class SignalCoordinator:
             "reference_price": str(signal.reference_price),
             "entry_price": str(signal.reference_price),
             "stop_price": str(signal.stop_price) if signal.stop_price is not None else None,
-            "take_profit_price": str(signal.take_profit_price) if signal.take_profit_price is not None else None,
+            "take_profit_price": str(signal.take_profit_price)
+            if signal.take_profit_price is not None
+            else None,
             "confidence": signal.confidence,
             "rationale": signal.reason,
             "expiry": expiry.isoformat(),
@@ -285,37 +291,65 @@ class SignalCoordinator:
             )
         except Exception as exc:
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason=f"intent build failed: {exc}")
+            res = CoordinatorResult(
+                status="invalid", signal_id=signal.signal_id, reason=f"intent build failed: {exc}"
+            )
             self._results.append(res)
             return res
 
-        self._audit_event("signal.intent_built", {"signal_id": signal.signal_id, "instrument_id": str(ref.instrument_id)})
+        self._audit_event(
+            "signal.intent_built", {"signal_id": signal.signal_id, "instrument_id": str(ref.instrument_id)}
+        )
 
         # Risk evaluation
         if self.risk_evaluator is None:
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="failed", signal_id=signal.signal_id, trade_intent=intent, reason="no risk evaluator")
+            res = CoordinatorResult(
+                status="failed", signal_id=signal.signal_id, trade_intent=intent, reason="no risk evaluator"
+            )
             self._results.append(res)
             return res
         decision = self.risk_evaluator(intent)
         if decision is None:
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=None, reason="no risk decision")
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=None,
+                reason="no risk decision",
+            )
             self._results.append(res)
-            self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "no risk decision"})
+            self._audit_event(
+                "signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "no risk decision"}
+            )
             return res
 
         # Verdict allowlist
         if decision.verdict.value not in ALLOWED_VERDICTS:
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="verdict not allowed")
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="verdict not allowed",
+            )
             self._results.append(res)
-            self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "verdict not allowed"})
+            self._audit_event(
+                "signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "verdict not allowed"}
+            )
             return res
 
         if decision.verdict.value == "reject":
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="risk kernel rejected")
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="risk kernel rejected",
+            )
             self._results.append(res)
             self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id})
             return res
@@ -325,16 +359,31 @@ class SignalCoordinator:
             err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
             if err is not None:
                 self._release(signal.signal_id)
-                res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason=f"invalid signature: {err}")
+                res = CoordinatorResult(
+                    status="rejected",
+                    signal_id=signal.signal_id,
+                    trade_intent=intent,
+                    risk_decision=decision,
+                    reason=f"invalid signature: {err}",
+                )
                 self._results.append(res)
                 self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
                 return res
 
-        self._audit_event("signal.risk_approved", {"signal_id": signal.signal_id, "decision_id": str(decision.risk_decision_id)})
+        self._audit_event(
+            "signal.risk_approved",
+            {"signal_id": signal.signal_id, "decision_id": str(decision.risk_decision_id)},
+        )
 
         # Submit paper order
         if self.order_submitter is None:
-            res = CoordinatorResult(status="approved", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="approved (no submitter)")
+            res = CoordinatorResult(
+                status="approved",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="approved (no submitter)",
+            )
             self._results.append(res)
             return res
         try:
@@ -342,12 +391,25 @@ class SignalCoordinator:
         except Exception as exc:
             # release claim to allow retry
             self._release(signal.signal_id)
-            res = CoordinatorResult(status="failed", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason=f"submission failed: {exc}")
+            res = CoordinatorResult(
+                status="failed",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason=f"submission failed: {exc}",
+            )
             self._results.append(res)
             self._audit_event("signal.submission_failed", {"signal_id": signal.signal_id, "error": str(exc)})
             return res
 
-        res = CoordinatorResult(status="submitted", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, order_result=order_result, reason="paper order submitted")
+        res = CoordinatorResult(
+            status="submitted",
+            signal_id=signal.signal_id,
+            trade_intent=intent,
+            risk_decision=decision,
+            order_result=order_result,
+            reason="paper order submitted",
+        )
         self._results.append(res)
         self._audit_event("signal.submitted", {"signal_id": signal.signal_id, "order": order_result})
         return res

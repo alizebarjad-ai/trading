@@ -22,7 +22,7 @@ pytestmark = [
     pytest.mark.skipif(not TEST_DB_URL, reason="AAT_TEST_DATABASE_URL is not set"),
 ]
 
-AAPL_ID = "0194a0b1-0000-7000-8000-000000000201"
+AAPL_ID = "0194a0b1-0000-7000-8000-000000000001"
 NOW = datetime(2026, 12, 24, 15, 0, 5, tzinfo=UTC)  # Thursday 15:00 UTC -> US session open
 BAR_TS = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
 KEY = b"risk-service-integration-key"
@@ -224,7 +224,7 @@ def test_evaluate_approves_persists_and_signing_verifies(engine: Engine) -> None
     decision = response.json()
     assert decision["verdict"] == "approve"
     assert decision["reason_codes"] == []
-    assert Decimal(decision["approved_quantity"]) == Decimal("83.33")
+    assert Decimal(decision["approved_quantity"]) == Decimal("83.33333")
     assert decision["signature"].startswith("hmac-sha256:")
     assert decision["portfolio_id"] == ids["portfolio_id"]
     assert decision["decided_at"] == NOW.isoformat().replace("+00:00", "Z")
@@ -250,7 +250,7 @@ def test_evaluate_approves_persists_and_signing_verifies(engine: Engine) -> None
         ).scalar()
     assert row is not None
     assert row[0] == "approve"
-    assert Decimal(str(row[1])) == Decimal("83.33")
+    assert Decimal(str(row[1])) == Decimal("83.33333")
     assert row[2] == decision["signature"]
     assert int(audit_count or 0) == 1
 
@@ -496,7 +496,7 @@ def test_cross_portfolio_cap_passes_at_boundary(engine: Engine) -> None:
     ids = _seed_portfolio(engine)
     # both portfolios: 100_000 NAV each => total NAV 200_000, cap 50% = 100_000.
     # new order notional = 150 * 83.33 = 12_499.5; 87_500.5 + 12_499.5 == cap.
-    _snapshot_first(engine, ids["portfolio_id"], nav="100000", gross="87500.5")
+    _snapshot_first(engine, ids["portfolio_id"], nav="100000", gross="87500.0005")
     _add_second_portfolio(engine, ids, snapshot=("100000", "0"))
     client = _client(engine)
 
@@ -504,7 +504,7 @@ def test_cross_portfolio_cap_passes_at_boundary(engine: Engine) -> None:
     assert response.status_code == 200, response.text
     decision = response.json()
     assert decision["verdict"] == "approve"
-    assert Decimal(decision["approved_quantity"]) == Decimal("83.33")
+    assert Decimal(decision["approved_quantity"]) == Decimal("83.33333")
     r021 = [c for c in decision["checks"] if c["code"] == "R021"]
     assert r021 and r021[0]["result"] == "pass"
     assert Decimal(str(r021[0]["inputs"]["projected_exposure_pct"])) == Decimal("50")

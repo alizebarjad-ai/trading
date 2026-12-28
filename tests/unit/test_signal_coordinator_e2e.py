@@ -29,9 +29,7 @@ NOW = BAR_TS + timedelta(seconds=5)
 
 
 def _policy() -> RiskPolicy:
-    return RiskPolicy.from_params(
-        policy_id=uuid4(), version=1, params=dict(DEFAULT_PARAMS)
-    )
+    return RiskPolicy.from_params(policy_id=uuid4(), version=1, params=dict(DEFAULT_PARAMS))
 
 
 def _ctx() -> RiskContext:
@@ -178,7 +176,12 @@ def test_rejected_signal_does_not_reach_paper() -> None:
     def risk_evaluator(intent):  # type: ignore[no-untyped-def]
         ctx = _ctx()
         new_ctx = RiskContext(
-            **{**ctx.__dict__, "kill_switches": (KillSwitch(scope="portfolio", scope_ref=str(PORTFOLIO_ID), state="triggered"),)}
+            **{
+                **ctx.__dict__,
+                "kill_switches": (
+                    KillSwitch(scope="portfolio", scope_ref=str(PORTFOLIO_ID), state="triggered"),
+                ),
+            }
         )
         return evaluate_decision(intent, _policy(), new_ctx, signing_key=SIGNING_KEY)
 

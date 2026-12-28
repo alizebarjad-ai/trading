@@ -81,7 +81,9 @@ def test_alfred_point_in_time_visibility(engine: Engine) -> None:
     from aat_data.gateway import DataGateway
 
     with engine.begin() as conn:
-        conn.execute(text("UPDATE market_data.releases SET received_at = published_at WHERE kind = 'fred_series'"))
+        conn.execute(
+            text("UPDATE market_data.releases SET received_at = published_at WHERE kind = 'fred_series'")
+        )
     gw = DataGateway(engine)
     # before early vintage publication: nothing visible
     early = gw.get_releases(kind="fred_series", as_of=datetime(2024, 1, 2, tzinfo=UTC), instrument_id=None)
@@ -92,5 +94,7 @@ def test_alfred_point_in_time_visibility(engine: Engine) -> None:
     # late vintage still not visible until its publication date
     late = gw.get_releases(kind="fred_series", as_of=datetime(2024, 3, 19, tzinfo=UTC), instrument_id=None)
     assert len(late) == 1
-    after_late = gw.get_releases(kind="fred_series", as_of=datetime(2024, 3, 21, tzinfo=UTC), instrument_id=None)
+    after_late = gw.get_releases(
+        kind="fred_series", as_of=datetime(2024, 3, 21, tzinfo=UTC), instrument_id=None
+    )
     assert len(after_late) == 2

@@ -93,19 +93,13 @@ def test_alfred_vintage_uses_real_publication_date() -> None:
     assert vintages[1].published_at == datetime(2024, 2, 5, tzinfo=UTC)
     # future vintages are dropped (conservative)
     body2 = json.dumps(
-        {
-            "observations": [
-                {"date": "2024-03-01", "value": "4.7", "realtime_start": "2024-03-20"}
-            ]
-        }
+        {"observations": [{"date": "2024-03-01", "value": "4.7", "realtime_start": "2024-03-20"}]}
     )
     assert parse_vintage(body2, as_of=date(2024, 3, 10)) == []
 
 
 def test_alfred_is_available_as_of() -> None:
-    obs = VintageObservation(
-        observation_date=date(2024, 1, 1), value=4.5, vintage_date=date(2024, 1, 3)
-    )
+    obs = VintageObservation(observation_date=date(2024, 1, 1), value=4.5, vintage_date=date(2024, 1, 3))
     assert is_available_as_of(obs, date(2024, 1, 2)) is False
     assert is_available_as_of(obs, date(2024, 1, 3)) is True
 
