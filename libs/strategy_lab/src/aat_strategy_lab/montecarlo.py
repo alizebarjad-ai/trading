@@ -25,7 +25,7 @@ def run_monte_carlo(
             "p5_annual_return": -1.0,
             "p95_max_drawdown": 1.0,
             "mean_annual_return": -1.0,
-            "trades": 0,
+            "n_trades": len(trades),
         }
     rng = np.random.default_rng(seed)
     returns = np.array([t.pnl_pct_equity for t in trades], dtype=float)
@@ -40,6 +40,7 @@ def run_monte_carlo(
             start = int(rng.integers(0, n_trades))
             sampled.extend(float(returns[(start + offset) % n_trades]) for offset in range(block_length))
         return np.asarray(sampled[:n_trades], dtype=float)
+
     years = max(data_years, 1e-6)
     annual_returns = np.empty(n_samples, dtype=float)
     max_dds = np.empty(n_samples, dtype=float)
