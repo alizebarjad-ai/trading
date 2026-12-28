@@ -88,7 +88,7 @@ def _spec(
 
 # Forex standard: 1 lot = 100,000 units
 _FOREX_CONTRACT = "100000"
-_FOREX_CAPS = ("market", "limit", "stop", "stop_market", "stop_limit", "reduce_only")
+_FOREX_CAPS = ("market", "limit", "stop", "stop_market", "reduce_only")
 
 for _sym, _base, _quote in [
     ("EUR-USD", "EUR", "USD"),
@@ -220,34 +220,55 @@ class InstrumentRegistry:
 
     def get(self, venue: str, symbol: str, contract_type: str | None = None) -> InstrumentSpec | None:
         if contract_type is not None:
-            spec = self._specs.get(f"{venue}:{symbol}:{contract_type}")
-            if spec is not None:
-                return spec
+            # An explicit product request is authoritative. Never substitute spot,
+            # linear, or inverse when the requested contract is unavailable.
+            return self._specs.get(f"{venue}:{symbol}:{contract_type}")
         spec = self._specs.get(f"{venue}:{symbol}")
         if spec is not None:
             return spec
-        # Fall back to spot contract for backward compatibility.
         return self._specs.get(f"{venue}:{symbol}:spot")
 
     def register(self, spec: InstrumentSpec) -> None:
         # Validate before storing (fail-closed on bad specs).
-        if spec.contract_size <= 0 or not spec.contract_size.is_finite():
-            raise ValueError("contract_size must be positive and finite")
-        if spec.tick_size <= 0 or not spec.tick_size.is_finite():
-            raise ValueError("tick_size must be positive and finite")
-        if spec.lot_step <= 0 or not spec.lot_step.is_finite():
-            raise ValueError("lot_step must be positive and finite")
-        if spec.min_notional < 0 or not spec.min_notional.is_finite():
+        if not spec.venue.strip() or not spec.symbol.strip() or not spec.broker_symbol.strip():
+            raise ValueError("venue, symbol, and broker_symbol are required")
+        if spec.contract_type not in {"spot", "linear", "inverse"}:
+            raise ValueError("unsupported contract_type")
+        positive = {
+            "contract_size": spec.contract_size,
+            "lot_step": spec.lot_step,
+            "min_quantity": spec.min_quantity,
+            "max_quantity": spec.max_quantity,
+            "tick_size": spec.tick_size,
+        }
+        for name, value in positive.items():
+            if not value.is_finite() or value <= 0:
+                raise ValueError(f"{name} must be positive and finite")
+        if spec.max_quantity < spec.min_quantity:
+            raise ValueError("max_quantity must be greater than or equal to min_quantity")
+        if not spec.min_notional.is_finite() or spec.min_notional < 0:
             raise ValueError("min_notional must be non-negative and finite")
+        if not spec.margin_requirement.is_finite() or spec.margin_requirement < 0:
+            raise ValueError("margin_requirement must be non-negative and finite")
+        if spec.price_precision < 0 or spec.quantity_precision < 0:
+            raise ValueError("precision values must be non-negative")
         if not spec.tradable and spec.capabilities:
-            pass
-        self._specs[f"{spec.venue}:{spec.symbol}"] = spec
-        # Also register under contract-type-qualified key when a type is set.
-        if spec.contract_type:
-            self._specs[f"{spec.venue}:{spec.symbol}:{spec.contract_type}"] = spec
+            raise ValueError("non-tradable instruments cannot advertise execution capabilities")
+        qualified_key = f"{spec.venue}:{spec.symbol}:{spec.contract_type}"
+        plain_key = f"{spec.venue}:{spec.symbol}"
+        self._specs[qualified_key] = spec
+        # Plain-symbol lookup is a compatibility alias for spot only. Registering
+        # another contract type must never overwrite that alias.
+        if spec.contract_type == "spot":
+            self._specs[plain_key] = spec
 
     def all_specs(self) -> list[InstrumentSpec]:
-        return list(self._specs.values())
+        # Exclude plain-symbol compatibility aliases from the inventory.
+        return [
+            spec
+            for key, spec in self._specs.items()
+            if key == f"{spec.venue}:{spec.symbol}:{spec.contract_type}"
+        ]
 
     def has_capability(self, venue: str, symbol: str, capability: str) -> bool:
         spec = self.get(venue, symbol)

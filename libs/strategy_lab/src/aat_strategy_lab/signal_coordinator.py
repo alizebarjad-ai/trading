@@ -18,7 +18,7 @@ from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import IntentType, Mode, OrderSide
-from aat_core.contracts.risk import RiskDecision, TradeIntent
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import verify_decision
 from aat_core.symbols import normalize_symbol
 
@@ -429,20 +429,33 @@ class SignalCoordinator:
             )
             self._results.append(res)
             return res
-        if decision.intent_hash is not None:
-            from aat_core.contracts.risk import trade_intent_hash
-
-            if decision.intent_hash != trade_intent_hash(intent):
-                self._release(signal.signal_id)
-                res = CoordinatorResult(
-                    status="rejected",
-                    signal_id=signal.signal_id,
-                    trade_intent=intent,
-                    risk_decision=decision,
-                    reason="intent hash mismatch",
-                )
-                self._results.append(res)
-                return res
+        if decision.intent_hash is None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="missing intent hash",
+            )
+            self._results.append(res)
+            self._audit_event(
+                "signal.decision_invalid", {"signal_id": signal.signal_id, "error": "missing intent hash"}
+            )
+            return res
+        # Risk API defaults TradeIntentDraft.order to OrderSpec(); bind exactly the same
+        # canonical order specification before allowing execution.
+        if decision.intent_hash != trade_intent_hash(intent, OrderSpec()):
+            self._release(signal.signal_id)
+            res = CoordinatorResult(
+                status="rejected",
+                signal_id=signal.signal_id,
+                trade_intent=intent,
+                risk_decision=decision,
+                reason="intent hash mismatch",
+            )
+            self._results.append(res)
+            return res
         # approved quantity consistency is enforced by the risk kernel
 
         # Signature verification (fail-closed: missing key rejects)

@@ -21,6 +21,7 @@ from aat_exec.adapter import (
     VenuePositionView,
     VenueTimeout,
 )
+from aat_exec.engine import client_order_key
 from aat_exec.paper import PaperBrokerAdapter
 from aat_exec_service.service import create_app
 from aat_exec_service.settings import Settings
@@ -65,6 +66,8 @@ class ScriptedAdapter:
         self.requests: list[OrderRequest] = []
         self.venue_open: tuple[VenueOrderView, ...] = ()
         self.venue_positions: tuple[VenuePositionView, ...] = ()
+        self.venue_history: dict[str, VenueOrderView] = {}
+        self.execution_history: dict[str, tuple[VenueFill, ...]] = {}
         self._sequence = 0
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
@@ -78,9 +81,31 @@ class ScriptedAdapter:
         if behavior == "reject":
             return VenueAck(venue_order_id=venue_id, state="REJECTED", reject_code="VENUE_REJECTED")
         if behavior == "ack":
+            self.venue_history[request.client_order_id] = VenueOrderView(
+                client_order_id=request.client_order_id,
+                venue_order_id=venue_id,
+                state="ACKNOWLEDGED",
+                quantity=request.quantity,
+                filled_quantity=Decimal("0"),
+                symbol=request.symbol,
+                order_type=request.order_type,
+                reduce_only=request.reduce_only,
+            )
             return VenueAck(venue_order_id=venue_id, state="ACKNOWLEDGED")
         price = request.reference_price if request.reference_price is not None else Decimal("100")
         fill = VenueFill(venue_fill_id=f"{venue_id}-fill", quantity=request.quantity, price=price)
+        self.venue_history[request.client_order_id] = VenueOrderView(
+            client_order_id=request.client_order_id,
+            venue_order_id=venue_id,
+            state="FILLED",
+            quantity=request.quantity,
+            filled_quantity=request.quantity,
+            symbol=request.symbol,
+            order_type=request.order_type,
+            reduce_only=request.reduce_only,
+            avg_filled_price=price,
+        )
+        self.execution_history[request.client_order_id] = (fill,)
         return VenueAck(venue_order_id=venue_id, state="FILLED", fill=fill)
 
     def cancel(self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None) -> bool:
@@ -89,7 +114,22 @@ class ScriptedAdapter:
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         del account_ref
-        return self.venue_open
+        current = {item.client_order_id: item for item in self.venue_open}
+        current.update(
+            {
+                key: item
+                for key, item in self.venue_history.items()
+                if item.state in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}
+            }
+        )
+        return tuple(current.values())
+
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
+        del now
+        return self.venue_history.get(client_order_id)
+
+    def executions(self, client_order_id: str) -> tuple[VenueFill, ...]:
+        return self.execution_history.get(client_order_id, ())
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         del account_ref
@@ -108,6 +148,18 @@ def _settings(token: str | None = None) -> Settings:
     if token is not None:
         data["INTERNAL_SERVICE_TOKEN"] = token
     return Settings(**data)  # type: ignore[arg-type]
+
+
+def test_non_dev_environment_refuses_implicit_paper_adapter() -> None:
+    settings = Settings(
+        AAT_ENV="paper",
+        DATABASE_URL=TEST_DB_URL,
+        RISK_SIGNING_KEY=KEY.decode(),
+        INTERNAL_SERVICE_TOKEN="integration-service-token",
+    )
+
+    with pytest.raises(RuntimeError, match="explicit broker adapter is required"):
+        create_app(settings)
 
 
 def _client(engine: Engine, adapter: Any, *, now: datetime = NOW) -> TestClient:
@@ -704,3 +756,84 @@ def test_risk_context_includes_open_position(engine: Engine) -> None:
     assert position.quantity == Decimal("83.33")
     assert position.notional == Decimal("83.33") * Decimal("150")
     assert position.open_risk == Decimal("83.33") * Decimal("3")
+
+
+def test_unknown_filled_submit_reconciles_individual_execution_history(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["timeout", "ack"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    response = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert response.status_code == 202, response.text
+    assert response.json()["state"] == "UNKNOWN_SUBMIT"
+    order_id = response.json()["order_id"]
+
+    entry = next(item for item in _order_rows(engine, ids) if not item["reduce_only"])
+    client_order_id = client_order_key(
+        reduce_only=False,
+        order_type=str(entry["order_type"]),
+        decision_ref=decision.decision_ref,
+        order_id=order_id,
+    )
+    adapter.venue_history[client_order_id] = VenueOrderView(
+        client_order_id=client_order_id,
+        venue_order_id="venue-filled-after-timeout",
+        state="FILLED",
+        quantity=Decimal("83.33"),
+        filled_quantity=Decimal("83.33"),
+        symbol="AAPL",
+        avg_filled_price=Decimal("151"),
+    )
+    adapter.execution_history[client_order_id] = (
+        VenueFill(
+            venue_fill_id="venue-exec-1",
+            quantity=Decimal("83.33"),
+            price=Decimal("151"),
+            fee=Decimal("0.12"),
+            fee_currency="USD",
+            filled_at=NOW,
+        ),
+    )
+    adapter.venue_positions = (
+        VenuePositionView(
+            symbol="AAPL",
+            side="long",
+            quantity=Decimal("83.33"),
+            avg_entry_price=Decimal("151"),
+        ),
+    )
+
+    reconciled = client.post("/internal/execution/reconcile")
+    assert reconciled.status_code == 200, reconciled.text
+    assert reconciled.json()["unknown_resolved"] == 1
+
+    orders = _order_rows(engine, ids)
+    entry = next(item for item in orders if not item["reduce_only"])
+    protective = next(item for item in orders if item["reduce_only"])
+    assert entry["state"] == "FILLED"
+    assert Decimal(str(entry["filled_quantity"])) == Decimal("83.33")
+    assert protective["state"] == "ACKNOWLEDGED"
+
+    with engine.connect() as conn:
+        fills = (
+            conn.execute(
+                text(
+                    "SELECT venue_fill_id, quantity, price, fee, fee_currency, filled_at "
+                    "FROM trading.fills WHERE order_id = :id"
+                ),
+                {"id": order_id},
+            )
+            .mappings()
+            .all()
+        )
+    assert len(fills) == 1
+    assert fills[0]["venue_fill_id"] == "venue-exec-1"
+    assert Decimal(str(fills[0]["price"])) == Decimal("151")
+    assert Decimal(str(fills[0]["fee"])) == Decimal("0.12")
+    assert fills[0]["fee_currency"] == "USD"

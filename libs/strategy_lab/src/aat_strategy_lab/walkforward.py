@@ -33,9 +33,8 @@ def _common_timestamps(bars_by_symbol: dict[str, list[Bar]]) -> list[Any]:
     common = set(ts_sets[0])
     for s in ts_sets[1:]:
         common &= s
-    if not common:
-        # Fall back to union if no overlap, but keep deterministic ordering.
-        common = set().union(*ts_sets)
+    # A multi-symbol backtest requires genuinely aligned observations.
+    # A union would silently compare portfolios built from different market times.
     return sorted(common)
 
 

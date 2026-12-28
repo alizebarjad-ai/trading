@@ -27,6 +27,8 @@ class OrderEvent(StrEnum):
     CANCEL_ACK = "cancel_ack"
     RECONCILE_FOUND = "reconcile:found"
     RECONCILE_NOT_FOUND = "reconcile:not_found"
+    RECONCILE_CANCELED = "reconcile:canceled"
+    RECONCILE_REJECTED = "reconcile:rejected"
     INTERNAL_ERROR = "internal_error"
 
 
@@ -63,6 +65,9 @@ _ORDER_TRANSITIONS: dict[tuple[OrderState, str], OrderState] = {
     (OrderState.ACKNOWLEDGED, OrderEvent.CANCEL_ACK): OrderState.CANCELED,
     (OrderState.PARTIALLY_FILLED, OrderEvent.CANCEL_ACK): OrderState.CANCELED,
     (OrderState.UNKNOWN_SUBMIT, OrderEvent.RECONCILE_NOT_FOUND): OrderState.REJECTED,
+    (OrderState.UNKNOWN_SUBMIT, OrderEvent.RECONCILE_CANCELED): OrderState.CANCELED,
+    (OrderState.UNKNOWN_SUBMIT, OrderEvent.RECONCILE_REJECTED): OrderState.REJECTED,
+    (OrderState.ACKNOWLEDGED, OrderEvent.RECONCILE_REJECTED): OrderState.REJECTED,
 }
 
 _FAILABLE_STATES = frozenset(

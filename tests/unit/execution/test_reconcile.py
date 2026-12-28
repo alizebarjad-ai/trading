@@ -6,7 +6,13 @@ from decimal import Decimal
 from uuid import uuid4
 
 from aat_exec.adapter import VenueOrderView, VenuePositionView
-from aat_exec.reconcile import OrderMirror, PositionMirror, diff_open_orders, diff_positions
+from aat_exec.reconcile import (
+    OrderMirror,
+    PositionMirror,
+    diff_open_orders,
+    diff_positions,
+    is_unfilled_acknowledged_match,
+)
 
 
 def test_matching_orders_and_positions_have_no_issues() -> None:
@@ -98,3 +104,34 @@ def test_position_mismatches() -> None:
     issues = diff_positions(account, (db_pos,), (venue_short,))
     assert [i.issue_type for i in issues] == ["POSITION_QUANTITY_MISMATCH"]
     assert issues[0].severity == "P1"
+
+
+def test_unknown_submit_resolution_requires_exact_open_unfilled_match() -> None:
+    base = VenueOrderView(
+        client_order_id="client-1",
+        venue_order_id="venue-1",
+        state="ACKNOWLEDGED",
+        quantity=Decimal("2"),
+        filled_quantity=Decimal("0"),
+        symbol="EUR-USD",
+    )
+    expected = {"expected_symbol": "EUR-USD", "expected_quantity": Decimal("2")}
+    assert is_unfilled_acknowledged_match(base, **expected)
+
+    for state, filled, quantity, symbol in (
+        ("PARTIALLY_FILLED", Decimal("1"), Decimal("2"), "EUR-USD"),
+        ("FILLED", Decimal("2"), Decimal("2"), "EUR-USD"),
+        ("REJECTED", Decimal("0"), Decimal("2"), "EUR-USD"),
+        ("CANCELED", Decimal("0"), Decimal("2"), "EUR-USD"),
+        ("ACKNOWLEDGED", Decimal("0"), Decimal("3"), "EUR-USD"),
+        ("ACKNOWLEDGED", Decimal("0"), Decimal("2"), "GBP-USD"),
+    ):
+        candidate = VenueOrderView(
+            client_order_id="client-1",
+            venue_order_id="venue-1",
+            state=state,
+            quantity=quantity,
+            filled_quantity=filled,
+            symbol=symbol,
+        )
+        assert not is_unfilled_acknowledged_match(candidate, **expected)

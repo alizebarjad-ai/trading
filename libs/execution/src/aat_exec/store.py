@@ -35,6 +35,8 @@ EVENT_ROW_TYPE: dict[str, str] = {
     OrderEvent.CANCEL_ACK: "CANCELED",
     OrderEvent.RECONCILE_FOUND: "RECONCILE_FOUND",
     OrderEvent.RECONCILE_NOT_FOUND: "RECONCILE_NOT_FOUND",
+    OrderEvent.RECONCILE_CANCELED: "RECONCILE_CANCELED",
+    OrderEvent.RECONCILE_REJECTED: "RECONCILE_REJECTED",
     OrderEvent.INTERNAL_ERROR: "FAILED",
 }
 
@@ -57,6 +59,9 @@ def append_audit(
     payload: dict[str, Any],
     occurred_at: datetime,
 ) -> None:
+    # Serialize the global hash-chain append across processes and transactions.
+    # The lock is transaction-scoped, so it is released automatically on commit/rollback.
+    conn.execute(text("SELECT pg_advisory_xact_lock(742019861234567890::bigint)"))
     prev_hash = conn.execute(text("SELECT hash FROM audit.events ORDER BY seq DESC LIMIT 1")).scalar()
     prev = str(prev_hash) if prev_hash else GENESIS_HASH
     record = AuditRecord(
@@ -105,10 +110,12 @@ def append_order_event(
     occurred_at: datetime,
 ) -> int:
     # Serialize concurrent appends for the same order via a row lock.
-    conn.execute(
+    order_row = conn.execute(
         text("SELECT 1 FROM trading.orders WHERE order_id = :id FOR UPDATE"),
         {"id": str(order_id)},
-    )
+    ).first()
+    if order_row is None:
+        raise LookupError(f"order not found: {order_id}")
     seq = conn.execute(
         text("SELECT COALESCE(max(seq), 0) + 1 FROM trading.order_events WHERE order_id = :id"),
         {"id": str(order_id)},

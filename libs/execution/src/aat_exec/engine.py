@@ -39,7 +39,14 @@ from aat_exec.adapter import (
 )
 from aat_exec.errors import ExecutionError, StaleTransition
 from aat_exec.ids import uuid7
-from aat_exec.reconcile import OrderMirror, PositionMirror, ReconIssue, diff_open_orders, diff_positions
+from aat_exec.reconcile import (
+    OrderMirror,
+    PositionMirror,
+    ReconIssue,
+    diff_open_orders,
+    diff_positions,
+    is_unfilled_acknowledged_match,
+)
 from aat_exec.state_machine import (
     TERMINAL_ORDER_STATES,
     OrderEvent,
@@ -366,6 +373,7 @@ class ExecutionEngine:
 
     def _apply_fill(self, order_id: UUID, fill: VenueFill, *, now: datetime) -> OrderState:
         now = as_utc(now)
+        fill_at = as_utc(fill.filled_at) if fill.filled_at is not None else now
         needs_protection = False
         closed_account: tuple[UUID, str, UUID] | None = None
         with self._engine.begin() as conn:
@@ -406,7 +414,7 @@ class ExecutionEngine:
             if ref > 0:
                 diff = (fill.price - ref) if str(row["side"]) == "buy" else (ref - fill.price)
                 slippage = (diff / ref * Decimal("10000")).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-            fill_id = uuid7(now)
+            fill_id = uuid7(fill_at)
             conn.execute(
                 text(
                     "INSERT INTO trading.fills (fill_id, order_id, venue_fill_id, quantity, price, fee, "
@@ -422,7 +430,7 @@ class ExecutionEngine:
                     "fee": str(fill.fee),
                     "ccy": fill.fee_currency,
                     "slip": str(slippage) if slippage is not None else None,
-                    "at": now,
+                    "at": fill_at,
                 },
             )
             event = OrderEvent.FULL_FILL if new_filled == quantity else OrderEvent.PARTIAL_FILL
@@ -431,7 +439,7 @@ class ExecutionEngine:
                 order_id=order_id,
                 expected=current,
                 event=event,
-                occurred_at=now,
+                occurred_at=fill_at,
                 audit_action="order.fill.recorded",
                 payload={
                     "fill_id": str(fill_id),
@@ -454,9 +462,9 @@ class ExecutionEngine:
                     "price": str(fill.price),
                     "fee": str(fill.fee),
                     "slippage_bps": str(slippage) if slippage is not None else None,
-                    "filled_at": now.isoformat(),
+                    "filled_at": fill_at.isoformat(),
                 },
-                created_at=now,
+                created_at=fill_at,
             )
             account_id = UUID(str(row["account_id"]))
             instrument_id = UUID(str(row["instrument_id"]))
@@ -489,7 +497,7 @@ class ExecutionEngine:
                             "NO_STOP_PRICE",
                             "entry fill without stop_price would open an unprotected position",
                         )
-                    position_id = uuid7(now)
+                    position_id = uuid7(fill_at)
                     position_state = PositionState.PENDING_PROTECTION
                     conn.execute(
                         text(
@@ -512,7 +520,7 @@ class ExecutionEngine:
                             "stop": str(stop),
                             "tp": str(row["take_profit"]) if row["take_profit"] is not None else None,
                             "state": position_state.value,
-                            "opened": now,
+                            "opened": fill_at,
                         },
                     )
                     append_audit(
@@ -527,7 +535,7 @@ class ExecutionEngine:
                             "stop_price": str(stop),
                             "state": position_state.value,
                         },
-                        occurred_at=now,
+                        occurred_at=fill_at,
                     )
                     enqueue_outbox(
                         conn,
@@ -537,9 +545,9 @@ class ExecutionEngine:
                             "state": position_state.value,
                             "quantity": str(new_filled),
                             "stop_price": str(stop),
-                            "occurred_at": now.isoformat(),
+                            "occurred_at": fill_at.isoformat(),
                         },
-                        created_at=now,
+                        created_at=fill_at,
                     )
                     needs_protection = True
                 else:
@@ -567,7 +575,7 @@ class ExecutionEngine:
                             "quantity": str(total_qty),
                             "avg_entry_price": str(new_avg),
                         },
-                        occurred_at=now,
+                        occurred_at=fill_at,
                     )
                     enqueue_outbox(
                         conn,
@@ -577,9 +585,9 @@ class ExecutionEngine:
                             "state": str(pos_row["state"]),
                             "quantity": str(total_qty),
                             "stop_price": str(pos_row["stop_price"]),
-                            "occurred_at": now.isoformat(),
+                            "occurred_at": fill_at.isoformat(),
                         },
-                        created_at=now,
+                        created_at=fill_at,
                     )
                     if PositionState(str(pos_row["state"])) in {
                         PositionState.PENDING_PROTECTION,
@@ -613,7 +621,7 @@ class ExecutionEngine:
                         ),
                         {
                             "r": str(prior_realized + realized),
-                            "at": now,
+                            "at": fill_at,
                             "id": str(position_uuid),
                         },
                     )
@@ -621,7 +629,7 @@ class ExecutionEngine:
                         conn,
                         position_id=position_uuid,
                         event=PositionEvent.FULL_CLOSE,
-                        occurred_at=now,
+                        occurred_at=fill_at,
                         audit_action="position.closed",
                         payload={
                             "realized_pnl": str(realized),
@@ -642,7 +650,7 @@ class ExecutionEngine:
                         conn,
                         position_id=position_uuid,
                         event=PositionEvent.PARTIAL_CLOSE,
-                        occurred_at=now,
+                        occurred_at=fill_at,
                         audit_action="position.reduced",
                         payload={
                             "realized_pnl": str(realized),
@@ -651,7 +659,9 @@ class ExecutionEngine:
                         },
                     )
         if not reduce_only:
-            self._release_risk_reservation_for_order(order_id, status="consumed", reason="filled", now=now)
+            self._release_risk_reservation_for_order(
+                order_id, status="consumed", reason="filled", now=fill_at
+            )
         if needs_protection:
             with self._engine.connect() as conn:
                 decision_id = conn.execute(
@@ -910,12 +920,16 @@ class ExecutionEngine:
         if failure_position_id is not None:
             with contextlib.suppress(ExecutionError):
                 self.flatten_position(
-                    failure_position_id, now=now, actor="system:protection-failed", reason="PROTECTION_FAILED"
+                    failure_position_id,
+                    now=now,
+                    actor="system:protection-failed",
+                    reason="PROTECTION_FAILED",
                 )
 
     def _cancel_resting_stops(
         self, account_id: UUID, symbol: str, *, strategy_id: UUID | None = None, now: datetime
     ) -> None:
+        now = as_utc(now)
         params: dict[str, Any] = {"aid": str(account_id), "sym": symbol}
         strategy_filter = ""
         if strategy_id is not None:
@@ -1276,7 +1290,7 @@ class ExecutionEngine:
             try:
                 venue_open = self._adapter.open_orders(ref)
                 venue_positions = self._adapter.positions(ref)
-            except VenueAPIError as exc:
+            except (VenueAPIError, VenueTimeout) as exc:
                 issue = ReconIssue(
                     issue_type="VENUE_API_ERROR",
                     account_id=account_id,
@@ -1287,7 +1301,22 @@ class ExecutionEngine:
                 summary["issues"] += self._record_issues(account_id, venue, [issue], now=now)
                 continue
             summary["unknown_resolved"] += self._reconcile_unknown(account_id, venue_open, now=now)
-            self._reconcile_fills(account_id, venue_open, now=now)
+            summary["issues"] += self._reconcile_fills(account_id, venue_open, now=now)
+            # Reconciliation may create protective orders or update positions.
+            # Compare the database against a fresh venue snapshot afterwards.
+            try:
+                venue_open = self._adapter.open_orders(ref)
+                venue_positions = self._adapter.positions(ref)
+            except (VenueAPIError, VenueTimeout) as exc:
+                issue = ReconIssue(
+                    issue_type="VENUE_API_ERROR_AFTER_RECONCILIATION",
+                    account_id=account_id,
+                    subject_id=str(account_id),
+                    severity="P1",
+                    detail={"error": str(exc)},
+                )
+                summary["issues"] += self._record_issues(account_id, venue, [issue], now=now)
+                continue
             with self._engine.connect() as conn:
                 db_open_rows = (
                     conn.execute(
@@ -1344,73 +1373,260 @@ class ExecutionEngine:
             summary["issues"] += self._record_issues(account_id, venue, issues, now=now)
         return summary
 
-    def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
-        resolved = 0
+    def _execution_history(self, client_order_id: str, *, expected_filled: Decimal) -> tuple[VenueFill, ...]:
+        """Load and validate complete, individually identified venue executions."""
+        lookup = getattr(self._adapter, "executions", None)
+        if not callable(lookup):
+            raise VenueAPIError(
+                f"{self._adapter.venue} adapter does not expose authoritative execution history"
+            )
+        fills = tuple(lookup(client_order_id))
+        identifiers: set[str] = set()
+        total = Decimal("0")
+        for fill in fills:
+            if (
+                not fill.venue_fill_id
+                or fill.venue_fill_id in identifiers
+                or not fill.quantity.is_finite()
+                or fill.quantity <= 0
+                or not fill.price.is_finite()
+                or fill.price <= 0
+                or not fill.fee.is_finite()
+                or fill.fee < 0
+            ):
+                raise VenueAPIError(f"{self._adapter.venue} returned invalid or duplicate execution details")
+            identifiers.add(fill.venue_fill_id)
+            total += fill.quantity
+        if total != expected_filled:
+            raise VenueAPIError(
+                f"{self._adapter.venue} execution history is incomplete: "
+                f"expected {expected_filled}, received {total}"
+            )
+        return fills
+
+    def _resolve_order_issues(self, account_id: UUID, order_id: UUID, *, now: datetime) -> None:
         with self._engine.begin() as conn:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.quantity, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "SELECT issue_id, issue_type FROM ops.reconciliation_issues "
+                        "WHERE account_id = :aid AND subject_id = :sid AND resolved_at IS NULL"
+                    ),
+                    {"aid": str(account_id), "sid": str(order_id)},
+                )
+                .mappings()
+                .all()
+            )
+            if not rows:
+                return
+            conn.execute(
+                text(
+                    "UPDATE ops.reconciliation_issues SET resolved_at = :at "
+                    "WHERE account_id = :aid AND subject_id = :sid AND resolved_at IS NULL"
+                ),
+                {"at": now, "aid": str(account_id), "sid": str(order_id)},
+            )
+            append_audit(
+                conn,
+                actor=EXECUTION_ACTOR,
+                action="reconciliation.order_issues.resolved",
+                subject_type="order",
+                subject_id=str(order_id),
+                payload={"resolved_issue_types": [str(row["issue_type"]) for row in rows]},
+                occurred_at=now,
+            )
+
+    def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
+        # Never hold a database transaction while querying the venue.
+        with self._engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.symbol, o.quantity, o.reduce_only, o.order_type, "
                         "d.idempotency_key FROM trading.orders o "
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
-                        "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT' FOR UPDATE OF o"
+                        "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT'"
                     ),
                     {"aid": str(account_id)},
                 )
                 .mappings()
                 .all()
             )
-            for r in rows:
-                order_id = UUID(str(r["order_id"]))
-                key = client_order_key(
-                    reduce_only=bool(r["reduce_only"]),
-                    order_type=str(r["order_type"]),
-                    decision_ref=str(r["idempotency_key"]),
-                    order_id=str(r["order_id"]),
+
+        resolved = 0
+        for row in rows:
+            order_id = UUID(str(row["order_id"]))
+            key = client_order_key(
+                reduce_only=bool(row["reduce_only"]),
+                order_type=str(row["order_type"]),
+                decision_ref=str(row["idempotency_key"]),
+                order_id=str(order_id),
+            )
+            match = next((item for item in venue_open if item.client_order_id == key), None)
+            if match is None:
+                lookup = getattr(self._adapter, "get_order", None)
+                if callable(lookup):
+                    try:
+                        match = lookup(key, now=now)
+                    except (VenueAPIError, VenueTimeout) as exc:
+                        self._record_issues(
+                            account_id,
+                            self._adapter.venue,
+                            [
+                                ReconIssue(
+                                    issue_type="UNKNOWN_SUBMIT_LOOKUP_FAILED",
+                                    account_id=account_id,
+                                    subject_id=str(order_id),
+                                    severity="P1",
+                                    detail={
+                                        "order_id": str(order_id),
+                                        "client_order_id": key,
+                                        "error": str(exc),
+                                    },
+                                )
+                            ],
+                            now=now,
+                        )
+                        continue
+            if match is None:
+                # A successful empty lookup is not enough to prove a timed-out
+                # submit never reached the venue. Keep UNKNOWN_SUBMIT fail-closed.
+                continue
+            expected_symbol = str(row["symbol"])
+            expected_quantity = Decimal(str(row["quantity"]))
+            if match.symbol != expected_symbol or match.quantity != expected_quantity:
+                self._record_issues(
+                    account_id,
+                    self._adapter.venue,
+                    [
+                        ReconIssue(
+                            issue_type="UNKNOWN_SUBMIT_INSTRUMENT_MISMATCH",
+                            account_id=account_id,
+                            subject_id=str(order_id),
+                            severity="P1",
+                            detail={
+                                "expected_symbol": expected_symbol,
+                                "venue_symbol": match.symbol,
+                                "expected_quantity": str(expected_quantity),
+                                "venue_quantity": str(match.quantity),
+                            },
+                        )
+                    ],
+                    now=now,
                 )
-                match = next((v for v in venue_open if v.client_order_id == key), None)
-                if match is None:
-                    lookup = getattr(self._adapter, "get_order", None)
-                    if callable(lookup):
-                        try:
-                            match = lookup(key, now=now)
-                        except TypeError:
-                            match = lookup(key)
-                if match is not None:
-                    transition_order_state(
-                        conn,
-                        order_id=order_id,
-                        expected=OrderState.UNKNOWN_SUBMIT,
-                        event=OrderEvent.RECONCILE_FOUND,
-                        occurred_at=now,
-                        audit_action="order.reconciled",
-                        payload={
-                            "venue_order_id": match.venue_order_id,
-                            "venue_state": match.state,
-                            "venue_filled": str(match.filled_quantity),
-                        },
-                        venue_order_id=match.venue_order_id,
-                        filled_quantity=match.filled_quantity,
-                        reconcile_filled=match.filled_quantity,
+                continue
+
+            venue_state = match.state.upper()
+            try:
+                if match.filled_quantity > 0:
+                    fills = self._execution_history(key, expected_filled=match.filled_quantity)
+                    # First bind the confirmed venue order to the local order.
+                    # Individual fills are then applied through the normal ledger path.
+                    with self._engine.begin() as conn:
+                        transition_order_state(
+                            conn,
+                            order_id=order_id,
+                            expected=OrderState.UNKNOWN_SUBMIT,
+                            event=OrderEvent.RECONCILE_FOUND,
+                            occurred_at=now,
+                            audit_action="order.reconciled",
+                            payload={
+                                "venue_order_id": match.venue_order_id,
+                                "venue_state": match.state,
+                                "venue_filled": str(match.filled_quantity),
+                            },
+                            venue_order_id=match.venue_order_id,
+                            reconcile_filled=Decimal("0"),
+                        )
+                    for fill in fills:
+                        self._apply_fill(order_id, fill, now=now)
+                    if venue_state in {"CANCELED", "CANCELLED"}:
+                        current = self._order_state(order_id)
+                        if current in {OrderState.ACKNOWLEDGED, OrderState.PARTIALLY_FILLED}:
+                            with self._engine.begin() as conn:
+                                transition_order_state(
+                                    conn,
+                                    order_id=order_id,
+                                    expected=current,
+                                    event=OrderEvent.CANCEL_ACK,
+                                    occurred_at=now,
+                                    audit_action="order.cancel.reconciled",
+                                    payload={"venue_order_id": match.venue_order_id},
+                                )
+                    elif venue_state == "REJECTED":
+                        raise VenueAPIError(
+                            "venue reports REJECTED after executions; manual terminal-state review required"
+                        )
+                elif venue_state in {"CANCELED", "CANCELLED", "REJECTED"}:
+                    event = (
+                        OrderEvent.RECONCILE_CANCELED
+                        if venue_state in {"CANCELED", "CANCELLED"}
+                        else OrderEvent.RECONCILE_REJECTED
                     )
-                    resolved += 1
-                # If the venue cannot prove the order's terminal state, keep the
-                # order UNKNOWN_SUBMIT and the account locked (fail closed).
+                    with self._engine.begin() as conn:
+                        transition_order_state(
+                            conn,
+                            order_id=order_id,
+                            expected=OrderState.UNKNOWN_SUBMIT,
+                            event=event,
+                            occurred_at=now,
+                            audit_action="order.terminal_state.reconciled",
+                            payload={"venue_order_id": match.venue_order_id, "venue_state": match.state},
+                            venue_order_id=match.venue_order_id,
+                        )
+                elif is_unfilled_acknowledged_match(
+                    match,
+                    expected_symbol=expected_symbol,
+                    expected_quantity=expected_quantity,
+                ):
+                    with self._engine.begin() as conn:
+                        transition_order_state(
+                            conn,
+                            order_id=order_id,
+                            expected=OrderState.UNKNOWN_SUBMIT,
+                            event=OrderEvent.RECONCILE_FOUND,
+                            occurred_at=now,
+                            audit_action="order.reconciled",
+                            payload={"venue_order_id": match.venue_order_id, "venue_state": match.state},
+                            venue_order_id=match.venue_order_id,
+                        )
+                else:
+                    continue
+            except (VenueAPIError, VenueTimeout, ExecutionError, StaleTransition) as exc:
+                self._record_issues(
+                    account_id,
+                    self._adapter.venue,
+                    [
+                        ReconIssue(
+                            issue_type="UNKNOWN_SUBMIT_EXECUTION_RECONCILIATION_FAILED",
+                            account_id=account_id,
+                            subject_id=str(order_id),
+                            severity="P1",
+                            detail={
+                                "order_id": str(order_id),
+                                "client_order_id": key,
+                                "error": str(exc),
+                            },
+                        )
+                    ],
+                    now=now,
+                )
+                continue
+            self._resolve_order_issues(account_id, order_id, now=now)
+            resolved += 1
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
-        """Record fills observed at the venue (partial or full) that the DB has not yet seen.
-
-        Uses a deterministic venue_fill_id derived from the cumulative filled quantity so
-        repeated reconciliation runs do not create duplicate fills.
-        """
-        applied = 0
+        """Reconcile authoritative individual executions and terminal order states."""
+        issues: list[ReconIssue] = []
+        venue_by_client = {item.client_order_id: item for item in venue_open}
         with self._engine.connect() as conn:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.filled_quantity, o.reduce_only, o.order_type, d.idempotency_key "
-                        "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                        "SELECT o.order_id, o.state, o.symbol, o.quantity, o.filled_quantity, "
+                        "o.reduce_only, o.order_type, d.idempotency_key FROM trading.orders o "
+                        "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.state IN ('ACKNOWLEDGED','PARTIALLY_FILLED')"
                     ),
                     {"aid": str(account_id)},
@@ -1418,44 +1634,126 @@ class ExecutionEngine:
                 .mappings()
                 .all()
             )
-        for r in rows:
-            order_id = UUID(str(r["order_id"]))
+        for row in rows:
+            order_id = UUID(str(row["order_id"]))
             key = client_order_key(
-                reduce_only=bool(r["reduce_only"]),
-                order_type=str(r["order_type"]),
-                decision_ref=str(r["idempotency_key"]),
-                order_id=str(r["order_id"]),
+                reduce_only=bool(row["reduce_only"]),
+                order_type=str(row["order_type"]),
+                decision_ref=str(row["idempotency_key"]),
+                order_id=str(order_id),
             )
-            match = next((v for v in venue_open if v.client_order_id == key), None)
-            if match is None or match.avg_filled_price is None:
+            match = venue_by_client.get(key)
+            if match is None:
+                lookup = getattr(self._adapter, "get_order", None)
+                if callable(lookup):
+                    try:
+                        match = lookup(key, now=now)
+                    except (VenueAPIError, VenueTimeout) as exc:
+                        issues.append(
+                            ReconIssue(
+                                issue_type="FILL_HISTORY_LOOKUP_FAILED",
+                                account_id=account_id,
+                                subject_id=str(order_id),
+                                severity="P1",
+                                detail={
+                                    "order_id": str(order_id),
+                                    "client_order_id": key,
+                                    "error": str(exc),
+                                },
+                            )
+                        )
+                        continue
+            if match is None:
+                issues.append(
+                    ReconIssue(
+                        issue_type="ORDER_HISTORY_NOT_FOUND",
+                        account_id=account_id,
+                        subject_id=str(order_id),
+                        severity="P1",
+                        detail={
+                            "order_id": str(order_id),
+                            "client_order_id": key,
+                            "required_action": "verify order in authoritative venue history",
+                        },
+                    )
+                )
                 continue
-            db_filled = Decimal(str(r["filled_quantity"]))
-            if match.filled_quantity <= db_filled:
+            expected_symbol = str(row["symbol"])
+            expected_quantity = Decimal(str(row["quantity"]))
+            if match.symbol != expected_symbol or match.quantity != expected_quantity:
+                issues.append(
+                    ReconIssue(
+                        issue_type="ORDER_HISTORY_INSTRUMENT_MISMATCH",
+                        account_id=account_id,
+                        subject_id=str(order_id),
+                        severity="P1",
+                        detail={
+                            "expected_symbol": expected_symbol,
+                            "venue_symbol": match.symbol,
+                            "expected_quantity": str(expected_quantity),
+                            "venue_quantity": str(match.quantity),
+                        },
+                    )
+                )
                 continue
-            delta = match.filled_quantity - db_filled
-            fill = VenueFill(
-                venue_fill_id=f"recon:{order_id}:{match.filled_quantity}",
-                quantity=delta,
-                price=match.avg_filled_price,
-            )
+
+            db_filled = Decimal(str(row["filled_quantity"]))
+            venue_filled = match.filled_quantity
             try:
-                self._apply_fill(order_id, fill, now=now)
-                applied += 1
-            except Exception as exc:
-                _logger.exception(
-                    "reconciliation fill apply failed: order=%s fill=%s", order_id, fill.venue_fill_id
+                if venue_filled > db_filled:
+                    fills = self._execution_history(key, expected_filled=venue_filled)
+                    for fill in fills:
+                        self._apply_fill(order_id, fill, now=now)
+                elif venue_filled < db_filled:
+                    raise VenueAPIError(
+                        f"venue cumulative fill regressed: database={db_filled}, venue={venue_filled}"
+                    )
+
+                venue_state = match.state.upper()
+                current = self._order_state(order_id)
+                if venue_state in {"CANCELED", "CANCELLED"} and current in {
+                    OrderState.ACKNOWLEDGED,
+                    OrderState.PARTIALLY_FILLED,
+                }:
+                    with self._engine.begin() as conn:
+                        transition_order_state(
+                            conn,
+                            order_id=order_id,
+                            expected=current,
+                            event=OrderEvent.CANCEL_ACK,
+                            occurred_at=now,
+                            audit_action="order.cancel.reconciled",
+                            payload={"venue_order_id": match.venue_order_id},
+                        )
+                elif venue_state == "REJECTED" and current is OrderState.ACKNOWLEDGED and db_filled == 0:
+                    with self._engine.begin() as conn:
+                        transition_order_state(
+                            conn,
+                            order_id=order_id,
+                            expected=current,
+                            event=OrderEvent.RECONCILE_REJECTED,
+                            occurred_at=now,
+                            audit_action="order.reject.reconciled",
+                            payload={"venue_order_id": match.venue_order_id},
+                        )
+                elif venue_state == "FILLED" and current is not OrderState.FILLED:
+                    raise VenueAPIError(
+                        "venue reports FILLED but local execution ledger has not reached full quantity"
+                    )
+            except (VenueAPIError, VenueTimeout, ExecutionError, StaleTransition) as exc:
+                issues.append(
+                    ReconIssue(
+                        issue_type="FILL_EXECUTION_RECONCILIATION_FAILED",
+                        account_id=account_id,
+                        subject_id=str(order_id),
+                        severity="P1",
+                        detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                    )
                 )
-                # Record a reconciliation issue so the failure is not hidden.
-                issue = ReconIssue(
-                    issue_type="FILL_APPLY_FAILED",
-                    account_id=account_id,
-                    subject_id=str(order_id),
-                    severity="P1",
-                    detail={"fill_id": fill.venue_fill_id, "error": str(exc)},
-                )
-                self._record_issues(account_id, self._adapter.venue, [issue], now=now)
-                raise
-        return applied
+                continue
+            self._resolve_order_issues(account_id, order_id, now=now)
+
+        return self._record_issues(account_id, self._adapter.venue, issues, now=now)
 
     def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:
         inserted = 0

@@ -18,7 +18,7 @@ class TradeIntentDraft(Contract):
 
     schema_version: str = SCHEMA_VERSION
     intent: TradeIntent
-    order: OrderSpec | None = None
+    order: OrderSpec = Field(default_factory=OrderSpec)
 
 
 class PortfolioCheckRequest(Contract):

@@ -41,6 +41,7 @@ class VenueFill:
     price: Decimal
     fee: Decimal = Decimal("0")
     fee_currency: str = "USD"
+    filled_at: datetime | None = None
 
 
 @dataclass(frozen=True)
