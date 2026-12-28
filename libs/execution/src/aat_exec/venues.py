@@ -722,9 +722,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                     break
         return tuple(out)
 
-    def get_order(
-        self, client_order_id: str, *, now: datetime | None = None
-    ) -> VenueOrderView | None:
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
         del now
         # The execution path is explicitly linear-only until contract type is
         # represented in the persisted instrument and order contracts.
