@@ -124,7 +124,15 @@ def evaluate_gates(
             "min_regime_cycles": p["min_regime_cycles"],
         },
         evidence,
-        status="insufficient_data" if not g1_ok and (train_trades < int(p["min_train_trades"]) or oos_trades_n < int(p["min_oos_trades"]) or total_years < float(p["min_data_years"]) or regime_cycles < int(p["min_regime_cycles"])) else None,
+        status="insufficient_data"
+        if not g1_ok
+        and (
+            train_trades < int(p["min_train_trades"])
+            or oos_trades_n < int(p["min_oos_trades"])
+            or total_years < float(p["min_data_years"])
+            or regime_cycles < int(p["min_regime_cycles"])
+        )
+        else None,
     )
 
     net_return = float(oos_metrics.get("total_return", 0.0))
@@ -171,7 +179,10 @@ def evaluate_gates(
         {"efficiency": wfo_eff, "positive_fraction": wfo_pos},
         {"min_efficiency": p["min_wfo_efficiency"], "min_positive_windows": p["min_wfo_positive_windows"]},
         evidence,
-        status="insufficient_data" if not bool(walk_forward.get("efficiency_valid", False)) or int(walk_forward.get("invalid_windows", 0)) > 0 else None,
+        status="insufficient_data"
+        if not bool(walk_forward.get("efficiency_valid", False))
+        or int(walk_forward.get("invalid_windows", 0)) > 0
+        else None,
     )
 
     mc_p5 = float(monte_carlo.get("p5_annual_return", -1.0))
@@ -220,7 +231,9 @@ def evaluate_gates(
         {"max_asset_share": conc["max_asset_share"], "max_year_share": conc["max_year_share"]},
         conc["threshold"],
         evidence,
-        status="insufficient_data" if not oos_trades or len({trade.year for trade in oos_trades}) < 2 else None,
+        status="insufficient_data"
+        if not oos_trades or len({trade.year for trade in oos_trades}) < 2
+        else None,
     )
 
     cvar = float(oos_metrics.get("cvar_95", 0.0))
@@ -242,7 +255,9 @@ def evaluate_gates(
         regime,
         regime["threshold"],
         evidence,
-        status="insufficient_data" if not oos_trades or len(regime["regimes"]) < int(p["regime_min_count"]) else None,
+        status="insufficient_data"
+        if not oos_trades or len(regime["regimes"]) < int(p["regime_min_count"])
+        else None,
     )
 
     required_checks = ("ast_scan", "strategy_contract_checks", "no_lookahead", "reproducible")
