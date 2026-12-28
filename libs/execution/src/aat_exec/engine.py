@@ -1357,9 +1357,7 @@ class ExecutionEngine:
             summary["issues"] += self._record_issues(account_id, venue, issues, now=now)
         return summary
 
-    def _execution_history(
-        self, client_order_id: str, *, expected_filled: Decimal
-    ) -> tuple[VenueFill, ...]:
+    def _execution_history(self, client_order_id: str, *, expected_filled: Decimal) -> tuple[VenueFill, ...]:
         """Load and validate complete, individually identified venue executions."""
         lookup = getattr(self._adapter, "executions", None)
         if not callable(lookup):
@@ -1422,9 +1420,7 @@ class ExecutionEngine:
                 occurred_at=now,
             )
 
-    def _reconcile_unknown(
-        self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime
-    ) -> int:
+    def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
         # Never hold a database transaction while querying the venue.
         with self._engine.connect() as conn:
             rows = (
@@ -1604,9 +1600,7 @@ class ExecutionEngine:
             resolved += 1
         return resolved
 
-    def _reconcile_fills(
-        self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime
-    ) -> int:
+    def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
         """Reconcile authoritative individual executions and terminal order states."""
         issues: list[ReconIssue] = []
         venue_by_client = {item.client_order_id: item for item in venue_open}
@@ -1645,7 +1639,11 @@ class ExecutionEngine:
                                 account_id=account_id,
                                 subject_id=str(order_id),
                                 severity="P1",
-                                detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                                detail={
+                                    "order_id": str(order_id),
+                                    "client_order_id": key,
+                                    "error": str(exc),
+                                },
                             )
                         )
                         continue
