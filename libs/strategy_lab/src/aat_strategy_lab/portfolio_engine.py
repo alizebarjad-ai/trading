@@ -110,7 +110,8 @@ def run_portfolio_backtest(
         rows = state["bars"]
         if idx < len(rows) and rows[idx].ts == ts and at_open:
             return float(rows[idx].open)
-        return state["last_close"]
+        last_close = state["last_close"]
+        return float(last_close) if last_close is not None else None
 
     def marked_equity(ts: datetime, *, at_open: bool) -> float:
         value = cash_equity
