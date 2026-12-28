@@ -106,11 +106,8 @@ def compute_metrics(
     else:
         cvar_95 = 0.0
     worst_trade = min((t.pnl_pct_equity for t in trades), default=0.0)
-    ordered_trades = sorted(trades, key=lambda trade: (trade.exit_ts, trade.entry_ts, trade.symbol))
     regimes = sorted({t.regime for t in trades})
-    regime_cycles = sum(
-        1 for i, trade in enumerate(ordered_trades) if i == 0 or trade.regime != ordered_trades[i - 1].regime
-    )
+    regime_cycles = len(regimes)
     return {
         "total_return": total_return,
         "cagr": cagr,
