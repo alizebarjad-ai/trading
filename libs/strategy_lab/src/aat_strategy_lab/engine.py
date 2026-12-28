@@ -233,8 +233,7 @@ def _run_symbol(
                 unrealized = position.qty * (position.entry_price - c)
             elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
             accrued_financing = (
-                position.qty * position.entry_price
-                * position.daily_financing_bps / 10000.0 * elapsed_days
+                position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
             )
             mark += unrealized - accrued_financing
 
