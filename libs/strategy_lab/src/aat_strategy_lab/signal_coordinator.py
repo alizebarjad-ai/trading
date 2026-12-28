@@ -439,7 +439,9 @@ class SignalCoordinator:
                 reason="missing intent hash",
             )
             self._results.append(res)
-            self._audit_event("signal.decision_invalid", {"signal_id": signal.signal_id, "error": "missing intent hash"})
+            self._audit_event(
+                "signal.decision_invalid", {"signal_id": signal.signal_id, "error": "missing intent hash"}
+            )
             return res
         if decision.intent_hash != trade_intent_hash(intent):
             self._release(signal.signal_id)
