@@ -330,7 +330,7 @@ def run_backtest(
             total += last_value[symbol]
         aggregated.append((ts, total))
     all_trades.sort(key=lambda t: (t.exit_ts, t.symbol))
-    metrics = compute_metrics(aggregated, all_trades, initial_equity)
+    metrics = compute_metrics(aggregated, all_trades, initial_equity, asset_class=cost_model.asset_class)
     start = aggregated[0][0]
     end = aggregated[-1][0]
     if not data_version:
