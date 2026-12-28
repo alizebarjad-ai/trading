@@ -76,7 +76,7 @@ def run_sensitivity(
                     "positive": positive,
                 }
             )
-    passed = bool(base_exp > 0 and all_positive and not cliff)
+    passed = bool(base_exp > 0 and variations and all_positive and not cliff)
     return {
         "base_expectancy": base_exp,
         "variations": variations,
@@ -84,4 +84,5 @@ def run_sensitivity(
         "cliff": cliff,
         "max_drop": max_drop,
         "passed": passed,
+        "status": "valid" if variations else "insufficient_data",
     }
