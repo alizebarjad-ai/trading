@@ -316,6 +316,8 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         status, data = self._request(
             "POST", f"/v3/accounts/{self._account_id}/orders", headers=self._headers(), body=body
         )
+        if status >= 500:
+            raise VenueAPIError(f"oanda submit outcome unknown HTTP {status}: {data}")
         if status >= 400:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=f"HTTP_{status}")
         order = data.get("orderFillTransaction") or data.get("orderCreateTransaction") or {}
