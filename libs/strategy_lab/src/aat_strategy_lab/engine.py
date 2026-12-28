@@ -229,9 +229,15 @@ def _run_symbol(
         mark = equity
         if position is not None:
             if position.side == "long":
-                mark += position.qty * (c - position.entry_price)
+                unrealized = position.qty * (c - position.entry_price)
             else:
-                mark += position.qty * (position.entry_price - c)
+                unrealized = position.qty * (position.entry_price - c)
+            elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+            accrued_financing = (
+                position.qty * position.entry_price
+                * position.daily_financing_bps / 10000.0 * elapsed_days
+            )
+            mark += unrealized - accrued_financing
 
         # 5) strategy sees only history up to the current bar (inclusive close).
         ctx: dict[str, Any] = {
