@@ -183,6 +183,49 @@ def test_get_order_filled_via_transaction_history() -> None:
     assert view.avg_filled_price == Decimal("1.09000")
 
 
+def test_get_order_aggregates_multiple_partial_fills_by_actual_units() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "pendingOrders" in req.full_url:
+            return _resp({"orders": []})
+        return _resp(
+            {
+                "transactions": [
+                    {
+                        "id": "30",
+                        "type": "ORDER_CREATE",
+                        "orderID": "O-30",
+                        "instrument": "EUR_USD",
+                        "units": "10000",
+                        "clientExtensions": {"id": "cid-30"},
+                    },
+                    {
+                        "id": "31",
+                        "type": "ORDER_FILL",
+                        "orderID": "O-30",
+                        "units": "4000",
+                        "price": "1.10000",
+                    },
+                    {
+                        "id": "32",
+                        "type": "ORDER_FILL",
+                        "orderID": "O-30",
+                        "units": "2000",
+                        "price": "1.20000",
+                    },
+                ]
+            }
+        )
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        view = adapter.get_order("cid-30", now=NOW)
+    assert view is not None
+    assert view.state == "PARTIALLY_FILLED"
+    assert view.filled_quantity == Decimal("0.06")
+    assert view.avg_filled_price == Decimal("1.133333333333333333333333333")
+
+
 def test_get_order_returns_none_when_not_found() -> None:
     adapter = _make_adapter()
 
