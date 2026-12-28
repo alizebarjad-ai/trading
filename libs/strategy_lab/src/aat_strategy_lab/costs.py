@@ -26,6 +26,26 @@ class CostModel:
     latency_bars: int = 0
     reference_participation: float = 0.01
 
+    def __post_init__(self) -> None:
+        numeric = (
+            self.spread_bps, self.commission_bps, self.slippage_base_bps,
+            self.slippage_k_sqrt, self.funding_bps_per_day, self.swap_bps_per_day,
+            self.reference_participation,
+        )
+        if not all(math.isfinite(float(value)) for value in numeric):
+            raise CostModelError("cost model values must be finite")
+        if min(self.spread_bps, self.commission_bps, self.slippage_base_bps, self.slippage_k_sqrt) < 0:
+            raise CostModelError("spread, commission and slippage costs cannot be negative")
+        if self.reference_participation < 0 or self.latency_bars < 0:
+            raise CostModelError("participation and latency must be non-negative")
+        if self.funding_bps_per_day != 0 and self.swap_bps_per_day != 0:
+            raise CostModelError("configure either funding_bps_per_day or swap_bps_per_day, not both")
+
+    @property
+    def daily_financing_bps(self) -> float:
+        """Daily financing charge; negative swap values represent credits."""
+        return self.swap_bps_per_day if self.swap_bps_per_day != 0 else self.funding_bps_per_day
+
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
 
