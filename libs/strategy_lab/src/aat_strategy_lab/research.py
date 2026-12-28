@@ -278,6 +278,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         n_trials=config.trials,
         seed=config.seed,
         initial_equity=config.initial_equity,
+        strategy_family=family,
     )
     best_params = opt.best_params
     if config.persist:

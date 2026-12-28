@@ -103,6 +103,8 @@ def _run_symbol(
     allocation: float,
     *,
     max_dd_halt: float,
+    strategy_id: str,
+    strategy_version: int,
     fx_rate: float = 1.0,
 ) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
     state: dict[str, Any] = {}
