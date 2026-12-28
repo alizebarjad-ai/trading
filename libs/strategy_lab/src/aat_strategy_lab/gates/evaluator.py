@@ -134,6 +134,7 @@ def evaluate_gates(
         {"net_return": net_return, "profit_factor": pf},
         {"min_net_return": p["min_net_return"], "min_profit_factor": p["min_profit_factor"]},
         evidence,
+        status="insufficient_data" if oos_trades_n == 0 else None,
     )
 
     sharpe = float(oos_metrics.get("sharpe", 0.0))
@@ -146,6 +147,7 @@ def evaluate_gates(
         {"sharpe": sharpe, "sortino": sortino, "calmar": calmar},
         {"min_sharpe": p["min_sharpe"], "min_sortino": p["min_sortino"], "min_calmar": p["min_calmar"]},
         evidence,
+        status="insufficient_data" if oos_trades_n == 0 or data_years <= 0 else None,
     )
 
     max_dd = float(oos_metrics.get("max_drawdown", 0.0))
@@ -155,6 +157,7 @@ def evaluate_gates(
         {"max_drawdown": max_dd, "train_max_drawdown": train_dd},
         {"max_drawdown": p["max_drawdown"], "max_dd_vs_train": p["max_dd_vs_train"]},
         evidence,
+        status="insufficient_data" if train_trades == 0 or oos_trades_n == 0 else None,
     )
 
     wfo_eff = float(walk_forward.get("efficiency", 0.0))
@@ -217,7 +220,7 @@ def evaluate_gates(
         {"max_asset_share": conc["max_asset_share"], "max_year_share": conc["max_year_share"]},
         conc["threshold"],
         evidence,
-        status="insufficient_data" if not oos_trades else None,
+        status="insufficient_data" if not oos_trades or len({trade.year for trade in oos_trades}) < 2 else None,
     )
 
     cvar = float(oos_metrics.get("cvar_95", 0.0))
@@ -228,6 +231,7 @@ def evaluate_gates(
         {"cvar_95": cvar, "worst_trade_pnl_pct": worst_trade},
         {"cvar_95_min": -p["cvar_95_max"], "worst_trade_min": -worst_limit},
         evidence,
+        status="insufficient_data" if oos_trades_n == 0 else None,
     )
 
     regime = evaluate_regime_stability(
