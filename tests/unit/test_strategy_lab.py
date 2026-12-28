@@ -115,6 +115,37 @@ def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
         run_backtest({"AAA": make_bars(60)}, "class TradingStrategy: pass", {}, None)  # type: ignore[arg-type]
 
 
+def test_position_sizing_includes_contract_size_and_cost_buffer() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    params = {**params, "risk_per_trade": 0.01}
+    base = dict(
+        venue="test",
+        asset_class="equity",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100.0,
+        lot_step=0.01,
+    )
+    no_cost = run_backtest({"AAA": bars}, source, params, CostModel(**base))
+    with_cost = run_backtest(
+        {"AAA": bars},
+        source,
+        params,
+        CostModel(**{**base, "spread_bps": 20.0, "commission_bps": 2.0}),
+    )
+    assert no_cost.trades and with_cost.trades
+    assert all(trade.qty >= 0.01 for trade in no_cost.trades + with_cost.trades)
+    # The wider cost buffer must not increase the position size at the same signal.
+    no_cost_entries = {trade.entry_ts: trade.qty for trade in no_cost.trades}
+    with_cost_entries = {trade.entry_ts: trade.qty for trade in with_cost.trades}
+    common = no_cost_entries.keys() & with_cost_entries.keys()
+    assert common
+    assert all(with_cost_entries[ts] <= no_cost_entries[ts] for ts in common)
+
+
 def test_forex_backtest_requires_explicit_fx_conversion() -> None:
     bars = make_bars(80)
     source, params, _ = breakout_source()

@@ -233,11 +233,20 @@ def _run_symbol(
             qty = 0.0
             if not daily_loss_breached and entry_price > 0 and stop_distance > 0 and equity > 0:
                 try:
+                    # Budget the expected round-trip execution costs inside the
+                    # risk amount. The protective stop remains at its strategy
+                    # price; only the sizing distance is widened for costs.
+                    effective_distance = stop_distance + (entry_price * cost_rate * 2.0)
+                    sizing_stop = (
+                        entry_price - effective_distance
+                        if sig["direction"] == "long"
+                        else entry_price + effective_distance
+                    )
                     q = position_size(
                         equity=Decimal(str(equity)),
                         risk_pct=Decimal(str(risk_per_trade * 100.0)),
                         entry_price=Decimal(str(entry_price)),
-                        stop_price=Decimal(str(stop)),
+                        stop_price=Decimal(str(sizing_stop)),
                         contract_size=Decimal(str(contract_size)),
                         lot_step=Decimal(str(lot_step)),
                         fx_rate_quote_to_base=Decimal(str(fx)),
@@ -245,14 +254,17 @@ def _run_symbol(
                     qty = float(q)
                 except Exception:
                     qty = 0.0
-                # Buying-power cap.
-                if entry_price > 0:
-                    qty = min(qty, equity / entry_price)
-                # lot_step floor already applied; enforce min_volume.
-                if min_volume > 0 and qty > 0 and qty < min_volume:
-                    qty = 0.0
+                # Cash-only buying-power cap in account currency. Quantity is
+                # expressed in lots/units and contract_size must be included.
+                notional_per_unit = entry_price * contract_size * fx
+                if notional_per_unit > 0:
+                    qty = min(qty, equity / notional_per_unit)
+                # Enforce volume bounds without violating lot_step.
                 if max_volume > 0 and qty > max_volume:
                     qty = max_volume
+                qty = math.floor((qty + 1e-12) / lot_step) * lot_step
+                if min_volume > 0 and qty > 0 and qty < min_volume:
+                    qty = 0.0
                 # Open-risk cap.
                 new_open_risk = qty * stop_distance * contract_size * fx
                 if max_open_risk_pct > 0 and (open_risk_total + new_open_risk) > (
