@@ -52,7 +52,10 @@ def test_golden_backtest_fingerprint() -> None:
         "actual_fingerprint": actual_fingerprint,
         "num_trades": result.metrics["num_trades"],
         "total_return": result.metrics["total_return"],
-        "metrics": {\n            key: result.metrics[key]\n            for key in ("num_trades", "total_return", "sharpe", "profit_factor", "win_rate", "max_drawdown", "expectancy")\n        },
+        "metrics": {
+            key: result.metrics[key]
+            for key in ("num_trades", "total_return", "sharpe", "profit_factor", "win_rate", "max_drawdown", "expectancy")
+        },
     }
     assert result.metrics["num_trades"] == expected["num_trades"]
     assert round(float(result.metrics["total_return"]), 6) == expected["total_return"]
