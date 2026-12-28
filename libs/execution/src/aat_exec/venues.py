@@ -12,7 +12,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -763,6 +763,68 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
             if not cursor:
                 break
         return None
+
+    def executions(self, client_order_id: str) -> tuple[VenueFill, ...]:
+        """Return every authoritative Bybit execution for a stable orderLinkId."""
+        order = self.get_order(client_order_id)
+        if order is None:
+            return ()
+        query_base = f"category=linear&orderId={urllib.parse.quote(order.venue_order_id, safe='')}"
+        cursor = ""
+        executions: list[VenueFill] = []
+        seen: set[str] = set()
+        while True:
+            query = f"{query_base}&limit=100"
+            if cursor:
+                query += f"&cursor={urllib.parse.quote(cursor, safe='')}"
+            headers = self._sign(query)
+            status, data = self._request("GET", f"/v5/execution/list?{query}", headers=headers)
+            if status >= 400:
+                raise VenueAPIError(f"bybit executions HTTP {status}: {data}")
+            if not isinstance(data, dict) or data.get("retCode", 0) != 0:
+                detail = data.get("retMsg") if isinstance(data, dict) else data
+                raise VenueAPIError(f"bybit executions error: {detail}")
+            result = data.get("result", {}) or {}
+            for item in result.get("list", []) or []:
+                fill_id = str(item.get("execId", "")).strip()
+                if not fill_id or fill_id in seen:
+                    continue
+                try:
+                    quantity = Decimal(str(item["execQty"]))
+                    price = Decimal(str(item["execPrice"]))
+                    fee = Decimal(str(item.get("execFee", "0") or "0"))
+                    timestamp_ms = int(str(item["execTime"]))
+                except (KeyError, ArithmeticError, TypeError, ValueError) as exc:
+                    raise VenueAPIError(
+                        f"bybit execution history has incomplete fields for order {order.venue_order_id}"
+                    ) from exc
+                if (
+                    not quantity.is_finite()
+                    or quantity <= 0
+                    or not price.is_finite()
+                    or price <= 0
+                    or not fee.is_finite()
+                    or fee < 0
+                    or timestamp_ms <= 0
+                ):
+                    raise VenueAPIError(
+                        f"bybit execution history has invalid values for order {order.venue_order_id}"
+                    )
+                seen.add(fill_id)
+                executions.append(
+                    VenueFill(
+                        venue_fill_id=fill_id,
+                        quantity=quantity,
+                        price=price,
+                        fee=fee,
+                        fee_currency=str(item.get("feeCurrency") or "USDT"),
+                        filled_at=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
+                    )
+                )
+            cursor = str(result.get("nextPageCursor", "") or "")
+            if not cursor:
+                break
+        return tuple(sorted(executions, key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id)))
 
     @staticmethod
     def _canonical_linear_symbol(broker_symbol: str) -> str:
