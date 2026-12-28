@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 from uuid import uuid4
 
 from aat_risk.rules import Evaluation
@@ -10,9 +11,9 @@ from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
 
 
-def _evaluate(**overrides: object) -> Evaluation:
+def _evaluate(**overrides: Any) -> Evaluation:
     ts = datetime(2026, 12, 1, tzinfo=UTC)
-    args: dict[str, object] = {
+    args: dict[str, Any] = {
         "symbol": "EUR-USD",
         "signal": {
             "direction": "long",
@@ -47,7 +48,7 @@ def _evaluate(**overrides: object) -> Evaluation:
         "allowed_symbols": ("EUR-USD",),
     }
     args.update(overrides)
-    return evaluate_backtest_entry(**args)  # type: ignore[arg-type]
+    return evaluate_backtest_entry(**args)
 
 
 def test_backtest_risk_kernel_enforces_hard_per_trade_risk_floor() -> None:
