@@ -6,7 +6,13 @@ from decimal import Decimal
 from uuid import uuid4
 
 from aat_exec.adapter import VenueOrderView, VenuePositionView
-from aat_exec.reconcile import OrderMirror, PositionMirror, diff_open_orders, diff_positions
+from aat_exec.reconcile import (
+    OrderMirror,
+    PositionMirror,
+    diff_open_orders,
+    diff_positions,
+    is_unfilled_acknowledged_match,
+)
 
 
 def test_matching_orders_and_positions_have_no_issues() -> None:
@@ -102,8 +108,6 @@ def test_position_mismatches() -> None:
 
 
 def test_unknown_submit_resolution_requires_exact_open_unfilled_match() -> None:
-    from aat_exec.reconcile import is_unfilled_acknowledged_match
-
     base = VenueOrderView(
         client_order_id="client-1",
         venue_order_id="venue-1",
