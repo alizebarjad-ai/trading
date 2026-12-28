@@ -1,0 +1,416 @@
+"""Timestamp-synchronized shared-account portfolio backtest.
+
+The module is intentionally isolated from the single-symbol engine path. It
+uses one cash/equity balance, one drawdown state and one open-risk budget across
+all symbols. Events at equal timestamps are processed in lexical symbol order;
+that tie-break is deterministic and is part of the execution contract.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from aat_core.sizing import position_size
+from aat_data.canonical import Bar, bars_data_version
+from aat_strategy_lab.costs import CostModel
+from aat_strategy_lab.metrics import compute_metrics
+from aat_strategy_lab.models import BacktestResult, Trade
+from aat_strategy_lab.sandbox import instantiate_strategy
+
+
+def run_portfolio_backtest(
+    bars_by_symbol: dict[str, list[Bar]],
+    strategy_code: str,
+    params: dict[str, Any],
+    cost_model: CostModel,
+    *,
+    initial_equity: float,
+    data_version: str,
+    strategy_id: str,
+    version: int,
+    max_dd_halt: float,
+    fx_rate: float | dict[str, float] | None,
+) -> BacktestResult:
+    # Import at call time: engine.py delegates here only for multi-symbol runs.
+    from aat_strategy_lab.engine import _Position, _validate_signal, classify_regime
+
+    symbols = sorted(symbol for symbol, rows in bars_by_symbol.items() if rows)
+    if len(symbols) < 2:
+        raise ValueError("portfolio engine requires at least two non-empty symbols")
+    if not math.isfinite(initial_equity) or initial_equity <= 0:
+        raise ValueError("initial_equity must be finite and positive")
+
+    normalized: dict[str, list[Bar]] = {}
+    fx_by_symbol: dict[str, float] = {}
+    for symbol in symbols:
+        rows = sorted(bars_by_symbol[symbol], key=lambda bar: bar.ts)
+        if any(rows[i].ts >= rows[i + 1].ts for i in range(len(rows) - 1)):
+            raise ValueError(f"bars for {symbol} must have unique, increasing timestamps")
+        normalized[symbol] = rows
+        if isinstance(fx_rate, dict):
+            if symbol not in fx_rate:
+                raise ValueError(f"missing quote-to-account FX rate for {symbol}")
+            rate = float(fx_rate[symbol])
+        elif fx_rate is None:
+            rate = 1.0
+        else:
+            rate = float(fx_rate)
+        if not math.isfinite(rate) or rate <= 0:
+            raise ValueError(f"FX conversion rate for {symbol} must be finite and positive")
+        fx_by_symbol[symbol] = rate
+
+    cost_rate = cost_model.one_way_bps() / 10000.0
+    contract_size = float(cost_model.contract_size)
+    lot_step = float(cost_model.lot_step)
+    min_volume = float(cost_model.min_volume)
+    max_volume = float(cost_model.max_volume)
+    risk_per_trade = float(params.get("risk_per_trade", 0.01))
+    daily_loss_limit_pct = float(params.get("daily_loss_limit_pct", 0.0) or 0.0)
+    max_open_risk_pct = float(params.get("max_open_risk_pct", 0.0) or 0.0)
+    kill_switch = bool(params.get("kill_switch", False))
+
+    runtime: dict[str, dict[str, Any]] = {}
+    all_timestamps: set[datetime] = set()
+    for symbol in symbols:
+        rows = normalized[symbol]
+        all_timestamps.update(bar.ts for bar in rows)
+        runtime[symbol] = {
+            "bars": rows,
+            "index": 0,
+            "strategy": instantiate_strategy(strategy_code, params),
+            "state": {},
+            "position": None,
+            "pending_entry": None,
+            "pending_exit": None,
+            "last_close": None,
+            "closes": [],
+            "highs": [],
+            "lows": [],
+            "opens": [],
+            "volumes": [],
+            "timestamps": [],
+        }
+
+    cash_equity = initial_equity
+    peak_equity = initial_equity
+    halted = False
+    trades: list[Trade] = []
+    equity_curve: list[tuple[datetime, float]] = []
+    daily_start_equity: dict[date, float] = {}
+    daily_realized: dict[date, float] = {}
+
+    def mark_price(symbol: str, ts: datetime, *, at_open: bool) -> float | None:
+        state = runtime[symbol]
+        idx = state["index"]
+        rows = state["bars"]
+        if idx < len(rows) and rows[idx].ts == ts and at_open:
+            return float(rows[idx].open)
+        return state["last_close"]
+
+    def marked_equity(ts: datetime, *, at_open: bool) -> float:
+        value = cash_equity
+        for symbol in symbols:
+            position = runtime[symbol]["position"]
+            if position is None:
+                continue
+            mark = mark_price(symbol, ts, at_open=at_open)
+            if mark is None:
+                continue
+            quote_pnl = (
+                position.qty * (mark - position.entry_price)
+                if position.side == "long"
+                else position.qty * (position.entry_price - mark)
+            )
+            elapsed = max((ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+            financing = (
+                position.qty
+                * position.entry_price
+                * position.daily_financing_bps
+                / 10000.0
+                * elapsed
+            )
+            value += (quote_pnl - financing) * position.fx_rate
+        return value
+
+    def gross_exposure(ts: datetime) -> float:
+        total = 0.0
+        for symbol in symbols:
+            position = runtime[symbol]["position"]
+            if position is None:
+                continue
+            mark = mark_price(symbol, ts, at_open=True)
+            if mark is not None:
+                total += abs(position.qty * mark * contract_size * position.fx_rate)
+        return total
+
+    def open_risk() -> float:
+        return sum(
+            float(state["position"].open_risk)
+            for state in runtime.values()
+            if state["position"] is not None
+        )
+
+    def close_position(symbol: str, bar: Bar, raw_price: float, reason: str) -> None:
+        nonlocal cash_equity
+        state = runtime[symbol]
+        position = state["position"]
+        if position is None:
+            return
+        if position.side == "long":
+            exit_price = raw_price * (1.0 - cost_rate)
+            pnl_quote = position.qty * (exit_price - position.entry_price)
+        else:
+            exit_price = raw_price * (1.0 + cost_rate)
+            pnl_quote = position.qty * (position.entry_price - exit_price)
+        elapsed = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+        financing = (
+            position.qty
+            * position.entry_price
+            * position.daily_financing_bps
+            / 10000.0
+            * elapsed
+        )
+        pnl = (pnl_quote - financing) * position.fx_rate
+        cash_equity += pnl
+        day = bar.ts.date()
+        daily_realized[day] = daily_realized.get(day, 0.0) + pnl
+        held = int(state["index"])
+        trades.append(
+            Trade(
+                symbol=symbol,
+                side=position.side,
+                entry_ts=position.entry_ts,
+                exit_ts=bar.ts,
+                entry_price=position.entry_price,
+                exit_price=exit_price,
+                qty=position.qty,
+                fx_rate=position.fx_rate,
+                pnl=pnl,
+                return_pct=pnl / position.entry_equity if position.entry_equity > 0 else 0.0,
+                pnl_pct_equity=pnl / position.entry_equity if position.entry_equity > 0 else 0.0,
+                bars_held=held - position.entry_index,
+                exit_reason=reason,
+                regime=position.regime,
+                year=bar.ts.year,
+            )
+        )
+        state["position"] = None
+
+    for ts in sorted(all_timestamps):
+        active: list[str] = []
+        # Load only bars actually available at this event time. No synthetic bars
+        # are inserted for symbols that did not trade at this timestamp.
+        for symbol in symbols:
+            state = runtime[symbol]
+            idx = state["index"]
+            rows = state["bars"]
+            if idx >= len(rows) or rows[idx].ts != ts:
+                continue
+            bar = rows[idx]
+            active.append(symbol)
+            state["closes"].append(float(bar.close))
+            state["highs"].append(float(bar.high))
+            state["lows"].append(float(bar.low))
+            state["opens"].append(float(bar.open))
+            state["volumes"].append(float(bar.volume or 0.0))
+            state["timestamps"].append(bar.ts.timestamp())
+            day = ts.date()
+            daily_start_equity.setdefault(day, marked_equity(ts, at_open=True))
+
+        # Exit orders execute before new entries at a shared timestamp.
+        for symbol in active:
+            state = runtime[symbol]
+            bar = state["bars"][state["index"]]
+            if state["pending_exit"] is not None and state["position"] is not None:
+                close_position(symbol, bar, float(bar.open), str(state["pending_exit"]))
+                state["pending_exit"] = None
+
+        # Entries share one account balance, cash reserve and open-risk budget.
+        # Lexical symbol order is the deterministic tie-break for simultaneous signals.
+        for symbol in active:
+            state = runtime[symbol]
+            bar = state["bars"][state["index"]]
+            signal = state["pending_entry"]
+            if signal is None or state["position"] is not None:
+                continue
+            if halted or kill_switch:
+                state["pending_entry"] = None
+                continue
+            entry_raw = float(bar.open)
+            if entry_raw <= 0:
+                state["pending_entry"] = None
+                continue
+            if signal["direction"] == "long":
+                entry_price = entry_raw * (1.0 + cost_rate)
+            else:
+                entry_price = entry_raw * (1.0 - cost_rate)
+            account_equity = marked_equity(ts, at_open=True)
+            day_start = daily_start_equity[ts.date()]
+            daily_limit = day_start * daily_loss_limit_pct / 100.0
+            daily_breached = (
+                daily_loss_limit_pct > 0
+                and account_equity <= day_start - daily_limit
+            )
+            qty = 0.0
+            rate = fx_by_symbol[symbol]
+            if not daily_breached and account_equity > 0:
+                effective_distance = signal["stop_distance"] + entry_price * cost_rate * 2.0
+                sizing_stop = (
+                    entry_price - effective_distance
+                    if signal["direction"] == "long"
+                    else entry_price + effective_distance
+                )
+                try:
+                    sized = position_size(
+                        equity=Decimal(str(account_equity)),
+                        risk_pct=Decimal(str(risk_per_trade * 100.0)),
+                        entry_price=Decimal(str(entry_price)),
+                        stop_price=Decimal(str(sizing_stop)),
+                        contract_size=Decimal(str(contract_size)),
+                        lot_step=Decimal(str(lot_step)),
+                        fx_rate_quote_to_base=Decimal(str(rate)),
+                    )
+                    qty = float(sized)
+                except (ArithmeticError, ValueError):
+                    qty = 0.0
+                notional_per_unit = entry_price * contract_size * rate
+                available_cash = max(0.0, account_equity - gross_exposure(ts))
+                if notional_per_unit > 0:
+                    qty = min(qty, available_cash / notional_per_unit)
+                if max_volume > 0:
+                    qty = min(qty, max_volume)
+                qty = math.floor((qty + 1e-12) / lot_step) * lot_step
+                if min_volume > 0 and 0 < qty < min_volume:
+                    qty = 0.0
+                proposed_risk = qty * signal["stop_distance"] * contract_size * rate
+                if (
+                    max_open_risk_pct > 0
+                    and open_risk() + proposed_risk > account_equity * max_open_risk_pct / 100.0
+                ):
+                    qty = 0.0
+            if qty > 0:
+                stop = (
+                    entry_price - signal["stop_distance"]
+                    if signal["direction"] == "long"
+                    else entry_price + signal["stop_distance"]
+                )
+                tp_distance = signal["take_profit_distance"]
+                tp = None
+                if tp_distance is not None:
+                    tp = (
+                        entry_price + tp_distance
+                        if signal["direction"] == "long"
+                        else entry_price - tp_distance
+                    )
+                risk_value = qty * signal["stop_distance"] * contract_size * rate
+                state["position"] = _Position(
+                    side=signal["direction"],
+                    entry_price=entry_price,
+                    qty=qty,
+                    stop=stop,
+                    take_profit=tp,
+                    entry_index=state["index"],
+                    entry_ts=ts,
+                    entry_equity=account_equity,
+                    regime=classify_regime(state["closes"], len(state["closes"]) - 1),
+                    daily_financing_bps=cost_model.daily_financing_bps,
+                    fx_rate=rate,
+                    open_risk=risk_value,
+                )
+            state["pending_entry"] = None
+
+        # Intrabar stop/target processing follows the same conservative stop-first rule.
+        for symbol in active:
+            state = runtime[symbol]
+            bar = state["bars"][state["index"]]
+            position = state["position"]
+            if position is not None:
+                high, low, opening = float(bar.high), float(bar.low), float(bar.open)
+                if position.side == "long":
+                    if low <= position.stop:
+                        close_position(symbol, bar, opening if opening < position.stop else position.stop, "stop")
+                    elif position.take_profit is not None and high >= position.take_profit:
+                        close_position(
+                            symbol, bar, opening if opening > position.take_profit else position.take_profit,
+                            "take_profit",
+                        )
+                else:
+                    if high >= position.stop:
+                        close_position(symbol, bar, opening if opening > position.stop else position.stop, "stop")
+                    elif position.take_profit is not None and low <= position.take_profit:
+                        close_position(
+                            symbol, bar, opening if opening < position.take_profit else position.take_profit,
+                            "take_profit",
+                        )
+
+        # Strategies receive their own symbol history, after this bar has closed.
+        for symbol in active:
+            state = runtime[symbol]
+            bar = state["bars"][state["index"]]
+            state["last_close"] = float(bar.close)
+            context = {
+                "symbol": symbol,
+                "index": state["index"],
+                "closes": state["closes"],
+                "highs": state["highs"],
+                "lows": state["lows"],
+                "opens": state["opens"],
+                "volumes": state["volumes"],
+                "timestamps": state["timestamps"],
+                "state": state["state"],
+                "in_position": state["position"] is not None,
+                "side": state["position"].side if state["position"] is not None else None,
+                "bars_held": (
+                    state["index"] - state["position"].entry_index
+                    if state["position"] is not None else 0
+                ),
+            }
+            raw_signal = state["strategy"].on_bar(context)
+            if raw_signal is not None and state["position"] is None and not halted:
+                state["pending_entry"] = _validate_signal(raw_signal)
+            if state["position"] is not None:
+                raw_exit = state["strategy"].on_position(context)
+                if raw_exit is not None:
+                    if not isinstance(raw_exit, dict) or raw_exit.get("action") != "exit":
+                        raise ValueError("on_position must return {'action': 'exit', ...} or None")
+                    state["pending_exit"] = str(raw_exit.get("reason", "signal"))
+
+            state["index"] += 1
+            if state["index"] == len(state["bars"]) and state["position"] is not None:
+                close_position(symbol, bar, float(bar.close), "end")
+
+        mark = marked_equity(ts, at_open=False)
+        if mark > peak_equity:
+            peak_equity = mark
+        if peak_equity > 0 and (peak_equity - mark) / peak_equity >= max_dd_halt:
+            halted = True
+        equity_curve.append((ts, mark))
+
+    trades.sort(key=lambda trade: (trade.exit_ts, trade.entry_ts, trade.symbol))
+    code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
+    if not data_version:
+        digest = hashlib.sha256()
+        for symbol in symbols:
+            digest.update(symbol.encode())
+            digest.update(bars_data_version(normalized[symbol]).encode())
+        data_version = digest.hexdigest()[:32]
+    metrics = compute_metrics(equity_curve, trades, initial_equity, asset_class=cost_model.asset_class)
+    return BacktestResult(
+        trades=trades,
+        equity_curve=equity_curve,
+        metrics=metrics,
+        data_version=data_version,
+        symbols=symbols,
+        start=equity_curve[0][0],
+        end=equity_curve[-1][0],
+        cost_model=cost_model.as_dict(),
+        params=dict(params),
+        halted=halted,
+        initial_equity=initial_equity,
+        code_hash=code_hash,
+    )
