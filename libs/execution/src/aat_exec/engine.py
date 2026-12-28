@@ -1351,7 +1351,9 @@ class ExecutionEngine:
             summary["issues"] += self._record_issues(account_id, venue, issues, now=now)
         return summary
 
-    def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
+    def _reconcile_unknown(
+        self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime
+    ) -> int:
         # Read candidate rows first, then release the DB connection before any
         # venue lookup. Network calls must never hold database transactions/locks.
         with self._engine.connect() as conn:
@@ -1413,7 +1415,8 @@ class ExecutionEngine:
             ):
                 issue_type = (
                     "UNKNOWN_SUBMIT_INSTRUMENT_MISMATCH"
-                    if match.symbol != str(r["symbol"]) or match.quantity != Decimal(str(r["quantity"]))
+                    if match.symbol != str(r["symbol"])
+                    or match.quantity != Decimal(str(r["quantity"]))
                     else "UNKNOWN_SUBMIT_REQUIRES_EXECUTION_RECONCILIATION"
                 )
                 self._record_issues(
@@ -1466,7 +1469,9 @@ class ExecutionEngine:
             resolved += 1
         return resolved
 
-    def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
+    def _reconcile_fills(
+        self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime
+    ) -> int:
         """Flag fill/terminal gaps without fabricating executions from average prices.
 
         VenueOrderView exposes cumulative quantity and average price, not the
@@ -1510,7 +1515,11 @@ class ExecutionEngine:
                                 account_id=account_id,
                                 subject_id=str(order_id),
                                 severity="P1",
-                                detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                                detail={
+                                    "order_id": str(order_id),
+                                    "client_order_id": key,
+                                    "error": str(exc),
+                                },
                             )
                         )
                         continue
@@ -1531,7 +1540,9 @@ class ExecutionEngine:
                             "db_filled_quantity": str(db_filled),
                             "venue_cumulative_filled_quantity": str(venue_filled),
                             "venue_average_fill_price": (
-                                str(match.avg_filled_price) if match.avg_filled_price is not None else None
+                                str(match.avg_filled_price)
+                                if match.avg_filled_price is not None
+                                else None
                             ),
                             "required_action": "fetch authoritative individual executions before applying fills",
                         },
