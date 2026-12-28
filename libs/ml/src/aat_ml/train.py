@@ -84,7 +84,21 @@ def train_symbol(
             instrument_id=instrument_id,
             timeframe=timeframe,
         )
-        # HMM is a candidate only; it is never force-activated past the gate.
+        hmm_metrics = {
+            "n_obs": hmm.n_obs,
+            "state_to_regime": hmm.params.get("state_to_regime", {}),
+        }
+        save_evaluation(
+            engine,
+            model_id=rec.model_id,
+            metrics=hmm_metrics,
+            report={"params": hmm.params},
+            n_train=hmm.n_obs,
+            n_calibration=None,
+            n_test=None,
+        )
+        if passes_acceptance_gate(hmm_metrics):
+            activate_model(engine, model_id=rec.model_id, metrics=hmm_metrics)
         entry["regime_hmm"] = {
             "model_id": rec.model_id,
             "version": rec.version,

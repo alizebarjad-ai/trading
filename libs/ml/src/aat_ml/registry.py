@@ -222,6 +222,52 @@ def passes_acceptance_gate(metrics: dict[str, Any] | None) -> bool:
 
     if not isinstance(metrics, dict) or not metrics:
         return False
+    # HMM / regime models are evaluated on coverage and support, not Brier.
+    if not all(
+        k in metrics for k in ("brier_skill_score", "brier_calibrated", "brier_raw", "accuracy_calibrated")
+    ):
+        if "n_obs" not in metrics and "state_to_regime" not in metrics and "n_regimes" not in metrics:
+            return False
+        n_obs_raw: Any = metrics.get("n_obs")
+        n_obs: int
+        if isinstance(n_obs_raw, bool) or not isinstance(n_obs_raw, int):
+            try:
+                n_obs = int(n_obs_raw)
+            except (TypeError, ValueError):
+                return False
+        else:
+            n_obs = n_obs_raw
+        if n_obs < 100:
+            return False
+        regimes = metrics.get("state_to_regime")
+        if isinstance(regimes, dict):
+            distinct = {str(v) for v in regimes.values()}
+        else:
+            n_regimes_raw: Any = metrics.get("n_regimes")
+            try:
+                distinct_count = int(n_regimes_raw)
+            except (TypeError, ValueError):
+                return False
+            distinct = {str(i) for i in range(distinct_count)}
+        if len(distinct) < 5:
+            return False
+
+        # Finiteness check across scalar and nested dict values.
+        def _finite_hmm(value: Any) -> bool:
+            if isinstance(value, bool):
+                return True
+            if isinstance(value, (int, float)):
+                import math as _m
+
+                return _m.isfinite(float(value))
+            if isinstance(value, dict):
+                return all(_finite_hmm(v) for v in value.values())
+            if isinstance(value, (list, tuple)):
+                return all(_finite_hmm(v) for v in value)
+            return True
+
+        return _finite_hmm(metrics)
+
     required = ("brier_skill_score", "brier_calibrated", "brier_raw", "accuracy_calibrated")
     for key in required:
         if key not in metrics or metrics.get(key) is None:

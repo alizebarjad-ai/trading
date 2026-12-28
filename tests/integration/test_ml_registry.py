@@ -104,7 +104,11 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         timeframe="1d",
     )
     assert first.version == 1 and second.version == 2
-    activate_model(engine, model_id=second.model_id)
+    activate_model(
+        engine,
+        model_id=second.model_id,
+        metrics={"n_obs": hmm.n_obs, "state_to_regime": hmm.params["state_to_regime"]},
+    )
     loaded = load_active_model(engine, name="regime_hmm", instrument_id=BTC_ID, timeframe="1d")
     assert loaded is not None
     record, artifact = loaded
@@ -130,7 +134,11 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         artifact=hmm.model_bytes,
         timeframe="1d",
     )
-    activate_model(engine, model_id=glob.model_id)
+    activate_model(
+        engine,
+        model_id=glob.model_id,
+        metrics={"n_obs": hmm.n_obs, "state_to_regime": hmm.params["state_to_regime"]},
+    )
     fallback = ModelStore(engine).get_active("regime_hmm", "0194a0b1-0000-7000-8000-000000000101", "1d")
     assert fallback is not None and fallback[0].model_id == glob.model_id
     # instrument-specific still wins for BTC

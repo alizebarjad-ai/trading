@@ -277,7 +277,9 @@ def train_direction_model(
         "brier_raw": brier_raw,
         "brier_calibrated": brier_cal,
         "brier_climatology": brier_clim,
-        "brier_skill_score": round(1.0 - brier_cal / brier_clim, 6) if brier_clim > 0 else None,
+        "brier_skill_score": (
+            round(1.0 - brier_cal / brier_clim, 6) if brier_clim > 0 else (1.0 if brier_cal == 0 else 0.0)
+        ),
         "brier_per_class_raw": _brier_per_class(raw_test, y_test),
         "brier_per_class_calibrated": _brier_per_class(cal_test, y_test),
         "accuracy_raw": round(float((raw_test.argmax(axis=1) == y_test).mean()), 6),
