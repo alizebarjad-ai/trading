@@ -193,9 +193,7 @@ def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
     with pytest.raises(ValueError, match="explicit quote-to-account FX"):
         run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
     with pytest.raises(ValueError, match="missing quote-to-account FX rate"):
-        run_backtest(
-            {"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0}
-        )
+        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0})
 
 
 def test_stress_cost_model_preserves_instrument_specifications() -> None:

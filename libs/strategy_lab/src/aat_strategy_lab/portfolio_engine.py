@@ -127,13 +127,7 @@ def run_portfolio_backtest(
                 else position.qty * (position.entry_price - mark)
             )
             elapsed = max((ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
-            financing = (
-                position.qty
-                * position.entry_price
-                * position.daily_financing_bps
-                / 10000.0
-                * elapsed
-            )
+            financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
             value += (quote_pnl - financing) * position.fx_rate
         return value
 
@@ -150,9 +144,7 @@ def run_portfolio_backtest(
 
     def open_risk() -> float:
         return sum(
-            float(state["position"].open_risk)
-            for state in runtime.values()
-            if state["position"] is not None
+            float(state["position"].open_risk) for state in runtime.values() if state["position"] is not None
         )
 
     def close_position(symbol: str, bar: Bar, raw_price: float, reason: str) -> None:
@@ -168,13 +160,7 @@ def run_portfolio_backtest(
             exit_price = raw_price * (1.0 + cost_rate)
             pnl_quote = position.qty * (position.entry_price - exit_price)
         elapsed = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
-        financing = (
-            position.qty
-            * position.entry_price
-            * position.daily_financing_bps
-            / 10000.0
-            * elapsed
-        )
+        financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
         pnl = (pnl_quote - financing) * position.fx_rate
         cash_equity += pnl
         day = bar.ts.date()
@@ -252,10 +238,7 @@ def run_portfolio_backtest(
             account_equity = marked_equity(ts, at_open=True)
             day_start = daily_start_equity[ts.date()]
             daily_limit = day_start * daily_loss_limit_pct / 100.0
-            daily_breached = (
-                daily_loss_limit_pct > 0
-                and account_equity <= day_start - daily_limit
-            )
+            daily_breached = daily_loss_limit_pct > 0 and account_equity <= day_start - daily_limit
             qty = 0.0
             rate = fx_by_symbol[symbol]
             if not daily_breached and account_equity > 0:
@@ -333,18 +316,26 @@ def run_portfolio_backtest(
                 high, low, opening = float(bar.high), float(bar.low), float(bar.open)
                 if position.side == "long":
                     if low <= position.stop:
-                        close_position(symbol, bar, opening if opening < position.stop else position.stop, "stop")
+                        close_position(
+                            symbol, bar, opening if opening < position.stop else position.stop, "stop"
+                        )
                     elif position.take_profit is not None and high >= position.take_profit:
                         close_position(
-                            symbol, bar, opening if opening > position.take_profit else position.take_profit,
+                            symbol,
+                            bar,
+                            opening if opening > position.take_profit else position.take_profit,
                             "take_profit",
                         )
                 else:
                     if high >= position.stop:
-                        close_position(symbol, bar, opening if opening > position.stop else position.stop, "stop")
+                        close_position(
+                            symbol, bar, opening if opening > position.stop else position.stop, "stop"
+                        )
                     elif position.take_profit is not None and low <= position.take_profit:
                         close_position(
-                            symbol, bar, opening if opening < position.take_profit else position.take_profit,
+                            symbol,
+                            bar,
+                            opening if opening < position.take_profit else position.take_profit,
                             "take_profit",
                         )
 
@@ -366,8 +357,7 @@ def run_portfolio_backtest(
                 "in_position": state["position"] is not None,
                 "side": state["position"].side if state["position"] is not None else None,
                 "bars_held": (
-                    state["index"] - state["position"].entry_index
-                    if state["position"] is not None else 0
+                    state["index"] - state["position"].entry_index if state["position"] is not None else 0
                 ),
             }
             raw_signal = state["strategy"].on_bar(context)
