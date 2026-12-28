@@ -733,10 +733,12 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         if not self._api_key or not self._api_secret:
             return False
         try:
-            status, _data = self._request("GET", "/v5/market/time", headers={})
+            # Use an authenticated private endpoint. Public market time does not
+            # prove that credentials are valid or that this account is reachable.
+            status, data = self._request("GET", "/v5/account/info", headers=self._sign(""))
         except VenueTimeout:
             return False
-        return status < 400
+        return status < 400 and isinstance(data, dict) and data.get("retCode", 0) == 0
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         del now
