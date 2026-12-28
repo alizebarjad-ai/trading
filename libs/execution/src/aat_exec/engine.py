@@ -1283,7 +1283,7 @@ class ExecutionEngine:
             try:
                 venue_open = self._adapter.open_orders(ref)
                 venue_positions = self._adapter.positions(ref)
-            except VenueAPIError as exc:
+            except (VenueAPIError, VenueTimeout) as exc:
                 issue = ReconIssue(
                     issue_type="VENUE_API_ERROR",
                     account_id=account_id,
