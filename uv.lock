@@ -81,7 +81,6 @@ dependencies = [
 requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "aat-data", editable = "libs/data" },
-    { name = "aat-risk", editable = "libs/risk_kernel" },
     { name = "httpx", specifier = ">=0.27" },
 ]
 
@@ -344,6 +343,7 @@ dependencies = [
 requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "aat-data", editable = "libs/data" },
+    { name = "aat-risk", editable = "libs/risk_kernel" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "optuna", specifier = ">=3.6" },
     { name = "pyyaml", specifier = ">=6.0" },
