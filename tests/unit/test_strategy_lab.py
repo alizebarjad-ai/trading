@@ -161,12 +161,41 @@ def test_forex_backtest_requires_explicit_fx_conversion() -> None:
         run_backtest({"EUR-USD": bars}, source, params, forex_cost)
 
 
-def test_backtest_rejects_unsynchronized_multi_symbol_portfolio() -> None:
-    bars = make_bars(80)
+def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
+    bars = make_bars(350)
+    shifted = make_bars(350, start=datetime(2024, 1, 1, 1, tzinfo=UTC))
     source, params, _ = breakout_source()
     cost = load_cost_model("equity")
-    with pytest.raises(ValueError, match="shared, timestamp-synchronized portfolio engine"):
-        run_backtest({"AAA": bars, "BBB": bars}, source, params, cost)
+    single = run_backtest({"AAA": bars}, source, params, cost)
+    portfolio = run_backtest({"AAA": bars, "BBB": shifted}, source, params, cost)
+
+    assert portfolio.symbols == ["AAA", "BBB"]
+    assert len(portfolio.equity_curve) == 700
+    assert portfolio.equity_curve[0][1] == pytest.approx(10000.0)
+    assert portfolio.trades
+    single_first = next(trade for trade in single.trades if trade.symbol == "AAA")
+    portfolio_first = next(trade for trade in portfolio.trades if trade.symbol == "AAA")
+    # The portfolio does not split initial equity into isolated per-symbol accounts.
+    assert portfolio_first.qty == pytest.approx(single_first.qty)
+
+
+def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
+    bars = make_bars(100)
+    source, params, _ = breakout_source()
+    forex_cost = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
+    with pytest.raises(ValueError, match="missing quote-to-account FX rate"):
+        run_backtest(
+            {"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0}
+        )
 
 
 def test_stress_cost_model_preserves_instrument_specifications() -> None:
