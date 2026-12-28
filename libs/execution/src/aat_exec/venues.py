@@ -569,7 +569,12 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                     filled_at=timestamp.astimezone(UTC),
                 )
             )
-        return tuple(sorted(fills, key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id)))
+        return tuple(
+            sorted(
+                fills,
+                key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id),
+            )
+        )
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         status, data = self._request(
@@ -906,7 +911,12 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
             cursor = str(result.get("nextPageCursor", "") or "")
             if not cursor:
                 break
-        return tuple(sorted(executions, key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id)))
+        return tuple(
+            sorted(
+                executions,
+                key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id),
+            )
+        )
 
     @staticmethod
     def _canonical_linear_symbol(broker_symbol: str) -> str:
