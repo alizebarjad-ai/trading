@@ -37,6 +37,32 @@ def _make_adapter() -> BybitTestnetAdapter:
     return BybitTestnetAdapter(api_key="key", api_secret="secret", live=False)
 
 
+def test_connected_uses_authenticated_account_endpoint() -> None:
+    adapter = _make_adapter()
+    captured: dict[str, Any] = {}
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        return _resp({"retCode": 0, "result": {"unifiedMarginStatus": 3}})
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        assert adapter.connected() is True
+
+    assert captured["url"].endswith("/v5/account/info")
+    assert any(key.lower() == "x-bapi-sign" for key in captured["headers"])
+
+
+def test_connected_rejects_invalid_credentials() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({"retCode": 10003, "retMsg": "invalid api key"}, status=401)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        assert adapter.connected() is False
+
+
 def test_submit_market_signs_post_body_and_sends_orderlinkid() -> None:
     adapter = _make_adapter()
     captured: dict[str, Any] = {}
