@@ -326,3 +326,12 @@ def test_monte_carlo_reports_insufficient_data_for_small_samples() -> None:
     report = run_monte_carlo(_synthetic_trades()[:10], n_samples=100, seed=3)
     assert report["status"] == "insufficient_data"
     assert report["p5_annual_return"] == -1.0
+
+
+def test_intraday_annualization_respects_asset_class_sessions() -> None:
+    from aat_strategy_lab.metrics import periods_per_year
+
+    hourly = [(datetime(2024, 1, 1, tzinfo=UTC) + timedelta(hours=i), 10000.0 + i) for i in range(50)]
+    assert periods_per_year(hourly, "forex") == pytest.approx(6048.0)
+    assert periods_per_year(hourly, "equity") == pytest.approx(1638.0)
+    assert periods_per_year(hourly, "crypto") == pytest.approx(8766.0)
