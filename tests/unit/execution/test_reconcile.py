@@ -106,7 +106,6 @@ def test_position_mismatches() -> None:
     assert issues[0].severity == "P1"
 
 
-
 def test_unknown_submit_resolution_requires_exact_open_unfilled_match() -> None:
     base = VenueOrderView(
         client_order_id="client-1",
