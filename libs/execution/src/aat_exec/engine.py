@@ -1352,61 +1352,68 @@ class ExecutionEngine:
         return summary
 
     def _reconcile_unknown(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
-        resolved = 0
-        with self._engine.begin() as conn:
+        # Read candidate rows first, then release the DB connection before any
+        # venue lookup. Network calls must never hold database transactions/locks.
+        with self._engine.connect() as conn:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.symbol, o.quantity, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "SELECT o.order_id, o.symbol, o.quantity, o.reduce_only, o.order_type, "
                         "d.idempotency_key FROM trading.orders o "
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
-                        "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT' FOR UPDATE OF o"
+                        "WHERE o.account_id = :aid AND o.state = 'UNKNOWN_SUBMIT'"
                     ),
                     {"aid": str(account_id)},
                 )
                 .mappings()
                 .all()
             )
-            for r in rows:
-                order_id = UUID(str(r["order_id"]))
-                key = client_order_key(
-                    reduce_only=bool(r["reduce_only"]),
-                    order_type=str(r["order_type"]),
-                    decision_ref=str(r["idempotency_key"]),
-                    order_id=str(r["order_id"]),
-                )
-                match = next((v for v in venue_open if v.client_order_id == key), None)
-                if match is None:
-                    lookup = getattr(self._adapter, "get_order", None)
-                    if callable(lookup):
-                        try:
-                            match = lookup(key, now=now)
-                        except TypeError:
-                            match = lookup(key)
-                if match is None or not is_unfilled_acknowledged_match(
-                    match,
-                    expected_symbol=str(r["symbol"]),
-                    expected_quantity=Decimal(str(r["quantity"])),
-                ):
-                    # A filled/partial/canceled/rejected result needs fill and
-                    # terminal-state reconciliation before UNKNOWN_SUBMIT can clear.
-                    continue
-                transition_order_state(
-                    conn,
-                    order_id=order_id,
-                    expected=OrderState.UNKNOWN_SUBMIT,
-                    event=OrderEvent.RECONCILE_FOUND,
-                    occurred_at=now,
-                    audit_action="order.reconciled",
-                    payload={
-                        "venue_order_id": match.venue_order_id,
-                        "venue_state": match.state,
-                        "venue_filled": str(match.filled_quantity),
-                    },
-                    venue_order_id=match.venue_order_id,
-                )
-                resolved += 1
-                # Only a verified, still-unfilled acknowledged order is resolved here.
+
+        resolved = 0
+        for r in rows:
+            order_id = UUID(str(r["order_id"]))
+            key = client_order_key(
+                reduce_only=bool(r["reduce_only"]),
+                order_type=str(r["order_type"]),
+                decision_ref=str(r["idempotency_key"]),
+                order_id=str(r["order_id"]),
+            )
+            match = next((v for v in venue_open if v.client_order_id == key), None)
+            if match is None:
+                lookup = getattr(self._adapter, "get_order", None)
+                if callable(lookup):
+                    try:
+                        match = lookup(key, now=now)
+                    except TypeError:
+                        match = lookup(key)
+            if match is None or not is_unfilled_acknowledged_match(
+                match,
+                expected_symbol=str(r["symbol"]),
+                expected_quantity=Decimal(str(r["quantity"])),
+            ):
+                # Filled/partial/canceled/rejected orders need fill and
+                # terminal-state reconciliation before UNKNOWN_SUBMIT can clear.
+                continue
+            try:
+                with self._engine.begin() as conn:
+                    transition_order_state(
+                        conn,
+                        order_id=order_id,
+                        expected=OrderState.UNKNOWN_SUBMIT,
+                        event=OrderEvent.RECONCILE_FOUND,
+                        occurred_at=now,
+                        audit_action="order.reconciled",
+                        payload={
+                            "venue_order_id": match.venue_order_id,
+                            "venue_state": match.state,
+                            "venue_filled": str(match.filled_quantity),
+                        },
+                        venue_order_id=match.venue_order_id,
+                    )
+            except StaleTransition:
+                # Another reconciliation worker won the state transition.
+                continue
+            resolved += 1
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
