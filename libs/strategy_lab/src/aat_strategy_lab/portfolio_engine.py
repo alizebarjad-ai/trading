@@ -11,10 +11,8 @@ from __future__ import annotations
 import hashlib
 import math
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any
 
-from aat_core.sizing import position_size
 from aat_data.canonical import Bar, bars_data_version
 
 from aat_strategy_lab.costs import CostModel
@@ -69,9 +67,6 @@ def run_portfolio_backtest(
     lot_step = float(cost_model.lot_step)
     min_volume = float(cost_model.min_volume)
     max_volume = float(cost_model.max_volume)
-    risk_per_trade = float(params.get("risk_per_trade", 0.01))
-    daily_loss_limit_pct = float(params.get("daily_loss_limit_pct", 0.0) or 0.0)
-    max_open_risk_pct = float(params.get("max_open_risk_pct", 0.0) or 0.0)
     kill_switch = bool(params.get("kill_switch", False))
 
     runtime: dict[str, dict[str, Any]] = {}
@@ -238,8 +233,6 @@ def run_portfolio_backtest(
                 entry_price = entry_raw * (1.0 - cost_rate)
             account_equity = marked_equity(ts, at_open=True)
             day_start = daily_start_equity[ts.date()]
-            daily_limit = day_start * daily_loss_limit_pct / 100.0
-            daily_breached = daily_loss_limit_pct > 0 and account_equity <= day_start - daily_limit
             rate = fx_by_symbol[symbol]
             from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
 

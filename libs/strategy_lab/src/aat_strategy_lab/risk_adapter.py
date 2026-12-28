@@ -7,6 +7,7 @@ touch persistence, broker adapters, or live execution.
 from __future__ import annotations
 
 from decimal import Decimal
+from datetime import datetime
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -30,7 +31,7 @@ def evaluate_backtest_entry(
     *,
     symbol: str,
     signal: dict[str, Any],
-    signal_bar_ts: Any,
+    signal_bar_ts: datetime,
     timeframe_seconds: int,
     family: str | None,
     regime: str,
@@ -55,7 +56,7 @@ def evaluate_backtest_entry(
         # Low-level engine callers may omit strategy metadata. Keep their tests
         # usable, while research runs always pass the generated strategy family.
         policy_params["allowed_families_by_regime"] = {
-            key: list(set(values) | {selected_family})
+            key: list(dict.fromkeys((*values, selected_family)))
             for key, values in DEFAULT_ALLOWED_FAMILIES_BY_REGIME.items()
         }
     if "risk_per_trade_pct" not in policy_params:

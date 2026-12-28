@@ -15,10 +15,8 @@ import json
 import math
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any
 
-from aat_core.sizing import position_size
 from aat_data.canonical import Bar, bars_data_version
 
 from aat_strategy_lab.costs import CostModel
@@ -124,14 +122,11 @@ def _run_symbol(
     timestamps: list[float] = []
     day_high: dict[date, float] = {}
     day_low: dict[date, float] = {}
-    risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
     cost_rate = cost.one_way_bps() / 10000.0
     contract_size = float(getattr(cost, "contract_size", 1.0) or 1.0)
     lot_step = float(getattr(cost, "lot_step", 0.01) or 0.01)
     min_volume = float(getattr(cost, "min_volume", 0.0) or 0.0)
     max_volume = float(getattr(cost, "max_volume", 0.0) or 0.0)
-    daily_loss_limit_pct = float(params.get("daily_loss_limit_pct", 0.0) or 0.0)
-    max_open_risk_pct = float(params.get("max_open_risk_pct", 0.0) or 0.0)
     kill_switch = bool(params.get("kill_switch", False))
     fx = float(fx_rate) if fx_rate and fx_rate > 0 else 1.0
     # Daily loss is measured against the equity observed at the first bar
