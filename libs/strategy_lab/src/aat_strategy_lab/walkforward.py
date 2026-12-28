@@ -172,6 +172,10 @@ def run_walk_forward(
                 "validation_return": val_ret,
                 "test_return": test_ret,
                 "test_sharpe": test_sharpe,
+                "train_trade_count": int(train_result.metrics["num_trades"]),
+                "validation_trade_count": int(val_result.metrics["num_trades"]),
+                "test_trade_count": int(test_result.metrics["num_trades"]),
+                "status": "valid" if int(test_result.metrics["num_trades"]) > 0 else "no_trades",
                 "positive": test_ret > 0,
                 "overfit_flag": opt.overfit_flag,
                 "purge_bars": purge,
@@ -182,15 +186,20 @@ def run_walk_forward(
     avg_is = sum(is_returns) / nwin if nwin else 0.0
     avg_val = sum(val_returns) / nwin if nwin else 0.0
     avg_oos = sum(oos_returns) / nwin if nwin else 0.0
-    efficiency = avg_oos / avg_is if avg_is > 0 else 0.0
-    positive_fraction = sum(1 for w in windows if w["positive"]) / nwin if nwin else 0.0
-    return {
+    no_trade_windows = sum(1 for window in windows if window["test_trade_count"] == 0)
+    efficiency_valid = bool(nwin == n_folds and no_trade_windows == 0 and avg_is > 0)
+    efficiency = avg_oos / avg_is if efficiency_valid else 0.0
+    positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0    return {
         "windows": windows,
         "avg_train_return": avg_is,
         "avg_validation_return": avg_val,
         "avg_test_return": avg_oos,
         "efficiency": efficiency,
+        "efficiency_valid": efficiency_valid,
         "positive_fraction": positive_fraction,
+        "no_trade_windows": no_trade_windows,
+        "valid_windows": sum(1 for window in windows if window["status"] == "valid"),
+        "requested_folds": n_folds,
         "oos_trades": [t.as_dict() for t in oos_trades],
         "n_folds": n_folds,
         "purge_bars": purge,
