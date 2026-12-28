@@ -636,7 +636,6 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         now: datetime,
         venue_order_id: str | None = None,
     ) -> bool:
-        del now
         oid = venue_order_id or client_order_id
         symbol = self._order_symbols.get(oid) or self._order_symbols.get(client_order_id)
         if symbol is None:
@@ -657,9 +656,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         status, data = self._request("POST", "/v5/order/cancel", headers=headers, body=body_str)
         if status >= 400:
             raise VenueAPIError(f"bybit cancel HTTP {status}: {data}")
-        if isinstance(data, dict) and data.get("retCode", 0) == 0:
-            return True
-        return False
+        return bool(isinstance(data, dict) and data.get("retCode", 0) == 0)
 
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         del account_ref
