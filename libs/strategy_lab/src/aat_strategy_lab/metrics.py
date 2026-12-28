@@ -86,8 +86,8 @@ def compute_metrics(
         math.sqrt(sum((r - mean_r) ** 2 for r in returns) / (len(returns) - 1)) if len(returns) > 1 else 0.0
     )
     sharpe = (mean_r / std_r) * math.sqrt(ppy) if std_r > 0 else 0.0
-    downs = [r for r in returns if r < 0]
-    down_std = math.sqrt(sum(r * r for r in downs) / len(downs)) if downs else 0.0
+    downside_squares = [min(r, 0.0) ** 2 for r in returns]
+    down_std = math.sqrt(sum(downside_squares) / len(returns)) if returns else 0.0
     sortino = (mean_r / down_std) * math.sqrt(ppy) if down_std > 0 else 0.0
     max_dd = _max_drawdown(equity_curve)
     calmar = cagr / max_dd if max_dd > 0 else 0.0
