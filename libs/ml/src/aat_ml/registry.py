@@ -297,6 +297,33 @@ def passes_acceptance_gate(metrics: dict[str, Any] | None) -> bool:
     acc = metrics.get("accuracy_calibrated")
     if float(acc) <= 1.0 / 3.0:  # type: ignore[arg-type]
         return False
+    # Minimum sample size, when reported.
+    for key in ("n_samples", "n_obs", "sample_count"):
+        if key in metrics and metrics.get(key) is not None:
+            try:
+                if int(metrics.get(key)) < 100:  # type: ignore[arg-type]
+                    return False
+            except (TypeError, ValueError):
+                return False
+            break
+    # Confidence interval lower bound, when reported, must be positive.
+    for key in ("ci_lower", "ci_lower_bound", "confidence_interval_lower"):
+        if key in metrics and metrics.get(key) is not None:
+            try:
+                ci_val = metrics.get(key)
+                if float(ci_val) <= 0.0:  # type: ignore[arg-type]
+                    return False
+            except (TypeError, ValueError):
+                return False
+    # Comparison with previous/baseline model, when reported.
+    for key in ("baseline_brier_skill_score", "previous_brier_skill_score"):
+        if key in metrics and metrics.get(key) is not None:
+            try:
+                base_val = metrics.get(key)
+                if float(bss) <= float(base_val):  # type: ignore[arg-type]
+                    return False
+            except (TypeError, ValueError):
+                return False
     # Economic performance after costs, when reported, must be positive.
     econ = None
     for key in ("economic_performance_after_costs", "net_return", "expected_value"):

@@ -31,6 +31,7 @@ class InstrumentSpec:
     margin_requirement: Decimal
     trading_hours: str
     capabilities: frozenset[str] = field(default_factory=frozenset)
+    tradable: bool = True
 
 
 DEFAULT_SPECS: dict[str, InstrumentSpec] = {}
@@ -54,6 +55,7 @@ def _spec(
     margin: str = "0.02",
     hours: str = "24/5",
     caps: tuple[str, ...] = ("market", "limit", "stop"),
+    tradable: bool = True,
 ) -> InstrumentSpec:
     return InstrumentSpec(
         instrument_id=f"{venue}:{symbol}",
@@ -74,6 +76,7 @@ def _spec(
         margin_requirement=Decimal(margin),
         trading_hours=hours,
         capabilities=frozenset(caps),
+        tradable=tradable,
     )
 
 
@@ -125,7 +128,8 @@ DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
     "100",
     tick="0.01",
     price_prec=2,
-    caps=_FOREX_CAPS,
+    caps=(),
+    tradable=False,
 )
 
 # Crypto (Bybit testnet): 1 unit = 1 contract typically

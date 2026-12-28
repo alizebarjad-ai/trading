@@ -8,6 +8,7 @@ row, writes an audit row and enqueues the outbox event in the same transaction.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
@@ -360,3 +361,63 @@ def set_position_state(
         created_at=occurred_at,
     )
     return new_state
+
+
+def emergency_exit_position(
+    conn: Connection,
+    *,
+    position_id: UUID,
+    occurred_at: datetime,
+    reason: str,
+    actor: str = EXECUTION_ACTOR,
+) -> PositionState:
+    """Exit path separated from entry controls: close a position regardless of
+    entry-side risk gates, with its own audit trail (docs/06 H5)."""
+    return set_position_state(
+        conn,
+        position_id=position_id,
+        event="full_close",
+        occurred_at=occurred_at,
+        audit_action="position.emergency_exit",
+        payload={"reason": reason, "path": "exit"},
+        actor=actor,
+    )
+
+
+def retry_order(
+    conn: Connection,
+    *,
+    decision_id: UUID,
+    account_id: UUID,
+    symbol: str,
+    side: str,
+    order_type: str,
+    quantity: Decimal,
+    limit_price: Decimal | None = None,
+    stop_price: Decimal | None = None,
+    time_in_force: str = "GTC",
+    reduce_only: bool = False,
+    occurred_at: datetime,
+    actor: str = EXECUTION_ACTOR,
+) -> UUID:
+    """Controlled retry after a rejected/failed order: new order id, fresh
+    RISK_APPROVED row, idempotent via new client order id (H1)."""
+    new_order_id = uuid.uuid4()
+    insert_order_row(
+        conn,
+        order_id=new_order_id,
+        decision_id=decision_id,
+        account_id=account_id,
+        symbol=symbol,
+        side=side,
+        order_type=order_type,
+        quantity=quantity,
+        limit_price=limit_price,
+        stop_price=stop_price,
+        time_in_force=time_in_force,
+        reduce_only=reduce_only,
+        occurred_at=occurred_at,
+        actor=actor,
+        audit_action="order.retry",
+    )
+    return new_order_id

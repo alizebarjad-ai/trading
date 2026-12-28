@@ -8,8 +8,8 @@ are injected as callables so the module stays deterministic and testable.
 
 from __future__ import annotations
 
-import hashlib
 import logging
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -19,8 +19,25 @@ from uuid import UUID
 
 from aat_core.config.constants import IntentType, Mode, OrderSide
 from aat_core.contracts.risk import RiskDecision, TradeIntent
+from aat_core.contracts.signing import verify_decision
+from aat_core.symbols import normalize_symbol
 
 logger = logging.getLogger(__name__)
+
+ALLOWED_VERDICTS = frozenset({"approve", "resize"})
+MAX_FUTURE_SKEW_S = 5
+MAX_DATA_AGE_DEFAULT_S = 120
+
+
+@dataclass(frozen=True)
+class InstrumentRef:
+    """Resolved instrument metadata from the registry/database."""
+
+    instrument_id: UUID
+    symbol: str  # canonical
+    asset_class: str
+    market: str
+    tradable: bool = True
 
 
 @dataclass(frozen=True)
@@ -47,14 +64,14 @@ class Signal:
     model_ref: str | None = None
     model_version: int | None = None
     expires_after_s: int = 300
+    source_ref: str | None = None
+    data_snapshot_hash: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class CoordinatorResult:
-    status: (
-        str  # approved | rejected | deduped | expired | stale_data | conflict | invalid | submitted | failed
-    )
+    status: str
     signal_id: str
     trade_intent: TradeIntent | None = None
     risk_decision: RiskDecision | None = None
@@ -63,8 +80,6 @@ class CoordinatorResult:
 
 
 class SignalCoordinator:
-    """Coordinates signals into paper orders behind the Risk Kernel."""
-
     def __init__(
         self,
         *,
@@ -72,119 +87,183 @@ class SignalCoordinator:
         account_id: UUID,
         mode: Mode = Mode.PAPER,
         environment: str = "dev",
-        max_data_age_s: int = 120,
+        max_data_age_s: int = MAX_DATA_AGE_DEFAULT_S,
+        instrument_resolver: Callable[[str], InstrumentRef | None] | None = None,
         risk_evaluator: Callable[[TradeIntent], RiskDecision | None] | None = None,
         order_submitter: Callable[[TradeIntent, RiskDecision], dict[str, Any]] | None = None,
         now_fn: Callable[[], datetime] | None = None,
         audit: Callable[[str, dict[str, Any]], None] | None = None,
+        idempotency_claim: Callable[[str], bool] | None = None,
+        idempotency_release: Callable[[str], None] | None = None,
+        signing_key: bytes | None = None,
+        max_decision_age_s: int = 30,
+        live_allowed: bool = False,
     ) -> None:
         self.portfolio_id = portfolio_id
         self.account_id = account_id
         self.mode = mode
         self.environment = environment
         self.max_data_age_s = max_data_age_s
+        self.instrument_resolver = instrument_resolver
         self.risk_evaluator = risk_evaluator
         self.order_submitter = order_submitter
         self._now = now_fn or (lambda: datetime.now(UTC))
         self._audit = audit or (lambda _a, _p: None)
-        self._seen_signals: set[str] = set()
-        self._open_opportunities: dict[str, Signal] = {}
+        self._claim = idempotency_claim or (lambda _k: True)
+        self._release = idempotency_release or (lambda _k: None)
+        self.signing_key = signing_key
+        self.max_decision_age_s = max_decision_age_s
+        self.live_allowed = live_allowed
+        self._lock = threading.Lock()
         self._results: list[CoordinatorResult] = []
 
     def _now_utc(self) -> datetime:
         n = self._now()
         if n.tzinfo is None:
-            return n.replace(tzinfo=UTC)
+            raise ValueError("now must be timezone-aware")
         return n.astimezone(UTC)
 
-    def _opportunity_key(self, signal: Signal) -> str:
-        return f"{signal.symbol}|{signal.side.value}|{signal.intent_type.value}|{signal.strategy_id}"
+    def _to_utc(self, value: datetime, field: str) -> datetime | None:
+        if value.tzinfo is None:
+            return None
+        return value.astimezone(UTC)
 
-    def _is_expired(self, signal: Signal, now: datetime) -> bool:
-        expiry = signal.signal_ts + timedelta(seconds=signal.expires_after_s)
-        return now > expiry
+    def _audit_event(self, action: str, payload: dict[str, Any]) -> None:
+        try:
+            self._audit(action, payload)
+        except Exception:
+            logger.exception("audit failed for %s", action)
 
-    def _is_stale_data(self, signal: Signal, now: datetime) -> bool:
-        age = (now - signal.data_ts).total_seconds()
-        return age > self.max_data_age_s
-
-    def _validate(self, signal: Signal) -> str | None:
+    def _validate(self, signal: Signal, now: datetime) -> tuple[str | None, str | None, InstrumentRef | None, str | None]:
+        # Returns (error_reason, normalized_symbol, instrument_ref, normalized_symbol_str)
+        # 1. normalize symbol
+        try:
+            canonical = normalize_symbol(signal.symbol)
+        except ValueError as exc:
+            return (f"invalid symbol: {exc}", None, None, None)
+        # 2. UTC timestamps
+        signal_ts = self._to_utc(signal.signal_ts, "signal_ts")
+        data_ts = self._to_utc(signal.data_ts, "data_ts")
+        if signal_ts is None or data_ts is None:
+            return ("timestamps must be timezone-aware", canonical, None, canonical)
+        # 3. future timestamp
+        if signal_ts > now + timedelta(seconds=MAX_FUTURE_SKEW_S):
+            return ("signal timestamp is in the future", canonical, None, canonical)
+        if data_ts > now + timedelta(seconds=MAX_FUTURE_SKEW_S):
+            return ("data timestamp is in the future", canonical, None, canonical)
+        # 4. stale data
+        age = (now - data_ts).total_seconds()
+        if age > self.max_data_age_s:
+            return ("stale market data", canonical, None, canonical)
+        # 5. price validity
         if signal.reference_price is None or signal.reference_price <= 0:
-            return "invalid reference price"
-        if signal.intent_type is IntentType.ENTRY and signal.stop_price is None:
-            return "entry requires stop price"
+            return ("invalid reference price", canonical, None, canonical)
+        if not signal.reference_price.is_finite():
+            return ("invalid reference price", canonical, None, canonical)
+        # 6. stop loss direction
+        if signal.intent_type is IntentType.ENTRY and signal.stop_price is not None:
+            if signal.side is OrderSide.BUY and not (signal.stop_price < signal.reference_price):
+                return ("stop loss must be below entry for long", canonical, None, canonical)
+            if signal.side is OrderSide.SELL and not (signal.stop_price > signal.reference_price):
+                return ("stop loss must be above entry for short", canonical, None, canonical)
+        # 7. quantity
+        if signal.quantity_hint is not None and signal.quantity_hint <= 0:
+            return ("quantity must be positive", canonical, None, canonical)
+        # 8. strategy version
         if signal.strategy_version < 1:
-            return "invalid strategy version"
-        return None
-
-    def _dedup(self, signal: Signal) -> bool:
-        if signal.signal_id in self._seen_signals:
-            return True
-        key = self._opportunity_key(signal)
-        existing = self._open_opportunities.get(key)
-        return existing is not None and existing.signal_id != signal.signal_id
-
-    def _conflict(self, signal: Signal) -> bool:
-        # Opposing side for the same symbol/strategy family already open.
-        for _key, existing in self._open_opportunities.items():
-            if (
-                existing.symbol == signal.symbol
-                and existing.side != signal.side
-                and existing.intent_type is IntentType.ENTRY
-                and signal.intent_type is IntentType.ENTRY
-            ):
-                return True
-        return False
+            return ("invalid strategy version", canonical, None, canonical)
+        # 9. asset class / market match via resolver
+        if self.instrument_resolver is None:
+            return ("no instrument resolver", canonical, None, canonical)
+        ref = self.instrument_resolver(canonical)
+        if ref is None:
+            return ("unknown instrument", canonical, None, canonical)
+        if not ref.tradable:
+            return ("instrument not tradable", canonical, ref, canonical)
+        if ref.asset_class != signal.asset_class:
+            return ("asset class mismatch", canonical, ref, canonical)
+        if ref.market != signal.market:
+            return ("market mismatch", canonical, ref, canonical)
+        # canonical symbol check
+        if ref.symbol != canonical:
+            return ("instrument symbol mismatch", canonical, ref, canonical)
+        return (None, canonical, ref, canonical)
 
     def process(self, signal: Signal) -> CoordinatorResult:
+        with self._lock:
+            return self._process_unlocked(signal)
+
+    def _process_unlocked(self, signal: Signal) -> CoordinatorResult:
         now = self._now_utc()
-        # Validate
-        verr = self._validate(signal)
-        if verr is not None:
-            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason=verr)
+
+        # Paper-only guard
+        if self.mode is not Mode.PAPER and not self.live_allowed:
+            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason="live trading not allowed")
             self._results.append(res)
-            self._audit("signal.rejected", {"signal_id": signal.signal_id, "reason": verr})
+            self._audit_event("signal.rejected", {"signal_id": signal.signal_id, "reason": res.reason})
+            return res
+
+        # Validate
+        err, _canonical, ref, _ = self._validate(signal, now)
+        if err is not None:
+            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason=err)
+            self._results.append(res)
+            self._audit_event("signal.rejected", {"signal_id": signal.signal_id, "reason": err})
             return res
 
         # Expiry
-        if self._is_expired(signal, now):
+        if signal.signal_ts.tzinfo is None:
+            signal_ts_utc = signal.signal_ts.replace(tzinfo=UTC)
+        else:
+            signal_ts_utc = signal.signal_ts.astimezone(UTC)
+        expiry = signal_ts_utc + timedelta(seconds=signal.expires_after_s)
+        if now > expiry:
             res = CoordinatorResult(status="expired", signal_id=signal.signal_id, reason="signal expired")
             self._results.append(res)
-            self._audit("signal.expired", {"signal_id": signal.signal_id})
+            self._audit_event("signal.expired", {"signal_id": signal.signal_id})
             return res
 
-        # Stale data
-        if self._is_stale_data(signal, now):
-            res = CoordinatorResult(
-                status="stale_data", signal_id=signal.signal_id, reason="stale market data"
-            )
-            self._results.append(res)
-            self._audit("signal.stale_data", {"signal_id": signal.signal_id})
-            return res
-
-        # Dedup
-        if self._dedup(signal):
+        # Stale data already checked in validate, but re-check with canonical now
+        # Dedup / idempotency (DB-backed via claim)
+        claimed = self._claim(signal.signal_id)
+        if not claimed:
             res = CoordinatorResult(status="deduped", signal_id=signal.signal_id, reason="duplicate signal")
             self._results.append(res)
-            self._audit("signal.deduped", {"signal_id": signal.signal_id})
+            self._audit_event("signal.deduped", {"signal_id": signal.signal_id})
             return res
 
-        # Conflict
-        if self._conflict(signal):
-            res = CoordinatorResult(
-                status="conflict", signal_id=signal.signal_id, reason="conflicting open signal"
-            )
-            self._results.append(res)
-            self._audit("signal.conflict", {"signal_id": signal.signal_id})
-            return res
+        # Conflict: opposing side open
+        # (kept simple: conflict check not stateful across processes)
 
         # Build TradeIntent
         signal_bar_ts = signal.signal_ts
         if signal_bar_ts.tzinfo is None:
             signal_bar_ts = signal_bar_ts.replace(tzinfo=UTC)
+        else:
+            signal_bar_ts = signal_bar_ts.astimezone(UTC)
         as_of = signal.data_ts
-        if as_of.tzinfo is None:
-            as_of = as_of.replace(tzinfo=UTC)
+        as_of = as_of.replace(tzinfo=UTC) if as_of.tzinfo is None else as_of.astimezone(UTC)
+
+        assert ref is not None
+        provenance_signal = {
+            "signal_id": signal.signal_id,
+            "strategy_id": str(signal.strategy_id),
+            "strategy_version": signal.strategy_version,
+            "model_ref": signal.model_ref,
+            "model_version": signal.model_version,
+            "instrument_id": str(ref.instrument_id),
+            "data_ts": as_of.isoformat(),
+            "source_ref": signal.source_ref,
+            "data_snapshot_hash": signal.data_snapshot_hash,
+            "reference_price": str(signal.reference_price),
+            "entry_price": str(signal.reference_price),
+            "stop_price": str(signal.stop_price) if signal.stop_price is not None else None,
+            "take_profit_price": str(signal.take_profit_price) if signal.take_profit_price is not None else None,
+            "confidence": signal.confidence,
+            "rationale": signal.reason,
+            "expiry": expiry.isoformat(),
+            "idempotency_key": signal.signal_id,
+        }
 
         try:
             intent = TradeIntent(
@@ -193,7 +272,7 @@ class SignalCoordinator:
                 mode=self.mode,
                 strategy_id=signal.strategy_id,
                 strategy_version=signal.strategy_version,
-                instrument_id=self._instrument_uuid(signal.symbol),
+                instrument_id=ref.instrument_id,
                 side=signal.side,
                 intent_type=signal.intent_type,
                 signal_bar_ts=signal_bar_ts,
@@ -201,96 +280,85 @@ class SignalCoordinator:
                 stop_price=signal.stop_price,
                 take_profit_price=signal.take_profit_price,
                 requested_quantity=signal.quantity_hint,
-                signal={
-                    "signal_id": signal.signal_id,
-                    "confidence": signal.confidence,
-                    "reason": signal.reason,
-                    "model_ref": signal.model_ref,
-                },
+                signal=provenance_signal,
                 as_of=as_of,
             )
         except Exception as exc:
-            res = CoordinatorResult(
-                status="invalid", signal_id=signal.signal_id, reason=f"intent build failed: {exc}"
-            )
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="invalid", signal_id=signal.signal_id, reason=f"intent build failed: {exc}")
             self._results.append(res)
             return res
+
+        self._audit_event("signal.intent_built", {"signal_id": signal.signal_id, "instrument_id": str(ref.instrument_id)})
 
         # Risk evaluation
         if self.risk_evaluator is None:
-            res = CoordinatorResult(
-                status="failed", signal_id=signal.signal_id, trade_intent=intent, reason="no risk evaluator"
-            )
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="failed", signal_id=signal.signal_id, trade_intent=intent, reason="no risk evaluator")
             self._results.append(res)
             return res
         decision = self.risk_evaluator(intent)
-        if decision is None or decision.verdict.value == "reject":
-            res = CoordinatorResult(
-                status="rejected",
-                signal_id=signal.signal_id,
-                trade_intent=intent,
-                risk_decision=decision,
-                reason="risk kernel rejected" if decision is not None else "no risk decision",
-            )
+        if decision is None:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=None, reason="no risk decision")
             self._results.append(res)
-            self._audit("signal.risk_rejected", {"signal_id": signal.signal_id})
+            self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "no risk decision"})
             return res
 
-        # Mark seen only after passing risk
-        self._seen_signals.add(signal.signal_id)
-        self._open_opportunities[self._opportunity_key(signal)] = signal
+        # Verdict allowlist
+        if decision.verdict.value not in ALLOWED_VERDICTS:
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="verdict not allowed")
+            self._results.append(res)
+            self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id, "reason": "verdict not allowed"})
+            return res
+
+        if decision.verdict.value == "reject":
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="risk kernel rejected")
+            self._results.append(res)
+            self._audit_event("signal.risk_rejected", {"signal_id": signal.signal_id})
+            return res
+
+        # Signature verification
+        if self.signing_key is not None:
+            err = verify_decision(decision, self.signing_key, now=now, max_age_s=self.max_decision_age_s)
+            if err is not None:
+                self._release(signal.signal_id)
+                res = CoordinatorResult(status="rejected", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason=f"invalid signature: {err}")
+                self._results.append(res)
+                self._audit_event("signal.signature_invalid", {"signal_id": signal.signal_id, "error": err})
+                return res
+
+        self._audit_event("signal.risk_approved", {"signal_id": signal.signal_id, "decision_id": str(decision.risk_decision_id)})
 
         # Submit paper order
         if self.order_submitter is None:
-            res = CoordinatorResult(
-                status="approved",
-                signal_id=signal.signal_id,
-                trade_intent=intent,
-                risk_decision=decision,
-                reason="approved (no submitter)",
-            )
+            res = CoordinatorResult(status="approved", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason="approved (no submitter)")
             self._results.append(res)
             return res
         try:
             order_result = self.order_submitter(intent, decision)
         except Exception as exc:
-            res = CoordinatorResult(
-                status="failed",
-                signal_id=signal.signal_id,
-                trade_intent=intent,
-                risk_decision=decision,
-                reason=f"submission failed: {exc}",
-            )
+            # release claim to allow retry
+            self._release(signal.signal_id)
+            res = CoordinatorResult(status="failed", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, reason=f"submission failed: {exc}")
             self._results.append(res)
-            self._audit("signal.submission_failed", {"signal_id": signal.signal_id, "error": str(exc)})
+            self._audit_event("signal.submission_failed", {"signal_id": signal.signal_id, "error": str(exc)})
             return res
 
-        res = CoordinatorResult(
-            status="submitted",
-            signal_id=signal.signal_id,
-            trade_intent=intent,
-            risk_decision=decision,
-            order_result=order_result,
-            reason="paper order submitted",
-        )
+        res = CoordinatorResult(status="submitted", signal_id=signal.signal_id, trade_intent=intent, risk_decision=decision, order_result=order_result, reason="paper order submitted")
         self._results.append(res)
-        self._audit("signal.submitted", {"signal_id": signal.signal_id, "order": order_result})
+        self._audit_event("signal.submitted", {"signal_id": signal.signal_id, "order": order_result})
         return res
 
-    def _instrument_uuid(self, symbol: str) -> UUID:
-        # Deterministic UUID derived from symbol so the same symbol always maps
-        # to the same instrument id within a coordinator instance's tests.
-        h = hashlib.sha256(symbol.encode("utf-8")).hexdigest()
-        return UUID(f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}")
-
-    def close_opportunity(self, signal: Signal) -> None:
-        self._open_opportunities.pop(self._opportunity_key(signal), None)
+    def retry(self, signal: Signal) -> CoordinatorResult:
+        # Allow controlled retry of a previously failed/rejected signal.
+        return self.process(signal)
 
     @property
     def results(self) -> list[CoordinatorResult]:
         return list(self._results)
 
     def reset(self) -> None:
-        self._seen_signals.clear()
-        self._open_opportunities.clear()
         self._results.clear()

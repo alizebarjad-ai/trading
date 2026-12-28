@@ -11,6 +11,12 @@ from uuid import uuid4
 from aat_data.canonical import to_utc
 from sqlalchemy import Engine, text
 
+from aat_fred.alfred import (
+    AlfredError,
+    VintageObservation,
+    fetch_vintage,
+    parse_vintage,
+)
 from aat_fred.series import (
     DEFAULT_SERIES,
     SERIES,
@@ -32,8 +38,25 @@ class SeriesSyncResult:
     newest: str | None
 
 
-def _content_hash(series_id: str, day: str, value: float) -> str:
-    return hashlib.sha256(f"fred|{series_id}|{day}|{value}".encode()).hexdigest()
+def _content_hash(series_id: str, day: str, value: float, vintage: str | None = None) -> str:
+    parts = ["fred", series_id, day, repr(value)]
+    if vintage is not None:
+        parts.append(vintage)
+    return hashlib.sha256("|".join(parts).encode()).hexdigest()
+
+
+def _alfred_observations(
+    series_id: str,
+    api_key: str,
+    as_of: datetime,
+    get: HttpGet,
+) -> tuple[str, list[VintageObservation]]:
+    as_of_date = as_of.date() if hasattr(as_of, "date") else as_of
+    status, body = fetch_vintage(series_id, as_of_date, api_key, get=get)
+    if status != 200:
+        raise AlfredError(f"alfred HTTP {status} for {series_id}")
+    vintages = parse_vintage(body, as_of=as_of_date)
+    return f"https://api.stlouisfed.org/fred/series/observations?series_id={series_id}", vintages
 
 
 def sync_series(
@@ -42,12 +65,23 @@ def sync_series(
     *,
     get: HttpGet = http_get,
     now: datetime | None = None,
+    api_key: str | None = None,
+    as_of: datetime | None = None,
 ) -> SeriesSyncResult:
     if series_id not in SERIES:
         raise ValueError(f"unknown fred series {series_id!r}")
     now_utc = to_utc(now or datetime.now(UTC))
-    url, body = fetch_series(series_id, get=get)
-    observations = parse_csv(series_id, body)
+    target_as_of = to_utc(as_of) if as_of is not None else now_utc
+
+    # ALFRED path: real vintage publication dates when an API key is available.
+    if api_key:
+        url, vintages = _alfred_observations(series_id, api_key, target_as_of, get)
+        observations: list[Any] = vintages
+        vintage_mode = True
+    else:
+        url, body = fetch_series(series_id, get=get)
+        observations = parse_csv(series_id, body)
+        vintage_mode = False
 
     with engine.begin() as conn:
         existing = {
@@ -59,10 +93,20 @@ def sync_series(
         }
         rows: list[dict[str, Any]] = []
         for obs in observations:
-            published_at = obs.published_at
+            if vintage_mode:
+                vobs = obs  # VintageObservation
+                published_at = vobs.published_at
+                day = vobs.observation_date
+                value = vobs.value
+                vintage = vobs.vintage_date.isoformat()
+            else:
+                published_at = obs.published_at
+                day = obs.day
+                value = obs.value
+                vintage = None
             if published_at > now_utc:
-                continue  # observation day not over yet: not public
-            chash = _content_hash(series_id, obs.day.isoformat(), obs.value)
+                continue  # not yet published / observation day not over
+            chash = _content_hash(series_id, day.isoformat(), value, vintage)
             if chash in existing:
                 continue
             rows.append(
@@ -72,12 +116,14 @@ def sync_series(
                     "published_at": published_at,
                     "received_at": now_utc,
                     "source": "fred",
-                    "url": f"{url}?id={series_id}",
+                    "url": url,
                     "payload": {
                         "series_id": series_id,
                         "label": SERIES[series_id],
-                        "observation_date": obs.day.isoformat(),
-                        "value": obs.value,
+                        "observation_date": day.isoformat(),
+                        "value": value,
+                        "vintage_date": vintage,
+                        "publication_source": "alfred" if vintage_mode else "estimated",
                     },
                     "hash": chash,
                 }
@@ -97,12 +143,16 @@ def sync_series(
                 [{**r, "payload": json.dumps(r["payload"])} for r in rows],
             )
             inserted = max(0, res.rowcount or 0)
+    if vintage_mode:
+        newest_day = observations[-1].observation_date if observations else None
+    else:
+        newest_day = observations[-1].day if observations else None
     return SeriesSyncResult(
         series_id=series_id,
         observations=len(observations),
         inserted=inserted,
         duplicates=len(observations) - inserted,
-        newest=observations[-1].day.isoformat() if observations else None,
+        newest=newest_day.isoformat() if newest_day else None,
     )
 
 
@@ -112,5 +162,7 @@ def sync_default_series(
     series_ids: tuple[str, ...] = DEFAULT_SERIES,
     get: HttpGet = http_get,
     now: datetime | None = None,
+    api_key: str | None = None,
+    as_of: datetime | None = None,
 ) -> list[SeriesSyncResult]:
-    return [sync_series(engine, sid, get=get, now=now) for sid in series_ids]
+    return [sync_series(engine, sid, get=get, now=now, api_key=api_key, as_of=as_of) for sid in series_ids]
