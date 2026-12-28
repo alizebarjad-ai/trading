@@ -182,7 +182,7 @@ def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
 def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
-    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 0.4}
+    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 0.01}
     portfolio = run_backtest(
         {"AAA": bars, "BBB": bars},
         source,
