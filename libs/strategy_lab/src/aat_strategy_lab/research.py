@@ -480,6 +480,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
             "family": family,
             "template": template,
             "asset_class": asset_class,
+            "data_quality": dataset.data_quality,
             "status": "validated" if gates["passed"] else "optimized",
             "code_hash": artifact["code_hash"],
             "strategy_dir": str(config.root / strategy_id / str(version)),
