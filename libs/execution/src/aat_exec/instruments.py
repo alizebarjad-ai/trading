@@ -127,7 +127,9 @@ for _sym, _base, _quote in [
             caps=_FOREX_CAPS,
         )
 
-# Gold: 1 lot = 100 oz
+# Gold (OANDA): 1 lot = 100 troy oz; min ticket 0.001 lots; price increment 0.001.
+# Source: OANDA tiered margin / instrument spec (public). Verified against docs only;
+# keep tradable=False until a live OANDA demo account confirms the instrument.
 DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
     "XAU-USD",
     "XAU_USD",
@@ -138,8 +140,11 @@ DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
     "USD",
     "spot",
     "100",
-    tick="0.01",
-    price_prec=2,
+    lot_step="0.001",
+    min_qty="0.001",
+    tick="0.001",
+    price_prec=3,
+    qty_prec=3,
     caps=(),
     tradable=False,
 )
