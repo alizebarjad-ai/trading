@@ -380,6 +380,7 @@ def test_research_data_filter_rejects_bad_intraday_candles() -> None:
             close=Decimal("1.1"),
             volume=Decimal("10"),
         )
+
     bars = [bar(start), bar(start + timedelta(minutes=15)), bar(start + timedelta(hours=1))]
     accepted, quality = filter_research_bars(
         bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30)
