@@ -162,12 +162,13 @@ def evaluate_gates(
     gates["G5"] = _gate(
         bool(walk_forward.get("efficiency_valid", False))
         and int(walk_forward.get("no_trade_windows", 0)) == 0
+        and int(walk_forward.get("invalid_windows", 0)) == 0
         and wfo_eff >= float(p["min_wfo_efficiency"])
         and wfo_pos >= float(p["min_wfo_positive_windows"]),
         {"efficiency": wfo_eff, "positive_fraction": wfo_pos},
         {"min_efficiency": p["min_wfo_efficiency"], "min_positive_windows": p["min_wfo_positive_windows"]},
         evidence,
-        status="insufficient_data" if not bool(walk_forward.get("efficiency_valid", False)) or int(walk_forward.get("no_trade_windows", 0)) > 0 else None,
+        status="insufficient_data" if not bool(walk_forward.get("efficiency_valid", False)) or int(walk_forward.get("invalid_windows", 0)) > 0 else None,
     )
 
     mc_p5 = float(monte_carlo.get("p5_annual_return", -1.0))
