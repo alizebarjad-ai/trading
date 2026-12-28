@@ -241,7 +241,12 @@ def _passing_inputs() -> dict[str, Any]:
             "regime_cycles": 4,
         },
         "oos_trades": trades,
-        "walk_forward": {"efficiency": 0.75, "efficiency_valid": True, "no_trade_windows": 0, "positive_fraction": 0.8},
+        "walk_forward": {
+            "efficiency": 0.75,
+            "efficiency_valid": True,
+            "no_trade_windows": 0,
+            "positive_fraction": 0.8,
+        },
         "monte_carlo": {"p5_annual_return": -0.02, "p95_max_drawdown": 0.08},
         "stress": {"passed": True, "max_loss": 0.08, "safe_mode_all": True},
         "sensitivity": {"passed": True, "base_expectancy": 50.0, "all_positive": True, "cliff": False},
@@ -284,7 +289,14 @@ def test_gates_all_pass_with_good_inputs_and_fail_when_one_gate_breaks() -> None
 
 
 def test_cost_model_financing_prefers_swap_and_allows_credits() -> None:
-    base = dict(venue="test", asset_class="forex", spread_bps=1.0, commission_bps=0.0, slippage_base_bps=0.0, slippage_k_sqrt=0.0)
+    base = dict(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
     charged = CostModel(**base, swap_bps_per_day=8.0)
     credited = CostModel(**base, swap_bps_per_day=-3.0)
     assert charged.daily_financing_bps == 8.0
@@ -340,9 +352,18 @@ def test_intraday_annualization_respects_asset_class_sessions() -> None:
 def test_research_data_filter_rejects_bad_intraday_candles() -> None:
     start = datetime(2026, 12, 28, 1, 0, tzinfo=UTC)
     def bar(ts: datetime) -> Bar:
-        return Bar(ts=ts, open=Decimal("1.0"), high=Decimal("1.2"), low=Decimal("0.8"), close=Decimal("1.1"), volume=Decimal("10"))
+        return Bar(
+            ts=ts,
+            open=Decimal("1.0"),
+            high=Decimal("1.2"),
+            low=Decimal("0.8"),
+            close=Decimal("1.1"),
+            volume=Decimal("10"),
+        )
     bars = [bar(start), bar(start + timedelta(minutes=15)), bar(start + timedelta(hours=1))]
-    accepted, quality = filter_research_bars(bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30))
+    accepted, quality = filter_research_bars(
+        bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30)
+    )
     assert [item.ts for item in accepted] == [start]
     assert quality == {"invalid_ohlc": 0, "misaligned_timestamps": 1, "incomplete_bars": 1}
 
@@ -366,7 +387,14 @@ def test_g6_marks_small_monte_carlo_sample_as_insufficient() -> None:
 def test_backtest_applies_swap_charges_and_credits() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
-    common = dict(venue="test", asset_class="equity", spread_bps=0.0, commission_bps=0.0, slippage_base_bps=0.0, slippage_k_sqrt=0.0)
+    common = dict(
+        venue="test",
+        asset_class="equity",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
     neutral = CostModel(**common)
     charged = CostModel(**common, swap_bps_per_day=8.0)
     credited = CostModel(**common, swap_bps_per_day=-8.0)
