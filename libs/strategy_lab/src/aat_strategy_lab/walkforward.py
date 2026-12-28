@@ -175,7 +175,7 @@ def run_walk_forward(
                 "train_trade_count": int(train_result.metrics["num_trades"]),
                 "validation_trade_count": int(val_result.metrics["num_trades"]),
                 "test_trade_count": int(test_result.metrics["num_trades"]),
-                                "status": (
+                "status": (
                     "valid"
                     if int(train_result.metrics["num_trades"]) > 0
                     and int(val_result.metrics["num_trades"]) > 0
