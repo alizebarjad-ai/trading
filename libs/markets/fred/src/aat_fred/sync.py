@@ -124,6 +124,8 @@ def sync_series(
                         "value": value,
                         "vintage_date": vintage,
                         "publication_source": "alfred" if vintage_mode else "estimated",
+                        "vintage_estimated": not vintage_mode,
+                        "usable_for_point_in_time": vintage_mode,
                     },
                     "hash": chash,
                 }

@@ -8,19 +8,12 @@ audit failure.
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
-from uuid import UUID, uuid4
-
-import pytest
+from uuid import uuid4
 
 from aat_core.config.constants import IntentType, Mode, OrderSide
-from aat_core.contracts.risk import RiskDecision, TradeIntent, trade_intent_hash
-from aat_core.contracts.signing import verify_decision
-from aat_risk.context import RiskContext
 from aat_risk.kernel import evaluate_decision
-from aat_risk.policy import DEFAULT_PARAMS, RiskPolicy
 from aat_strategy_lab.signal_coordinator import InstrumentRef, Signal, SignalCoordinator
 
 from tests.unit.test_signal_coordinator_e2e import (
@@ -28,8 +21,8 @@ from tests.unit.test_signal_coordinator_e2e import (
     BAR_TS,
     NOW,
     PORTFOLIO_ID,
-    STRATEGY_ID,
     SIGNING_KEY,
+    STRATEGY_ID,
     _ctx,
     _policy,
 )
@@ -67,10 +60,14 @@ def _make_coordinator(
             return evaluate_decision(intent, _policy(), _ctx(), signing_key=SIGNING_KEY)
 
     if order_submitter is None:
-        order_submitter = lambda intent, decision: {"state": "SUBMITTED"}
+
+        def order_submitter(intent, decision):
+            return {"state": "SUBMITTED"}
 
     if audit is None:
-        audit = lambda action, payload: None
+
+        def audit(action, payload):
+            return None
 
     coord = SignalCoordinator(
         portfolio_id=PORTFOLIO_ID,
@@ -131,7 +128,6 @@ def test_decision_mismatch_rejected() -> None:
     # Build a decision for a different portfolio by tampering portfolio_id after signing? Instead use mismatched account via coordinator account.
     # Easiest: make risk decision with wrong portfolio by overriding coordinator portfolio_id mismatch is not possible post-hoc.
     # We'll test decision_ref mismatch by using a stale/foreign decision: monkeypatch risk_evaluator to return a decision whose decision_ref differs.
-    real = None
 
     def risk_evaluator(intent):  # type: ignore[no-untyped-def]
         d = evaluate_decision(intent, _policy(), _ctx(), signing_key=SIGNING_KEY)
@@ -200,7 +196,7 @@ def test_retry_after_unknown_submit_stays_deduped() -> None:
     def order_submitter(intent, decision):  # type: ignore[no-untyped-def]
         raise TimeoutError("broker timeout")
 
-    coord, store = _make_coordinator(order_submitter=order_submitter)
+    coord, _store = _make_coordinator(order_submitter=order_submitter)
     r1 = coord.process(_signal("sig-retry"))
     assert r1.status == "unknown_submit"
 

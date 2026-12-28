@@ -38,6 +38,7 @@ def assess_bars(
     outlier_multiplier: float = 8.0,
     spreads: Iterable[Decimal] | None = None,
     now: datetime | None = None,
+    skip_weekends: bool = True,
 ) -> DataQualityReport:
     bars_list = list(bars)
     ordered = sorted(
@@ -76,8 +77,17 @@ def assess_bars(
     expected = timedelta(minutes=expected_interval_minutes)
     gaps: list[tuple[datetime, datetime]] = []
     for prev, cur in itertools.pairwise(ordered):
-        if cur.ts - prev.ts > expected * 2:
-            gaps.append((prev.ts, cur.ts))
+        delta = cur.ts - prev.ts
+        if delta <= expected * 2:
+            continue
+        # Skip weekend/market-closure gaps when requested.
+        if skip_weekends:
+            p_ts = prev.ts if prev.ts.tzinfo is not None else prev.ts.replace(tzinfo=UTC)
+            c_ts = cur.ts if cur.ts.tzinfo is not None else cur.ts.replace(tzinfo=UTC)
+            # If the gap spans a weekend (Sat/Sun) treat as market closure, not a data gap.
+            if p_ts.weekday() >= 4 and c_ts.weekday() <= 1 and delta.days >= 1:
+                continue
+        gaps.append((prev.ts, cur.ts))
 
     ranges = [bar.high - bar.low for bar in ordered]
     median_range = Decimal(str(statistics.median([float(r) for r in ranges]))) if ranges else Decimal(0)
@@ -203,11 +213,16 @@ def data_quality_gate(
     max_stale_age_seconds: int = 3600,
     now: datetime | None = None,
     spreads: Iterable[Decimal] | None = None,
+    skip_weekends: bool = True,
 ) -> dict[str, Any]:
     """Report whether a (symbol, timeframe, period) passes the data quality gate."""
     ordered = sorted(bars, key=lambda b: b.ts)
     report = assess_bars(
-        ordered, expected_interval_minutes=expected_interval_minutes, now=now, spreads=spreads
+        ordered,
+        expected_interval_minutes=expected_interval_minutes,
+        now=now,
+        spreads=spreads,
+        skip_weekends=skip_weekends,
     )
     reasons: list[str] = []
     if report.total_bars == 0:
