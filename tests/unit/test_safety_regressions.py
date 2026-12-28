@@ -35,13 +35,31 @@ def test_registering_linear_does_not_replace_plain_spot_alias() -> None:
 def test_non_tradable_instrument_cannot_advertise_capabilities() -> None:
     registry = InstrumentRegistry()
     disabled = _spec(
-        "XAU-USD", "XAU_USD", "test", "gold", "XAU", "USD", "USD",
-        "spot", "100", caps=(), tradable=False,
+        "XAU-USD",
+        "XAU_USD",
+        "test",
+        "gold",
+        "XAU",
+        "USD",
+        "USD",
+        "spot",
+        "100",
+        caps=(),
+        tradable=False,
     )
     registry.register(disabled)
     invalid = _spec(
-        "XAG-USD", "XAG_USD", "test", "gold", "XAG", "USD", "USD",
-        "spot", "100", caps=("market",), tradable=False,
+        "XAG-USD",
+        "XAG_USD",
+        "test",
+        "gold",
+        "XAG",
+        "USD",
+        "USD",
+        "spot",
+        "100",
+        caps=("market",),
+        tradable=False,
     )
     with pytest.raises(ValueError, match="cannot advertise"):
         registry.register(invalid)
