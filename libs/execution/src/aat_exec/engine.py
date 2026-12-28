@@ -1467,19 +1467,19 @@ class ExecutionEngine:
         return resolved
 
     def _reconcile_fills(self, account_id: UUID, venue_open: tuple[Any, ...], *, now: datetime) -> int:
-        """Flag cumulative fill gaps; never fabricate individual fills from an average price.
+        """Flag fill/terminal gaps without fabricating executions from average prices.
 
         VenueOrderView exposes cumulative quantity and average price, not the
-        individual execution IDs/prices/fees required by the ledger. Until an
-        adapter supplies authoritative execution history, the account remains
-        blocked for manual/venue-history reconciliation.
+        individual execution IDs/prices/fees required by the ledger. Missing
+        open orders are looked up in venue history before raising an issue.
         """
         issues: list[ReconIssue] = []
+        venue_by_client = {v.client_order_id: v for v in venue_open}
         with self._engine.connect() as conn:
             rows = (
                 conn.execute(
                     text(
-                        "SELECT o.order_id, o.filled_quantity, o.reduce_only, o.order_type, "
+                        "SELECT o.order_id, o.state, o.filled_quantity, o.reduce_only, o.order_type, "
                         "d.idempotency_key FROM trading.orders o "
                         "JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.account_id = :aid AND o.state IN ('ACKNOWLEDGED','PARTIALLY_FILLED')"
@@ -1497,29 +1497,63 @@ class ExecutionEngine:
                 decision_ref=str(r["idempotency_key"]),
                 order_id=str(order_id),
             )
-            match = next((v for v in venue_open if v.client_order_id == key), None)
+            match = venue_by_client.get(key)
+            if match is None:
+                lookup = getattr(self._adapter, "get_order", None)
+                if callable(lookup):
+                    try:
+                        match = lookup(key, now=now)
+                    except (VenueAPIError, VenueTimeout) as exc:
+                        issues.append(
+                            ReconIssue(
+                                issue_type="FILL_HISTORY_LOOKUP_FAILED",
+                                account_id=account_id,
+                                subject_id=str(order_id),
+                                severity="P1",
+                                detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                            )
+                        )
+                        continue
             if match is None:
                 continue
+
             db_filled = Decimal(str(r["filled_quantity"]))
-            if match.filled_quantity <= db_filled:
-                continue
-            issues.append(
-                ReconIssue(
-                    issue_type="FILL_DETAIL_UNAVAILABLE",
-                    account_id=account_id,
-                    subject_id=str(order_id),
-                    severity="P1",
-                    detail={
-                        "order_id": str(order_id),
-                        "db_filled_quantity": str(db_filled),
-                        "venue_cumulative_filled_quantity": str(match.filled_quantity),
-                        "venue_average_fill_price": (
-                            str(match.avg_filled_price) if match.avg_filled_price is not None else None
-                        ),
-                        "required_action": "fetch authoritative individual executions before applying fills",
-                    },
+            venue_filled = match.filled_quantity
+            if venue_filled > db_filled:
+                issues.append(
+                    ReconIssue(
+                        issue_type="FILL_DETAIL_UNAVAILABLE",
+                        account_id=account_id,
+                        subject_id=str(order_id),
+                        severity="P1",
+                        detail={
+                            "order_id": str(order_id),
+                            "db_filled_quantity": str(db_filled),
+                            "venue_cumulative_filled_quantity": str(venue_filled),
+                            "venue_average_fill_price": (
+                                str(match.avg_filled_price) if match.avg_filled_price is not None else None
+                            ),
+                            "required_action": "fetch authoritative individual executions before applying fills",
+                        },
+                    )
                 )
-            )
+            elif match.state.upper() in {"FILLED", "CANCELED", "CANCELLED", "REJECTED"}:
+                issues.append(
+                    ReconIssue(
+                        issue_type="ORDER_TERMINAL_STATE_UNRECONCILED",
+                        account_id=account_id,
+                        subject_id=str(order_id),
+                        severity="P1",
+                        detail={
+                            "order_id": str(order_id),
+                            "db_state": str(r["state"]),
+                            "venue_state": match.state,
+                            "db_filled_quantity": str(db_filled),
+                            "venue_filled_quantity": str(venue_filled),
+                            "required_action": "reconcile execution details and terminal order state",
+                        },
+                    )
+                )
         return self._record_issues(account_id, self._adapter.venue, issues, now=now)
 
     def _record_issues(self, account_id: UUID, venue: str, issues: list[ReconIssue], *, now: datetime) -> int:
