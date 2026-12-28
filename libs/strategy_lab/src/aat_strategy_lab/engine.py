@@ -213,63 +213,46 @@ def _run_symbol(
                 entry_price = o * (1.0 - cost_rate)
                 stop = entry_price + stop_distance
                 tp = entry_price - sig["take_profit_distance"] if sig["take_profit_distance"] else None
-            # Risk gates: daily loss limit.
-            d = bar.ts.date()
-            day_pnl = daily_realized.get(d, 0.0)
-            daily_loss_limit_amount = (
-                daily_start_equity.get(d, equity) * (daily_loss_limit_pct / 100.0)
-                if daily_loss_limit_pct > 0
-                else 0.0
+            # Evaluate the candidate through the production Risk Kernel rules.
+            from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
+
+            signal_ts = sig.get("_signal_bar_ts", bars[i - 1].ts if i > 0 else bar.ts)
+            timeframe_seconds = max(1, int((bar.ts - bars[i - 1].ts).total_seconds())) if i > 0 else 1
+            risk_distance = stop_distance + entry_price * cost_rate * 2.0
+            risk_stop = entry_price - risk_distance if sig["direction"] == "long" else entry_price + risk_distance
+            evaluation = evaluate_backtest_entry(
+                symbol=symbol,
+                signal={
+                    "direction": sig["direction"],
+                    "entry_price": entry_price,
+                    "stop_price": risk_stop,
+                    "take_profit_price": tp,
+                },
+                signal_bar_ts=signal_ts,
+                timeframe_seconds=timeframe_seconds,
+                family=params.get("strategy_family"),
+                regime=classify_regime(closes, max(0, i - 1)),
+                equity=equity,
+                start_equity=daily_start_equity.get(d, equity),
+                realized_pnl=daily_realized.get(d, 0.0),
+                unrealized_pnl=0.0,
+                peak_equity=peak,
+                strategy_id=strategy_id,
+                strategy_version=1,
+                cost_model=cost,
+                params=params,
+                fx_rate=fx,
+                open_positions=[],
+                allowed_symbols=(symbol,),
             )
-            # Include the current account equity change for the day, not only
-            # closed-trade P&L. This engine is single-symbol until portfolio
-            # synchronization is implemented, so this is the account equity.
-            day_equity_pnl = equity - daily_start_equity.get(d, equity)
-            daily_loss_breached = (
-                daily_loss_limit_pct > 0 and min(day_pnl, day_equity_pnl) <= -daily_loss_limit_amount
-            )
-            # Sizing via risk kernel (floors to lot_step, never exceeds risk).
-            qty = 0.0
-            if not daily_loss_breached and entry_price > 0 and stop_distance > 0 and equity > 0:
-                try:
-                    # Budget the expected round-trip execution costs inside the
-                    # risk amount. The protective stop remains at its strategy
-                    # price; only the sizing distance is widened for costs.
-                    effective_distance = stop_distance + (entry_price * cost_rate * 2.0)
-                    sizing_stop = (
-                        entry_price - effective_distance
-                        if sig["direction"] == "long"
-                        else entry_price + effective_distance
-                    )
-                    q = position_size(
-                        equity=Decimal(str(equity)),
-                        risk_pct=Decimal(str(risk_per_trade * 100.0)),
-                        entry_price=Decimal(str(entry_price)),
-                        stop_price=Decimal(str(sizing_stop)),
-                        contract_size=Decimal(str(contract_size)),
-                        lot_step=Decimal(str(lot_step)),
-                        fx_rate_quote_to_base=Decimal(str(fx)),
-                    )
-                    qty = float(q)
-                except Exception:
-                    qty = 0.0
-                # Cash-only buying-power cap in account currency. Quantity is
-                # expressed in lots/units and contract_size must be included.
-                notional_per_unit = entry_price * contract_size * fx
-                if notional_per_unit > 0:
-                    qty = min(qty, equity / notional_per_unit)
-                # Enforce volume bounds without violating lot_step.
-                if max_volume > 0 and qty > max_volume:
-                    qty = max_volume
-                qty = math.floor((qty + 1e-12) / lot_step) * lot_step
-                if min_volume > 0 and qty > 0 and qty < min_volume:
-                    qty = 0.0
-                # Open-risk cap.
-                new_open_risk = qty * stop_distance * contract_size * fx
-                if max_open_risk_pct > 0 and (open_risk_total + new_open_risk) > (
-                    equity * max_open_risk_pct / 100.0
-                ):
-                    qty = 0.0
+            qty = float(evaluation.approved_quantity or 0.0)
+            if evaluation.halted:
+                halted = True
+            if max_volume > 0:
+                qty = min(qty, max_volume)
+            qty = math.floor((qty + 1e-12) / lot_step) * lot_step
+            if min_volume > 0 and 0 < qty < min_volume:
+                qty = 0.0
             if qty > 0 and equity > 0:
                 new_open_risk = qty * stop_distance * contract_size * fx
                 open_risk_total += new_open_risk
@@ -336,7 +319,7 @@ def _run_symbol(
         }
         raw_signal = strategy.on_bar(ctx)
         if raw_signal is not None and position is None and not halted:
-            pending_entry = _validate_signal(raw_signal)
+            pending_entry = _validate_signal(raw_signal)\n            pending_entry["_signal_bar_ts"] = bar.ts
         if position is not None:
             raw_exit = strategy.on_position(ctx)
             if raw_exit is not None:

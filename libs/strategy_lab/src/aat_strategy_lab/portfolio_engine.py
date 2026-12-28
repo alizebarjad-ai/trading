@@ -240,43 +240,78 @@ def run_portfolio_backtest(
             day_start = daily_start_equity[ts.date()]
             daily_limit = day_start * daily_loss_limit_pct / 100.0
             daily_breached = daily_loss_limit_pct > 0 and account_equity <= day_start - daily_limit
-            qty = 0.0
             rate = fx_by_symbol[symbol]
-            if not daily_breached and account_equity > 0:
-                effective_distance = signal["stop_distance"] + entry_price * cost_rate * 2.0
-                sizing_stop = (
-                    entry_price - effective_distance
-                    if signal["direction"] == "long"
-                    else entry_price + effective_distance
+            from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
+
+            signal_ts = signal.get("_signal_bar_ts", ts)
+            timeframe_seconds = (
+                max(1, int((bar.ts - state["bars"][state["index"] - 1].ts).total_seconds()))
+                if state["index"] > 0
+                else 1
+            )
+            stop_for_risk = (
+                entry_price - (signal["stop_distance"] + entry_price * cost_rate * 2.0)
+                if signal["direction"] == "long"
+                else entry_price + (signal["stop_distance"] + entry_price * cost_rate * 2.0)
+            )
+            open_positions = []
+            for open_symbol, open_state in runtime.items():
+                open_position = open_state["position"]
+                if open_position is None:
+                    continue
+                mark_price_value = mark_price(open_symbol, ts, at_open=True) or open_position.entry_price
+                open_positions.append(
+                    {
+                        "symbol": open_symbol,
+                        "family": str(params.get("strategy_family", "mean_reversion")),
+                        "strategy_id": strategy_id,
+                        "side": open_position.side,
+                        "quantity": open_position.qty,
+                        "notional": abs(
+                            open_position.qty * mark_price_value * contract_size * open_position.fx_rate
+                        ),
+                        "open_risk": open_position.open_risk,
+                    }
                 )
-                try:
-                    sized = position_size(
-                        equity=Decimal(str(account_equity)),
-                        risk_pct=Decimal(str(risk_per_trade * 100.0)),
-                        entry_price=Decimal(str(entry_price)),
-                        stop_price=Decimal(str(sizing_stop)),
-                        contract_size=Decimal(str(contract_size)),
-                        lot_step=Decimal(str(lot_step)),
-                        fx_rate_quote_to_base=Decimal(str(rate)),
-                    )
-                    qty = float(sized)
-                except (ArithmeticError, ValueError):
-                    qty = 0.0
-                notional_per_unit = entry_price * contract_size * rate
-                available_cash = max(0.0, account_equity - gross_exposure(ts))
-                if notional_per_unit > 0:
-                    qty = min(qty, available_cash / notional_per_unit)
-                if max_volume > 0:
-                    qty = min(qty, max_volume)
-                qty = math.floor((qty + 1e-12) / lot_step) * lot_step
-                if min_volume > 0 and 0 < qty < min_volume:
-                    qty = 0.0
-                proposed_risk = qty * signal["stop_distance"] * contract_size * rate
-                if (
-                    max_open_risk_pct > 0
-                    and open_risk() + proposed_risk > account_equity * max_open_risk_pct / 100.0
-                ):
-                    qty = 0.0
+            evaluation = evaluate_backtest_entry(
+                symbol=symbol,
+                signal={
+                    "direction": signal["direction"],
+                    "entry_price": entry_price,
+                    "stop_price": stop_for_risk,
+                    "take_profit_price": (
+                        entry_price + signal["take_profit_distance"]
+                        if signal["take_profit_distance"] is not None and signal["direction"] == "long"
+                        else entry_price - signal["take_profit_distance"]
+                        if signal["take_profit_distance"] is not None
+                        else None
+                    ),
+                },
+                signal_bar_ts=signal_ts,
+                timeframe_seconds=timeframe_seconds,
+                family=params.get("strategy_family"),
+                regime=classify_regime(state["closes"], max(0, state["index"] - 1)),
+                equity=account_equity,
+                start_equity=day_start,
+                realized_pnl=daily_realized.get(ts.date(), 0.0),
+                unrealized_pnl=account_equity - cash_equity,
+                peak_equity=peak_equity,
+                strategy_id=strategy_id,
+                strategy_version=version,
+                cost_model=cost_model,
+                params=params,
+                fx_rate=rate,
+                open_positions=open_positions,
+                allowed_symbols=tuple(symbols),
+            )
+            qty = float(evaluation.approved_quantity or 0.0)
+            if evaluation.halted:
+                halted = True
+            if max_volume > 0:
+                qty = min(qty, max_volume)
+            qty = math.floor((qty + 1e-12) / lot_step) * lot_step
+            if min_volume > 0 and 0 < qty < min_volume:
+                qty = 0.0
             if qty > 0:
                 stop = (
                     entry_price - signal["stop_distance"]
@@ -363,7 +398,7 @@ def run_portfolio_backtest(
             }
             raw_signal = state["strategy"].on_bar(context)
             if raw_signal is not None and state["position"] is None and not halted:
-                state["pending_entry"] = _validate_signal(raw_signal)
+                state["pending_entry"] = _validate_signal(raw_signal)\n                state["pending_entry"]["_signal_bar_ts"] = bar.ts
             if state["position"] is not None:
                 raw_exit = state["strategy"].on_position(context)
                 if raw_exit is not None:
