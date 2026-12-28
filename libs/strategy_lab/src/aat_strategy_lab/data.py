@@ -39,7 +39,13 @@ def filter_research_bars(
     accepted: list[Bar] = []
     for bar in bars:
         o, h, low, close = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
-        if not all(math.isfinite(value) for value in (o, h, low, close)) or low <= 0 or h < low or h < max(o, close) or low > min(o, close):
+        if (
+            not all(math.isfinite(value) for value in (o, h, low, close))
+            or low <= 0
+            or h < low
+            or h < max(o, close)
+            or low > min(o, close)
+        ):
             quality["invalid_ohlc"] += 1
             continue
         if interval_seconds is not None:
@@ -69,7 +75,13 @@ def load_dataset(
     asset_class = ""
     h = hashlib.sha256()
     days: list[datetime] = []
-    quality = {"bars_received": 0, "bars_used": 0, "invalid_ohlc": 0, "misaligned_timestamps": 0, "incomplete_bars": 0}
+    quality = {
+        "bars_received": 0,
+        "bars_used": 0,
+        "invalid_ohlc": 0,
+        "misaligned_timestamps": 0,
+        "incomplete_bars": 0,
+    }
     for symbol in symbols:
         inst = instruments.get(symbol)
         if inst is None:
