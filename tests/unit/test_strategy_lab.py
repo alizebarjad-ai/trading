@@ -404,3 +404,25 @@ def test_backtest_applies_swap_charges_and_credits() -> None:
     assert baseline.trades
     assert sum(trade.pnl for trade in charge_result.trades) < sum(trade.pnl for trade in baseline.trades)
     assert sum(trade.pnl for trade in credit_result.trades) > sum(trade.pnl for trade in baseline.trades)
+
+
+def test_g1_unions_regime_coverage_across_train_and_oos() -> None:
+    inputs = _passing_inputs()
+    inputs["train_metrics"]["regimes_traded"] = ["bull"]
+    inputs["oos_metrics"]["regimes_traded"] = ["bear"]
+    inputs["train_metrics"]["regime_cycles"] = 1
+    inputs["oos_metrics"]["regime_cycles"] = 1
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G1"]["passed"] is True
+
+
+def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
+    from aat_strategy_lab.montecarlo import run_monte_carlo
+
+    trades = (_synthetic_trades() * 3)[:40]
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    curve = [(start + timedelta(hours=i), 10000.0 * (1.0001**i)) for i in range(50)]
+    report = run_monte_carlo(trades, equity_curve=curve, data_years=1.0, n_samples=10, seed=7)
+    assert report["status"] == "valid"
+    assert report["return_source"] == "portfolio_equity_curve"
+    assert report["n_observations"] == 49
