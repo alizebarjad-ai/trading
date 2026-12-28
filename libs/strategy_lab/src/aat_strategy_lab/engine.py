@@ -118,7 +118,6 @@ def _run_symbol(
     day_high: dict[date, float] = {}
     day_low: dict[date, float] = {}
     risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
-    bars_per_day = float(params.get("bars_per_day", 1.0)) or 1.0
     cost_rate = cost.one_way_bps() / 10000.0
 
     def _close_position(bar: Bar, index: int, raw_price: float, reason: str) -> None:
