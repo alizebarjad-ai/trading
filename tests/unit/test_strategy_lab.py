@@ -179,6 +179,23 @@ def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
     assert portfolio_first.qty == pytest.approx(single_first.qty)
 
 
+def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 1.1}
+    portfolio = run_backtest(
+        {"AAA": bars, "BBB": bars},
+        source,
+        limited,
+        load_cost_model("equity"),
+    )
+    assert portfolio.trades
+    first_entry = min(trade.entry_ts for trade in portfolio.trades)
+    # Both strategies emit the same first entry. The shared account risk cap
+    # admits the first symbol and rejects the second simultaneous entry.
+    assert sum(trade.entry_ts == first_entry for trade in portfolio.trades) == 1
+
+
 def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
     bars = make_bars(100)
     source, params, _ = breakout_source()
