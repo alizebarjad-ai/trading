@@ -568,9 +568,12 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         del now
         if not self._api_key or not self._api_secret:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_CREDENTIALS")
-        spec = GLOBAL_REGISTRY.get("bybit-testnet", request.symbol)
+        # The execution service currently has no contract_type field in its
+        # instrument row. Until that is modeled end-to-end, this adapter is
+        # deliberately linear-only; never resolve the plain-symbol spot alias.
+        spec = GLOBAL_REGISTRY.get("bybit-testnet", request.symbol, contract_type="linear")
         if spec is None:
-            return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_INSTRUMENT")
+            return VenueAck(venue_order_id="", state="REJECTED", reject_code="MISSING_LINEAR_INSTRUMENT")
         order_type = request.order_type.lower()
         if order_type not in spec.capabilities:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code="UNSUPPORTED_ORDER_TYPE")
@@ -579,7 +582,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         err = validate_quantity(spec, request.quantity)
         if err is not None:
             return VenueAck(venue_order_id="", state="REJECTED", reject_code=err)
-        category = "spot" if spec.asset_class != "crypto" else "linear"
+        category = "linear"
         is_stop = order_type in {"stop", "stop_market", "stop_limit"}
         ot = "Market" if order_type in {"market", "stop", "stop_market"} else "Limit"
         body: dict[str, Any] = {
@@ -624,10 +627,10 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         )
 
     def _category_for(self, symbol: str) -> str:
-        spec = GLOBAL_REGISTRY.get("bybit-testnet", symbol)
-        if spec is not None and spec.asset_class == "crypto":
-            return "linear"
-        return "spot"
+        spec = GLOBAL_REGISTRY.get("bybit-testnet", symbol, contract_type="linear")
+        if spec is None:
+            raise VenueAPIError(f"bybit linear instrument is not registered: {symbol}")
+        return "linear"
 
     def cancel(
         self,
@@ -661,7 +664,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
     def open_orders(self, account_ref: str) -> tuple[VenueOrderView, ...]:
         del account_ref
         out: list[VenueOrderView] = []
-        for category in ("linear", "spot"):
+        for category in ("linear",):
             cursor = ""
             while True:
                 query = f"category={category}"
@@ -695,7 +698,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
 
     def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
         del now
-        for category in ("linear", "spot"):
+        for category in ("linear",):
             # Realtime first (open orders).
             query = f"category={category}&orderLinkId={client_order_id}"
             headers = self._sign(query)
@@ -736,13 +739,26 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
         qty = Decimal(str(o.get("qty", "0")))
         filled = Decimal(str(o.get("cumExecQty", "0")))
         avg = _dec_or_none(o.get("avgPrice"))
+        broker_symbol = str(o.get("symbol", ""))
+        spec = next(
+            (
+                item
+                for item in GLOBAL_REGISTRY.all_specs()
+                if item.venue == "bybit-testnet"
+                and item.contract_type == "linear"
+                and item.broker_symbol == broker_symbol
+            ),
+            None,
+        )
+        if spec is None:
+            raise VenueAPIError(f"bybit response contains unknown linear symbol: {broker_symbol}")
         return VenueOrderView(
             client_order_id=cid,
             venue_order_id=oid,
             state=_bybit_state(str(o.get("orderStatus", "New"))),
             quantity=qty,
             filled_quantity=filled,
-            symbol=str(o.get("symbol", "")),
+            symbol=spec.symbol,
             order_type=str(o.get("orderType", "market")).lower(),
             reduce_only=bool(o.get("reduceOnly", False)),
             avg_filled_price=avg,
