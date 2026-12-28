@@ -247,7 +247,7 @@ def _passing_inputs() -> dict[str, Any]:
         "sensitivity": {"passed": True, "base_expectancy": 50.0, "all_positive": True, "cliff": False},
         "technical_checks": {
             "ast_scan": True,
-            "strategy_unit_tests": True,
+            "strategy_contract_checks": True,
             "no_lookahead": True,
             "reproducible": True,
         },
