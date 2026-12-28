@@ -363,6 +363,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         data_years=max(float(oos_result.metrics.get("data_years", 1.0)), 0.01),
         n_samples=int(policy["mc_samples"]),
         seed=config.seed,
+        equity_curve=oos_result.equity_curve,
     )
     stress = run_stress(
         oos_ds.bars_by_symbol,
