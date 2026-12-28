@@ -218,7 +218,7 @@ def evaluate_gates(
     )
     gates["G11"] = _gate(bool(regime["passed"]), regime, regime["threshold"], evidence)
 
-    required_checks = ("ast_scan", "strategy_unit_tests", "no_lookahead", "reproducible")
+    required_checks = ("ast_scan", "strategy_contract_checks", "no_lookahead", "reproducible")
     tech_ok = all(bool(technical_checks.get(k, False)) for k in required_checks)
     gates["G12"] = _gate(tech_ok, dict(technical_checks), list(required_checks), evidence)
 
