@@ -168,6 +168,7 @@ def test_get_order_filled_via_transaction_history() -> None:
                         "id": "2",
                         "type": "ORDER_FILL",
                         "orderID": "O-20",
+                        "units": "10000",
                         "price": "1.09000",
                     },
                 ]
