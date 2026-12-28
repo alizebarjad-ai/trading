@@ -28,8 +28,12 @@ class CostModel:
 
     def __post_init__(self) -> None:
         numeric = (
-            self.spread_bps, self.commission_bps, self.slippage_base_bps,
-            self.slippage_k_sqrt, self.funding_bps_per_day, self.swap_bps_per_day,
+            self.spread_bps,
+            self.commission_bps,
+            self.slippage_base_bps,
+            self.slippage_k_sqrt,
+            self.funding_bps_per_day,
+            self.swap_bps_per_day,
             self.reference_participation,
         )
         if not all(math.isfinite(float(value)) for value in numeric):
