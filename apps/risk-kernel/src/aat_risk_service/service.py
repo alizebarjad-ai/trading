@@ -277,7 +277,7 @@ def create_app(
                             title="Decision reference conflict",
                             detail="decision_ref is already used by another portfolio",
                         )
-                    if existing.intent_hash is not None and existing.intent_hash != trade_intent_hash(
+                    if existing.intent_hash is None or existing.intent_hash != trade_intent_hash(
                         intent, order
                     ):
                         raise ProblemError(
