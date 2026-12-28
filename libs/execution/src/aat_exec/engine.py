@@ -1386,13 +1386,45 @@ class ExecutionEngine:
                         match = lookup(key, now=now)
                     except TypeError:
                         match = lookup(key)
-            if match is None or not is_unfilled_acknowledged_match(
+            if match is None:
+                continue
+            if not is_unfilled_acknowledged_match(
                 match,
                 expected_symbol=str(r["symbol"]),
                 expected_quantity=Decimal(str(r["quantity"])),
             ):
-                # Filled/partial/canceled/rejected orders need fill and
-                # terminal-state reconciliation before UNKNOWN_SUBMIT can clear.
+                issue_type = (
+                    "UNKNOWN_SUBMIT_INSTRUMENT_MISMATCH"
+                    if match.symbol != str(r["symbol"]) or match.quantity != Decimal(str(r["quantity"]))
+                    else "UNKNOWN_SUBMIT_REQUIRES_EXECUTION_RECONCILIATION"
+                )
+                self._record_issues(
+                    account_id,
+                    self._adapter.venue,
+                    [
+                        ReconIssue(
+                            issue_type=issue_type,
+                            account_id=account_id,
+                            subject_id=str(order_id),
+                            severity="P1",
+                            detail={
+                                "order_id": str(order_id),
+                                "venue_order_id": match.venue_order_id,
+                                "venue_state": match.state,
+                                "venue_symbol": match.symbol,
+                                "venue_quantity": str(match.quantity),
+                                "venue_filled_quantity": str(match.filled_quantity),
+                                "venue_average_fill_price": (
+                                    str(match.avg_filled_price)
+                                    if match.avg_filled_price is not None
+                                    else None
+                                ),
+                                "required_action": "reconcile individual executions and terminal state",
+                            },
+                        )
+                    ],
+                    now=now,
+                )
                 continue
             try:
                 with self._engine.begin() as conn:
