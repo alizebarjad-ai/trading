@@ -17,8 +17,8 @@ from aat_api.repository import SqlCommandCenterRepository
 from aat_api.settings import Settings
 from aat_core.audit.chain import GENESIS_HASH, AuditRecord, compute_hash
 from aat_core.audit.verify import verify_chain_in_db
-from aat_exec.store import append_audit
 from aat_core.db.session import make_engine
+from aat_exec.store import append_audit
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -156,6 +156,7 @@ def test_verification_job_and_chain_verified(engine: Engine, client: TestClient)
     # The verification table is append-only too.
     with pytest.raises(ProgrammingError), engine.begin() as conn:
         conn.execute(text("DELETE FROM audit.chain_verifications"))
+
 
 def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
     _clean_audit_tables(engine)
