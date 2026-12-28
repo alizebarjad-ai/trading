@@ -282,7 +282,11 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     best_params = opt.best_params
     if config.persist:
         transition(
-            engine, strategy_id=strategy_id, version=version, to_status="coded", actor="strategy_research_agent"
+            engine,
+            strategy_id=strategy_id,
+            version=version,
+            to_status="coded",
+            actor="strategy_research_agent",
         )
 
     train_result = run_backtest(
