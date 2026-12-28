@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Iterator
 from datetime import UTC, datetime
 
@@ -16,6 +17,7 @@ from aat_api.repository import SqlCommandCenterRepository
 from aat_api.settings import Settings
 from aat_core.audit.chain import GENESIS_HASH, AuditRecord, compute_hash
 from aat_core.audit.verify import verify_chain_in_db
+from aat_exec.store import append_audit
 from aat_core.db.session import make_engine
 from alembic import command
 from alembic.config import Config
@@ -154,3 +156,38 @@ def test_verification_job_and_chain_verified(engine: Engine, client: TestClient)
     # The verification table is append-only too.
     with pytest.raises(ProgrammingError), engine.begin() as conn:
         conn.execute(text("DELETE FROM audit.chain_verifications"))
+
+def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
+    _clean_audit_tables(engine)
+
+    def append_one(index: int) -> None:
+        with engine.begin() as conn:
+            append_audit(
+                conn,
+                actor="service:concurrency-test",
+                action="audit.concurrent",
+                subject_type="test",
+                subject_id=str(index),
+                payload={"index": index},
+                occurred_at=T0,
+            )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(append_one, range(32)))
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT seq, prev_hash, hash FROM audit.events ORDER BY seq")
+        ).all()
+
+    assert len(rows) == 32
+    previous = GENESIS_HASH
+    for _seq, prev_hash, entry_hash in rows:
+        assert prev_hash == previous
+        previous = str(entry_hash)
+
+    result = verify_chain_in_db(engine, full=True)
+    assert result.ok is True
+    assert result.events_verified == 32
+    _clean_audit_tables(engine)
+
