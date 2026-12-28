@@ -1380,9 +1380,7 @@ class ExecutionEngine:
                 or not fill.fee.is_finite()
                 or fill.fee < 0
             ):
-                raise VenueAPIError(
-                    f"{self._adapter.venue} returned invalid or duplicate execution details"
-                )
+                raise VenueAPIError(f"{self._adapter.venue} returned invalid or duplicate execution details")
             identifiers.add(fill.venue_fill_id)
             total += fill.quantity
         if total != expected_filled:
