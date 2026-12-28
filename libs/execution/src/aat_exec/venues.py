@@ -489,6 +489,88 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             reduce_only=bool(create_tx.get("reduceOnly", False)),
         )
 
+    def executions(self, client_order_id: str) -> tuple[VenueFill, ...]:
+        """Return complete individual OANDA ORDER_FILL transactions for an order."""
+        order = self.get_order(client_order_id)
+        if order is None:
+            return ()
+        spec = GLOBAL_REGISTRY.get("oanda-demo", order.symbol)
+        if spec is None:
+            raise VenueAPIError(f"oanda execution history contains unregistered instrument: {order.symbol}")
+
+        account_status, account_data = self._request(
+            "GET", f"/v3/accounts/{self._account_id}", headers=self._headers()
+        )
+        if account_status >= 400:
+            raise VenueAPIError(f"oanda account currency lookup HTTP {account_status}")
+        account = account_data.get("account", {}) if isinstance(account_data, dict) else {}
+        fee_currency = str(account.get("currency", "")).strip()
+        if not fee_currency:
+            raise VenueAPIError("oanda account response did not include account currency")
+
+        transactions: list[Any] = []
+        cursor: str | None = None
+        pages = 0
+        while pages < 100:
+            pages += 1
+            path = f"/v3/accounts/{self._account_id}/transactions?count=100"
+            if cursor is not None:
+                path += f"&from={cursor}"
+            status, data = self._request("GET", path, headers=self._headers())
+            if status >= 400:
+                raise VenueAPIError(f"oanda execution history HTTP {status}")
+            page = (data.get("transactions") or []) if isinstance(data, dict) else []
+            transactions.extend(page)
+            if len(page) < 100:
+                break
+            last_id = page[-1].get("id") if isinstance(page[-1], dict) else None
+            try:
+                next_cursor = str(int(str(last_id)) + 1)
+            except (TypeError, ValueError) as exc:
+                raise VenueAPIError("oanda transaction history pagination cursor is invalid") from exc
+            if cursor is not None and int(next_cursor) <= int(cursor):
+                raise VenueAPIError("oanda transaction history pagination did not advance")
+            cursor = next_cursor
+        else:
+            raise VenueAPIError("oanda transaction history exceeded the pagination safety limit")
+
+        fills: list[VenueFill] = []
+        for tx in transactions:
+            if tx.get("type") != "ORDER_FILL" or str(tx.get("orderID", "")) != order.venue_order_id:
+                continue
+            try:
+                units = abs(Decimal(str(tx["units"])))
+                price = Decimal(str(tx["price"]))
+                fee = Decimal(str(tx.get("commission", "0") or "0"))
+                timestamp = datetime.fromisoformat(str(tx["time"]).replace("Z", "+00:00"))
+            except (KeyError, ArithmeticError, TypeError, ValueError) as exc:
+                raise VenueAPIError(
+                    f"oanda execution history has incomplete fields for order {order.venue_order_id}"
+                ) from exc
+            if (
+                not units.is_finite()
+                or units <= 0
+                or not price.is_finite()
+                or price <= 0
+                or not fee.is_finite()
+                or fee < 0
+                or timestamp.tzinfo is None
+            ):
+                raise VenueAPIError(
+                    f"oanda execution history has invalid values for order {order.venue_order_id}"
+                )
+            fills.append(
+                VenueFill(
+                    venue_fill_id=str(tx["id"]),
+                    quantity=units_to_lots(units, spec.contract_size),
+                    price=price,
+                    fee=fee,
+                    fee_currency=fee_currency,
+                    filled_at=timestamp.astimezone(UTC),
+                )
+            )
+        return tuple(sorted(fills, key=lambda fill: (fill.filled_at or datetime.min.replace(tzinfo=UTC), fill.venue_fill_id)))
+
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
         status, data = self._request(
             "GET", f"/v3/accounts/{self._account_id}/positions", headers=self._headers()
