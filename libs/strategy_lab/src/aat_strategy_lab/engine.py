@@ -226,8 +226,7 @@ def _run_symbol(
             # synchronization is implemented, so this is the account equity.
             day_equity_pnl = equity - daily_start_equity.get(d, equity)
             daily_loss_breached = (
-                daily_loss_limit_pct > 0
-                and min(day_pnl, day_equity_pnl) <= -daily_loss_limit_amount
+                daily_loss_limit_pct > 0 and min(day_pnl, day_equity_pnl) <= -daily_loss_limit_amount
             )
             # Sizing via risk kernel (floors to lot_step, never exceeds risk).
             qty = 0.0
