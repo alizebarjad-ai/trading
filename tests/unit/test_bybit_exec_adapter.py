@@ -362,6 +362,16 @@ def test_get_order_returns_none_when_not_found() -> None:
     assert view is None
 
 
+def test_get_order_api_failure_is_not_treated_as_not_found() -> None:
+    adapter = _make_adapter()
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        return _resp({"retCode": 10001, "retMsg": "temporary query failure"}, status=400)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen), pytest.raises(VenueAPIError):
+        adapter.get_order("cid-api-error", now=NOW)
+
+
 def test_get_order_timeout_raises() -> None:
     adapter = _make_adapter()
 
