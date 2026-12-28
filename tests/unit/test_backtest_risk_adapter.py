@@ -71,6 +71,39 @@ def test_backtest_risk_kernel_blocks_account_drawdown_stop() -> None:
     assert result.approved_quantity is None
 
 
+def test_backtest_risk_kernel_resizes_at_shared_open_risk_cap() -> None:
+    result = _evaluate(
+        params={"risk_per_trade": 0.016, "max_open_risk_pct": 2.0},
+        open_positions=[
+            {
+                "symbol": "GBP-USD",
+                "family": "mean_reversion",
+                "strategy_id": str(uuid4()),
+                "side": "long",
+                "quantity": 1.0,
+                "notional": 0.0,
+                "open_risk": 199.9,
+            }
+        ],
+    )
+    assert result.approved_quantity is not None
+    assert any(check.code == "R014" and check.result == "resize" for check in result.checks)
+
+
+def test_backtest_risk_kernel_blocks_spread_above_policy_limit() -> None:
+    wide_spread = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=20.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    result = _evaluate(cost_model=wide_spread)
+    assert result.reason_codes == ["R018"]
+    assert result.approved_quantity is None
+
+
 def test_backtest_risk_kernel_applies_strategy_family_regime_gate() -> None:
     result = _evaluate(family="trend_following", regime="sideways")
     assert result.reason_codes == ["R010"]
