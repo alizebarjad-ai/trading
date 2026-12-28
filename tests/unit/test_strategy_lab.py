@@ -186,11 +186,30 @@ def test_optimizer_and_walk_forward_respect_bounds() -> None:
         end=bars[-1].ts,
     )
     wf = run_walk_forward(
-        dataset, source=source, template=template, cost_model=cost, n_folds=2, trials_per_fold=2, seed=3
+        dataset,
+        source=source,
+        template=template,
+        cost_model=cost,
+        n_folds=2,
+        trials_per_fold=2,
+        seed=3,
+        max_holding_period=5,
+        embargo_bars=7,
     )
     assert len(wf["windows"]) == 2
     assert 0.0 <= wf["positive_fraction"] <= 1.0
     assert "efficiency" in wf
+    assert all(window["purge_bars"] == 5 for window in wf["windows"])
+    assert all(window["embargo_bars"] == 7 for window in wf["windows"])
+    first_window = wf["windows"][0]
+    assert (
+        datetime.fromisoformat(first_window["validation_start"])
+        - datetime.fromisoformat(first_window["train_end"])
+    ) >= timedelta(days=6)
+    assert (
+        datetime.fromisoformat(first_window["test_start"])
+        - datetime.fromisoformat(first_window["validation_end"])
+    ) >= timedelta(days=8)
 
 
 def _synthetic_trades() -> list[Trade]:
