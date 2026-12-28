@@ -659,7 +659,9 @@ class ExecutionEngine:
                         },
                     )
         if not reduce_only:
-            self._release_risk_reservation_for_order(order_id, status="consumed", reason="filled", now=fill_at)
+            self._release_risk_reservation_for_order(
+                order_id, status="consumed", reason="filled", now=fill_at
+            )
         if needs_protection:
             with self._engine.connect() as conn:
                 decision_id = conn.execute(
@@ -918,7 +920,10 @@ class ExecutionEngine:
         if failure_position_id is not None:
             with contextlib.suppress(ExecutionError):
                 self.flatten_position(
-                    failure_position_id, now=fill_at, actor="system:protection-failed", reason="PROTECTION_FAILED"
+                    failure_position_id,
+                    now=fill_at,
+                    actor="system:protection-failed",
+                    reason="PROTECTION_FAILED",
                 )
 
     def _cancel_resting_stops(
@@ -1463,7 +1468,11 @@ class ExecutionEngine:
                                     account_id=account_id,
                                     subject_id=str(order_id),
                                     severity="P1",
-                                    detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                                    detail={
+                                        "order_id": str(order_id),
+                                        "client_order_id": key,
+                                        "error": str(exc),
+                                    },
                                 )
                             ],
                             now=now,
@@ -1583,7 +1592,11 @@ class ExecutionEngine:
                             account_id=account_id,
                             subject_id=str(order_id),
                             severity="P1",
-                            detail={"order_id": str(order_id), "client_order_id": key, "error": str(exc)},
+                            detail={
+                                "order_id": str(order_id),
+                                "client_order_id": key,
+                                "error": str(exc),
+                            },
                         )
                     ],
                     now=now,
