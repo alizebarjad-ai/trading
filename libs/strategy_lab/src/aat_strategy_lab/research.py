@@ -353,6 +353,8 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         trials_per_fold=max(3, config.trials // 3),
         seed=config.seed,
         initial_equity=config.initial_equity,
+        max_holding_period=int(best_params.get("max_bars", 0)),
+        embargo_bars=int(best_params.get("max_bars", 0)),
     )
     wf_public = {k: v for k, v in wf.items() if k != "oos_trades"}
     mc = run_monte_carlo(
@@ -384,7 +386,11 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     unit_tests_ok = False
     try:
         cls = instantiate_strategy(source, best_params)
-        unit_tests_ok = bool(cls.manifest().get("entrypoint") == "strategy.py:TradingStrategy")
+        unit_tests_ok = (
+            cls.manifest().get("entrypoint") == "strategy.py:TradingStrategy"
+            and callable(getattr(cls, "on_bar", None))
+            and callable(getattr(cls, "on_position", None))
+        )
     except Exception:
         unit_tests_ok = False
     no_lookahead = check_no_lookahead(
@@ -401,7 +407,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     reproducible = result_fingerprint(oos_result) == result_fingerprint(repeat)
     technical_checks = {
         "ast_scan": not ast_violations,
-        "strategy_unit_tests": unit_tests_ok,
+        "strategy_contract_checks": unit_tests_ok,
         "no_lookahead": no_lookahead,
         "reproducible": reproducible,
     }
