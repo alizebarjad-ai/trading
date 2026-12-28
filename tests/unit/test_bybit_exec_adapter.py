@@ -62,7 +62,7 @@ def test_submit_market_signs_post_body_and_sends_orderlinkid() -> None:
     assert ack.venue_order_id == "BY-1"
     assert captured["method"] == "POST"
     assert captured["url"].endswith("/v5/order/create")
-    assert captured["body"]["symbol"] == "BTCUSD"
+    assert captured["body"]["symbol"] == "BTCUSDT"
     assert captured["body"]["orderType"] == "Market"
     assert captured["body"]["orderLinkId"] == "cid-1"
     assert any(k.lower() == "x-bapi-sign" for k in captured["headers"])
@@ -154,13 +154,13 @@ def test_submit_rejects_unknown_instrument() -> None:
     )
     ack = adapter.submit(req, now=NOW)
     assert ack.state == "REJECTED"
-    assert ack.reject_code == "MISSING_INSTRUMENT"
+    assert ack.reject_code == "MISSING_LINEAR_INSTRUMENT"
 
 
 def test_cancel_sends_symbol_and_category() -> None:
     adapter = _make_adapter()
     # seed cache
-    adapter._order_symbols["BY-5"] = "BTCUSD"
+    adapter._order_symbols["BY-5"] = "BTCUSDT"
     captured: dict[str, Any] = {}
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
@@ -170,7 +170,7 @@ def test_cancel_sends_symbol_and_category() -> None:
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         ok = adapter.cancel("cid-5", now=NOW, venue_order_id="BY-5")
     assert ok is True
-    assert captured["body"]["symbol"] == "BTCUSD"
+    assert captured["body"]["symbol"] == "BTCUSDT"
     assert captured["body"]["orderId"] == "BY-5"
 
 
@@ -191,7 +191,7 @@ def test_open_orders_parses_partial_and_full_fills() -> None:
                             "orderLinkId": "cid-10",
                             "qty": "1.0",
                             "cumExecQty": "0.4",
-                            "symbol": "BTCUSD",
+                            "symbol": "BTCUSDT",
                             "orderType": "Limit",
                             "reduceOnly": False,
                         },
@@ -200,7 +200,7 @@ def test_open_orders_parses_partial_and_full_fills() -> None:
                             "orderLinkId": "cid-11",
                             "qty": "0.5",
                             "cumExecQty": "0.5",
-                            "symbol": "BTCUSD",
+                            "symbol": "BTCUSDT",
                             "orderType": "Market",
                             "reduceOnly": False,
                         },
@@ -251,7 +251,7 @@ def test_get_order_partial_fill_from_realtime() -> None:
                                 "orderLinkId": "cid-20",
                                 "qty": "1.0",
                                 "cumExecQty": "0.3",
-                                "symbol": "BTCUSD",
+                                "symbol": "BTCUSDT",
                                 "orderType": "Limit",
                                 "orderStatus": "PartiallyFilled",
                                 "avgPrice": "50000",
@@ -287,7 +287,7 @@ def test_get_order_full_fill_from_history() -> None:
                             "orderLinkId": "cid-21",
                             "qty": "0.5",
                             "cumExecQty": "0.5",
-                            "symbol": "BTCUSD",
+                            "symbol": "BTCUSDT",
                             "orderType": "Market",
                             "orderStatus": "Filled",
                             "avgPrice": "50100",
@@ -324,7 +324,7 @@ def test_get_order_pagination() -> None:
                                 "orderLinkId": "cid-22",
                                 "qty": "1.0",
                                 "cumExecQty": "1.0",
-                                "symbol": "BTCUSD",
+                                "symbol": "BTCUSDT",
                                 "orderType": "Market",
                                 "orderStatus": "Filled",
                             }
