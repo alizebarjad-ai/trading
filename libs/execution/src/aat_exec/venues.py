@@ -350,7 +350,9 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         for o in data.get("orders") or []:
             sym = str(o.get("instrument", "")).replace("_", "-")
             spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
-            cs = spec.contract_size if spec is not None else Decimal("100000")
+            if spec is None:
+                raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
+            cs = spec.contract_size
             units = Decimal(str(o.get("units", "0")).lstrip("-") or "0")
             out.append(
                 VenueOrderView(
@@ -381,7 +383,9 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                 continue
             sym = str(o.get("instrument", "")).replace("_", "-")
             spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
-            cs = spec.contract_size if spec is not None else Decimal("100000")
+            if spec is None:
+                raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
+            cs = spec.contract_size
             units = Decimal(str(o.get("units", "0")).lstrip("-") or "0")
             return VenueOrderView(
                 client_order_id=cid,
@@ -430,7 +434,9 @@ class OandaDemoAdapter(_BaseHttpAdapter):
         venue_order_id = str(create_tx.get("orderID", create_tx.get("id", "")))
         sym = str(create_tx.get("instrument", "")).replace("_", "-")
         spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
-        cs = spec.contract_size if spec is not None else Decimal("100000")
+        if spec is None:
+            raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
+        cs = spec.contract_size
         quantity = units_to_lots(Decimal(str(create_tx.get("units", "0")).lstrip("-") or "0"), cs)
         state = "ACKNOWLEDGED"
         filled_quantity = Decimal("0")
@@ -469,7 +475,9 @@ class OandaDemoAdapter(_BaseHttpAdapter):
             short_units = Decimal(str(p.get("short", {}).get("units", "0")))
             sym = str(p.get("instrument", "")).replace("_", "-")
             spec = GLOBAL_REGISTRY.get("oanda-demo", sym)
-            cs = spec.contract_size if spec is not None else Decimal("100000")
+            if spec is None:
+                raise VenueAPIError(f"oanda response contains unregistered instrument: {sym}")
+            cs = spec.contract_size
             if long_units != 0:
                 out.append(
                     VenuePositionView(
