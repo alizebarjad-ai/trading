@@ -121,3 +121,25 @@ def diff_positions(
             )
         )
     return issues
+
+
+
+def is_unfilled_acknowledged_match(
+    venue_order: VenueOrderView,
+    *,
+    expected_symbol: str,
+    expected_quantity: Decimal,
+) -> bool:
+    """Whether a venue lookup safely proves an unknown submit is merely open.
+
+    Filled, partially filled, canceled, and rejected orders need dedicated
+    fill/terminal-state reconciliation; treating them as acknowledged would
+    corrupt local positions and order history.
+    """
+    return (
+        venue_order.state.upper() == "ACKNOWLEDGED"
+        and venue_order.filled_quantity == Decimal("0")
+        and venue_order.quantity == expected_quantity
+        and venue_order.symbol == expected_symbol
+        and expected_quantity > 0
+    )
