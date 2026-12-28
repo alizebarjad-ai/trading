@@ -96,20 +96,27 @@ def run_stress(
     initial_equity: float = 10000.0,
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
+    baseline = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
+    baseline_trades = int(baseline.metrics["num_trades"])
 
     def _eval(name: str, bars: dict[str, list[Bar]], cost: CostModel) -> None:
         result = run_backtest(bars, source, params, cost, initial_equity=initial_equity)
         loss = max(0.0, -float(result.metrics["total_return"]))
         max_dd = float(result.metrics["max_drawdown"])
         safe_mode = result.halted or max_dd <= tolerance
-        passed = loss <= tolerance and safe_mode
+        num_trades = int(result.metrics["num_trades"])
+        exercised = baseline_trades > 0 and num_trades > 0
+        passed = exercised and loss <= tolerance and max_dd <= tolerance and safe_mode
         scenarios[name] = {
             "loss": loss,
             "max_drawdown": max_dd,
             "halted": result.halted,
             "safe_mode": safe_mode,
             "passed": passed,
-            "num_trades": int(result.metrics["num_trades"]),
+            "num_trades": num_trades,
+            "baseline_trades": baseline_trades,
+            "exercised": exercised,
+            "status": "valid" if exercised else "insufficient_data",
         }
 
     _eval("volatility_x2", scale_volatility(bars_by_symbol, 2.0), cost_model)
@@ -123,6 +130,7 @@ def run_stress(
         "max_loss": max_loss,
         "tolerance": tolerance,
         "safe_mode_all": all(s["safe_mode"] for s in scenarios.values()),
+        "all_scenarios_exercised": all(s["exercised"] for s in scenarios.values()),
         "passed": all_passed,
         "scenario_timestamps": {k: datetime.now().isoformat() for k in scenarios},
     }
