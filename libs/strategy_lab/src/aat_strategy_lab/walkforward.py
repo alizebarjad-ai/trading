@@ -102,16 +102,16 @@ def run_walk_forward(
         if train_end_global < 0:
             skipped.append({"fold": fold, "reason": "insufficient train data"})
             continue
-        # validation with embargo at start, purge at end
-        val_start_idx = min(len(common_ts) - 1, val_start_global + embargo)
-        val_end_idx = val_end_global - purge
+        # Purge the training tail before validation; embargo the validation tail before test.
+        val_start_idx = val_start_global
+        val_end_idx = val_end_global
         if val_end_idx < val_start_idx:
             skipped.append({"fold": fold, "reason": "insufficient validation data"})
             continue
         val_start = common_ts[val_start_idx]
         val_end = common_ts[val_end_idx]
-        # test with embargo+purge at start
-        test_start_idx = min(len(common_ts) - 1, test_start_global + embargo + purge)
+        # Embargo observations immediately after validation before the independent test.
+        test_start_idx = min(len(common_ts) - 1, test_start_global + embargo)
         test_end_idx = test_end_global
         if test_end_idx < test_start_idx:
             skipped.append({"fold": fold, "reason": "insufficient test data"})
