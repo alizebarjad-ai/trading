@@ -136,8 +136,14 @@ def test_submit_market_filled_returns_fill() -> None:
     with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         ack = adapter.submit(req, now=NOW)
     assert ack.state == "FILLED"
+    assert ack.venue_order_id == "O-3"
     assert ack.fill is not None
+    assert ack.fill.venue_fill_id == "T-3"
+    assert ack.fill.quantity == Decimal("0.1")
     assert ack.fill.price == Decimal("1.08500")
+    assert ack.fill.fee == Decimal("0.05")
+    assert ack.fill.fee_currency == "USD"
+    assert ack.fill.filled_at == NOW
 
 
 def test_open_orders_converts_units_to_lots() -> None:
