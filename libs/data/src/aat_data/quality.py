@@ -14,7 +14,6 @@ from typing import Any
 from .canonical import Bar
 
 
-@dataclass(frozen=True)
 def _utc_timestamp(value: datetime) -> datetime:
     """Normalize naive timestamps as UTC and convert aware timestamps to UTC."""
     if value.tzinfo is None:
@@ -22,6 +21,7 @@ def _utc_timestamp(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
+@dataclass(frozen=True)
 class DataQualityReport:
     total_bars: int
     duplicate_timestamps: int
