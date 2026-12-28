@@ -22,6 +22,37 @@ class Dataset:
     data_quality: dict[str, int] = field(default_factory=dict)
 
 
+def filter_research_bars(
+    bars: list[Bar], *, timeframe: str, as_of: datetime
+) -> tuple[list[Bar], dict[str, int]]:
+    """Exclude malformed OHLC and incomplete/misaligned intraday candles."""
+    interval_seconds: int | None = None
+    unit = timeframe[-1:].lower()
+    if unit in {"m", "h"} and timeframe[:-1].isdigit():
+        multiplier = int(timeframe[:-1])
+        interval_seconds = multiplier * (60 if unit == "m" else 3600)
+        if interval_seconds <= 0:
+            raise ValueError(f"invalid timeframe: {timeframe}")
+    as_of_utc = to_utc(as_of)
+    quality = {"invalid_ohlc": 0, "misaligned_timestamps": 0, "incomplete_bars": 0}
+    accepted: list[Bar] = []
+    for bar in bars:
+        o, h, low, close = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
+        if low <= 0 or h < low or h < max(o, close) or low > min(o, close):
+            quality["invalid_ohlc"] += 1
+            continue
+        if interval_seconds is not None:
+            timestamp = to_utc(bar.ts).timestamp()
+            if int(timestamp) % interval_seconds != 0:
+                quality["misaligned_timestamps"] += 1
+                continue
+            if timestamp + interval_seconds > as_of_utc.timestamp():
+                quality["incomplete_bars"] += 1
+                continue
+        accepted.append(bar)
+    return accepted, quality
+
+
 def load_dataset(
     engine: Engine,
     *,
@@ -37,7 +68,7 @@ def load_dataset(
     asset_class = ""
     h = hashlib.sha256()
     days: list[datetime] = []
-    quality = {"bars_received": 0, "bars_used": 0, "invalid_ohlc": 0}
+    quality = {"bars_received": 0, "bars_used": 0, "invalid_ohlc": 0, "misaligned_timestamps": 0, "incomplete_bars": 0}
     for symbol in symbols:
         inst = instruments.get(symbol)
         if inst is None:
@@ -52,14 +83,9 @@ def load_dataset(
             start=to_utc(start) if start else None,
         )
         quality["bars_received"] += len(bars)
-        valid_bars = [
-            bar for bar in bars
-            if float(bar.low) > 0
-            and float(bar.high) >= float(bar.low)
-            and float(bar.high) >= max(float(bar.open), float(bar.close))
-            and float(bar.low) <= min(float(bar.open), float(bar.close))
-        ]
-        quality["invalid_ohlc"] += len(bars) - len(valid_bars)
+        valid_bars, rejected = filter_research_bars(bars, timeframe=timeframe, as_of=as_of_utc)
+        for reason, count in rejected.items():
+            quality[reason] += count
         quality["bars_used"] += len(valid_bars)
         if valid_bars:
             bars = valid_bars
