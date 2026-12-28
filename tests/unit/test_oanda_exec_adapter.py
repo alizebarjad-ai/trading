@@ -244,6 +244,58 @@ def test_get_order_aggregates_multiple_partial_fills_by_actual_units() -> None:
     assert view.avg_filled_price == Decimal("1.133333333333333333333333333")
 
 
+def test_executions_returns_individual_oanda_fill_transactions() -> None:
+    adapter = _make_adapter()
+    transactions = [
+        {
+            "id": "30",
+            "type": "ORDER_CREATE",
+            "orderID": "O-30",
+            "instrument": "EUR_USD",
+            "units": "10000",
+            "clientExtensions": {"id": "cid-30"},
+        },
+        {
+            "id": "31",
+            "type": "ORDER_FILL",
+            "orderID": "O-30",
+            "units": "4000",
+            "price": "1.10000",
+            "commission": "0.10",
+            "time": "2026-12-24T15:00:01.000000000Z",
+        },
+        {
+            "id": "32",
+            "type": "ORDER_FILL",
+            "orderID": "O-30",
+            "units": "2000",
+            "price": "1.20000",
+            "commission": "0.20",
+            "time": "2026-12-24T15:00:02.000000000Z",
+        },
+    ]
+
+    def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if "pendingOrders" in req.full_url:
+            return _resp({"orders": []})
+        if "transactions" in req.full_url:
+            return _resp({"transactions": transactions})
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}"):
+            return _resp({"account": {"currency": "USD"}})
+        raise AssertionError(f"unexpected OANDA request: {req.full_url}")
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        fills = adapter.executions("cid-30")
+
+    assert len(fills) == 2
+    assert [fill.venue_fill_id for fill in fills] == ["31", "32"]
+    assert [fill.quantity for fill in fills] == [Decimal("0.04"), Decimal("0.02")]
+    assert [fill.price for fill in fills] == [Decimal("1.10000"), Decimal("1.20000")]
+    assert [fill.fee for fill in fills] == [Decimal("0.10"), Decimal("0.20")]
+    assert all(fill.fee_currency == "USD" for fill in fills)
+    assert fills[0].filled_at == datetime(2026, 12, 24, 15, 0, 1, tzinfo=UTC)
+
+
 def test_get_order_returns_none_when_not_found() -> None:
     adapter = _make_adapter()
 
