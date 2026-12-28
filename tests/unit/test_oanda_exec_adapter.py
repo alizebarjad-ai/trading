@@ -109,10 +109,19 @@ def test_submit_market_filled_returns_fill() -> None:
     adapter = _make_adapter()
 
     def fake_urlopen(req: Any, timeout: float = 10.0) -> Any:
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}"):
+            return _resp({"account": {"currency": "USD"}})
         return _resp(
             {
                 "orderCreateTransaction": {"id": "O-3"},
-                "orderFillTransaction": {"id": "O-3", "price": "1.08500"},
+                "orderFillTransaction": {
+                    "id": "T-3",
+                    "orderID": "O-3",
+                    "units": "10000",
+                    "price": "1.08500",
+                    "commission": "0.05",
+                    "time": "2026-12-24T15:00:00.000000000Z",
+                },
             }
         )
 
