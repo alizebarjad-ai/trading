@@ -361,3 +361,18 @@ def test_g6_marks_small_monte_carlo_sample_as_insufficient() -> None:
     report = evaluate_gates(**inputs)
     assert report["gates"]["G6"]["passed"] is False
     assert report["gates"]["G6"]["status"] == "insufficient_data"
+
+
+def test_backtest_applies_swap_charges_and_credits() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    common = dict(venue="test", asset_class="equity", spread_bps=0.0, commission_bps=0.0, slippage_base_bps=0.0, slippage_k_sqrt=0.0)
+    neutral = CostModel(**common)
+    charged = CostModel(**common, swap_bps_per_day=8.0)
+    credited = CostModel(**common, swap_bps_per_day=-8.0)
+    baseline = run_backtest({"AAA": bars}, source, params, neutral)
+    charge_result = run_backtest({"AAA": bars}, source, params, charged)
+    credit_result = run_backtest({"AAA": bars}, source, params, credited)
+    assert baseline.trades
+    assert sum(trade.pnl for trade in charge_result.trades) < sum(trade.pnl for trade in baseline.trades)
+    assert sum(trade.pnl for trade in credit_result.trades) > sum(trade.pnl for trade in baseline.trades)
