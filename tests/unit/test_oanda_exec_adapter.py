@@ -237,9 +237,7 @@ def test_get_order_filled_uses_client_order_and_transaction_idrange() -> None:
                     "lastTransactionID": "21",
                 }
             )
-        if req.full_url.endswith(
-            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=20&to=21"
-        ):
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=20&to=21"):
             return _resp(
                 {
                     "transactions": [
@@ -264,6 +262,7 @@ def test_get_order_filled_uses_client_order_and_transaction_idrange() -> None:
     assert view.filled_quantity == Decimal("0.1")
     assert view.avg_filled_price == Decimal("1.09000")
 
+
 def test_get_order_aggregates_partial_fills_before_cancellation() -> None:
     adapter = _make_adapter()
 
@@ -284,9 +283,7 @@ def test_get_order_aggregates_partial_fills_before_cancellation() -> None:
                     "lastTransactionID": "33",
                 }
             )
-        if req.full_url.endswith(
-            f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"
-        ):
+        if req.full_url.endswith(f"/v3/accounts/{ACCOUNT}/transactions/idrange?from=30&to=33"):
             return _resp(
                 {
                     "transactions": [
@@ -318,6 +315,7 @@ def test_get_order_aggregates_partial_fills_before_cancellation() -> None:
     assert view.quantity == Decimal("0.1")
     assert view.filled_quantity == Decimal("0.06")
     assert view.avg_filled_price == Decimal("1.133333333333333333333333333")
+
 
 def test_executions_returns_individual_oanda_fill_transactions() -> None:
     adapter = _make_adapter()
@@ -383,6 +381,7 @@ def test_executions_returns_individual_oanda_fill_transactions() -> None:
     assert all(fill.fee_currency == "USD" for fill in fills)
     assert fills[0].filled_at == datetime(2026, 12, 24, 15, 0, 1, tzinfo=UTC)
 
+
 def test_get_order_returns_none_when_not_found() -> None:
     adapter = _make_adapter()
 
@@ -420,6 +419,7 @@ def test_pending_order_lookup_does_not_query_transaction_history() -> None:
     assert view is not None
     assert view.state == "ACKNOWLEDGED"
     assert view.filled_quantity == Decimal("0")
+
 
 def test_cancel_calls_correct_endpoint() -> None:
     adapter = _make_adapter()

@@ -124,9 +124,7 @@ class ScriptedAdapter:
         )
         return tuple(current.values())
 
-    def get_order(
-        self, client_order_id: str, *, now: datetime | None = None
-    ) -> VenueOrderView | None:
+    def get_order(self, client_order_id: str, *, now: datetime | None = None) -> VenueOrderView | None:
         del now
         return self.venue_history.get(client_order_id)
 
@@ -824,13 +822,17 @@ def test_unknown_filled_submit_reconciles_individual_execution_history(engine: E
     assert protective["state"] == "ACKNOWLEDGED"
 
     with engine.connect() as conn:
-        fills = conn.execute(
-            text(
-                "SELECT venue_fill_id, quantity, price, fee, fee_currency, filled_at "
-                "FROM trading.fills WHERE order_id = :id"
-            ),
-            {"id": order_id},
-        ).mappings().all()
+        fills = (
+            conn.execute(
+                text(
+                    "SELECT venue_fill_id, quantity, price, fee, fee_currency, filled_at "
+                    "FROM trading.fills WHERE order_id = :id"
+                ),
+                {"id": order_id},
+            )
+            .mappings()
+            .all()
+        )
     assert len(fills) == 1
     assert fills[0]["venue_fill_id"] == "venue-exec-1"
     assert Decimal(str(fills[0]["price"])) == Decimal("151")

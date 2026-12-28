@@ -449,9 +449,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
     def _order_fill_transactions(self, order: dict[str, Any]) -> tuple[dict[str, Any], ...]:
         order_id = str(order["id"])
         state = str(order.get("state", "")).upper()
-        terminal_transaction_id = order.get("fillingTransactionID") or order.get(
-            "cancellingTransactionID"
-        )
+        terminal_transaction_id = order.get("fillingTransactionID") or order.get("cancellingTransactionID")
         if terminal_transaction_id is None:
             if state in {"FILLED", "CANCELLED"}:
                 raise VenueAPIError(
