@@ -161,6 +161,7 @@ def test_verification_job_and_chain_verified(engine: Engine, client: TestClient)
 def test_z_concurrent_audit_appends_preserve_hash_chain(engine: Engine) -> None:
     _clean_audit_tables(engine)
     try:
+
         def append_one(index: int) -> None:
             with engine.begin() as conn:
                 append_audit(
