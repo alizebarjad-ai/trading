@@ -22,7 +22,6 @@ from aat_strategy_lab.generator import (
     generate_strategy_code,
     write_artifact,
 )
-from aat_strategy_lab.llm import gateway_from_env
 from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.montecarlo import run_monte_carlo
 from aat_strategy_lab.optimizer import optimize_params
@@ -221,6 +220,10 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         gateway: ChatGateway | None = config.llm
         if gateway is None and config.use_llm:
             try:
+                # Load the optional Intelligence gateway only when LLM use is enabled.
+                # This keeps deterministic research independent of aat-intel.
+                from aat_strategy_lab.llm import gateway_from_env
+
                 gateway = cast("ChatGateway | None", gateway_from_env(engine))
             except Exception:
                 gateway = None
