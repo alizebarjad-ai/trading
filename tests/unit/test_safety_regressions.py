@@ -3,12 +3,12 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import pytest
-
 from aat_data.canonical import Bar
 from aat_data.quality import assess_bars
 from aat_exec.instruments import InstrumentRegistry, _spec
 from aat_strategy_lab.walkforward import _common_timestamps
+
+import pytest
 
 
 def test_explicit_contract_type_never_falls_back_to_spot() -> None:
