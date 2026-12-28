@@ -52,6 +52,7 @@ def optimize_params(
     n_trials: int = 20,
     seed: int = 42,
     initial_equity: float = 10000.0,
+    strategy_family: str | None = None,
 ) -> OptimizeResult:
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(
@@ -62,6 +63,8 @@ def optimize_params(
 
     def objective(trial: optuna.Trial) -> float:
         params = suggest_params(trial, template)
+        if strategy_family is not None:
+            params["strategy_family"] = strategy_family
         result = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
         m = result.metrics
         sharpe = float(m.get("sharpe", 0.0))
@@ -84,7 +87,9 @@ def optimize_params(
     best_params = validate_params(
         template, {k: v for k, v in best_trial.params.items() if k in PARAM_RANGES[template]}
     )
-    if strategy_family is not None:\n        best_params[\"strategy_family\"] = strategy_family\n    spread = (values[-1] - values[0]) if len(values) > 1 else 0.0
+    if strategy_family is not None:\n        best_params[\"strategy_family\"] = strategy_family\n    if strategy_family is not None:
+        best_params["strategy_family"] = strategy_family
+    spread = (values[-1] - values[0]) if len(values) > 1 else 0.0
     overfit_flag = bool(
         len(values) > 4 and spread > 0 and (best_score - median) > 0.6 * spread and best_score > 0
     )
