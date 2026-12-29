@@ -196,9 +196,7 @@ def build_market_context_from_gateway(
             if model.asset_class.lower() != instrument.asset_class.lower():
                 raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
             if instrument.asset_class.lower() == "forex":
-                missing_spec = [
-                    field for field in ("min_volume", "max_volume") if field not in raw_model
-                ]
+                missing_spec = [field for field in ("min_volume", "max_volume") if field not in raw_model]
                 if missing_spec:
                     raise MarketContextConfigError(
                         f"Forex cost model for {venue}/{symbol} must explicitly define {missing_spec}"
@@ -206,9 +204,13 @@ def build_market_context_from_gateway(
                 db_contract = float(instrument.contract_size)
                 db_lot_step = float(instrument.lot_step)
                 if not math.isfinite(db_contract) or db_contract <= 0:
-                    raise MarketContextConfigError(f"invalid contract_size in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid contract_size in market_data.instruments for {symbol}"
+                    )
                 if not math.isfinite(db_lot_step) or db_lot_step <= 0:
-                    raise MarketContextConfigError(f"invalid lot_step in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid lot_step in market_data.instruments for {symbol}"
+                    )
                 if "contract_size" in raw_model and not math.isclose(
                     float(raw_model["contract_size"]), db_contract, rel_tol=1e-9
                 ):
@@ -227,7 +229,10 @@ def build_market_context_from_gateway(
                     ("account_currency", account_currency),
                 ):
                     configured = raw_model.get(field)
-                    if configured is not None and str(configured).strip().upper() != str(expected).strip().upper():
+                    if (
+                        configured is not None
+                        and str(configured).strip().upper() != str(expected).strip().upper()
+                    ):
                         raise MarketContextConfigError(
                             f"cost model {field} conflicts with instrument/account metadata for {symbol}"
                         )
@@ -309,7 +314,9 @@ def build_market_context_from_gateway(
             as_of=as_of,
         )
         if not bars:
-            raise MarketContextConfigError(f"no historical bars available to validate FX coverage for {symbol}")
+            raise MarketContextConfigError(
+                f"no historical bars available to validate FX coverage for {symbol}"
+            )
         first_event = min(bar.ts for bar in bars)
         try:
             context.fx_rate_for(symbol, as_of=first_event)
