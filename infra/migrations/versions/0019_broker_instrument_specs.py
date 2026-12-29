@@ -118,13 +118,13 @@ DOWNGRADE: list[str] = [
     "DROP TABLE IF EXISTS market_data.instrument_costs",
     "DROP TABLE IF EXISTS market_data.instrument_specs",
     """
-    DO $
+    DO $$
     BEGIN
       IF EXISTS (SELECT 1 FROM market_data.instruments WHERE asset_class = 'gold') THEN
         RAISE EXCEPTION 'Cannot downgrade broker specs while gold instruments remain registered';
       END IF;
     END
-    $
+    $$
     """,
     """
     ALTER TABLE market_data.instruments
