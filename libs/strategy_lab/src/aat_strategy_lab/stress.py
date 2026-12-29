@@ -100,7 +100,12 @@ def run_stress(
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
     baseline = run_backtest(
-        bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+        bars_by_symbol,
+        source,
+        params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
     )
     baseline_trades = int(baseline.metrics["num_trades"])
 
