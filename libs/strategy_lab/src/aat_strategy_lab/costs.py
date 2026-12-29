@@ -171,11 +171,24 @@ def resolve_instrument_cost_model(
     normalized_symbol = symbol.strip().upper()
     if not normalized_venue or not normalized_symbol:
         raise CostModelError("venue and symbol are required for instrument cost resolution")
-    model = models.get((normalized_venue, normalized_symbol))
-    if model is None:
+    matches: list[CostModel] = []
+    for key, candidate in models.items():
+        if not isinstance(key, tuple) or len(key) != 2:
+            raise CostModelError(f"invalid cost model key: {key!r}")
+        key_venue, key_symbol = key
+        if str(key_venue).strip().lower() == normalized_venue and str(key_symbol).strip().upper() == normalized_symbol:
+            matches.append(candidate)
+
+    if not matches:
         raise CostModelError(
             f"no explicit cost model configured for venue={normalized_venue!r}, symbol={normalized_symbol!r}"
         )
+    if len(matches) > 1:
+        raise CostModelError(
+            f"multiple cost models resolve to venue={normalized_venue!r}, symbol={normalized_symbol!r}"
+        )
+
+    model = matches[0]
     if model.venue.strip().lower() != normalized_venue:
         raise CostModelError("resolved cost model venue does not match requested venue")
     return model
