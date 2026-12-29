@@ -76,6 +76,9 @@ def _instrument_id(
         quote_ccy = str(quote_ccy).strip().upper()
     if not canonical or not asset_class or not quote_ccy:
         raise ValueError(f"invalid explicit instrument mapping for {broker_symbol}")
+    tradable = mapping.get("tradable", False)
+    if not isinstance(tradable, bool):
+        raise ValueError(f"tradable must be a boolean in the mapping for {broker_symbol}")
     if asset_class == "forex" and (not base_ccy or len(base_ccy) != 3):
         raise ValueError(f"Forex mapping for {broker_symbol} requires a three-letter base_ccy")
     contract_size = _decimal(
@@ -112,7 +115,7 @@ def _instrument_id(
             "tick_size": tick_size,
             "lot_step": volume_step,
             "min_notional": _decimal(mapping.get("min_notional", "0"), field="min_notional"),
-            "tradable": bool(mapping.get("tradable", False)),
+            "tradable": tradable,
             "venue_symbol": str(spec.get("name") or broker_symbol),
         },
     )
@@ -134,6 +137,11 @@ def _instrument_id(
         str(row["asset_class"]).lower() != asset_class
         or (str(row["base_ccy"]).upper() if row["base_ccy"] is not None else None) != base_ccy
         or (str(row["quote_ccy"]).upper() if row["quote_ccy"] is not None else None) != quote_ccy
+        or (not tradable and bool(row["tradable"]))
+        or str(row["venue_symbol"]) != str(spec.get("name") or broker_symbol)
+        or Decimal(str(row["contract_size"])) != contract_size
+        or Decimal(str(row["tick_size"])) != tick_size
+        or Decimal(str(row["lot_step"])) != volume_step
     ):
         raise RuntimeError(
             f"existing {venue}/{canonical} instrument metadata conflicts with the explicit mapping; "
