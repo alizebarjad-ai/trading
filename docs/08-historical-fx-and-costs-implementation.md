@@ -54,7 +54,7 @@ For Forex, `--market-config` is mandatory. The JSON file must define:
 - `max_fx_age_seconds`: maximum permitted age for every FX conversion edge.
 - `fx_timeframe`: historical FX observation timeframe.
 - `fx_venues`: ordered, explicit venue allowlist for FX conversion rates. The first configured venue with a unique instrument for a currency pair wins. Different venues are never mixed for the same pair.
-- `cost_models`: a list of explicit entries. Each entry contains `venue`, `symbol`, and a complete `model` object accepted by `CostModel.from_dict`. Every requested trading instrument must have an exact venue/symbol entry.
+- `cost_models`: a list of explicit entries. Each entry contains `venue`, `symbol`, and a complete `model` object accepted by `CostModel.from_dict`. Every requested trading instrument must have an exact venue/symbol entry. Forex entries must explicitly define `min_volume` and `max_volume`; `contract_size`, `lot_step`, base/quote currencies and account currency are bound to the selected instrument metadata and checked for conflicts.
 
 The builder reads instrument metadata and historical FX closes from
 `market_data.instruments` and `market_data.bars`. It filters FX observations
@@ -72,12 +72,13 @@ logged-in MT5 terminal or verified broker specifications.
 
 ## Remaining work before research can use this in production
 
-1. Build the context from the database and an explicit run configuration. The
-   current API requires the caller to supply instrument specifications, cost
-   models, account currency, FX book, and freshness policy. The research CLI does
-   not yet construct this context automatically.
-2. Add explicit FX source/venue selection when loading historical observations.
-   A Yahoo FX series is reference market data, not Forexer execution data.
+1. Populate and validate the explicit market configuration against the actual
+   account and instrument specifications. The PostgreSQL builder and CLI wiring
+   are implemented, but no user-specific configuration has yet been created or
+   validated against the local database.
+2. Validate the selected FX source's coverage and quality against the actual
+   local history. A Yahoo FX series is reference market data, not Forexer
+   execution data.
 3. Connect historical bid/ask or spread observations to fill prices. Until that
    is complete, configured spread remains an explicit assumption, not historical
    execution evidence.
