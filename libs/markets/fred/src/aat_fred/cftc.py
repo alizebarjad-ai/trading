@@ -170,7 +170,7 @@ def sync_gold_cot(
         if published_at > now_utc:
             continue
         digest = hashlib.sha256(
-            f"{DATASET_ID}|{row['source_record_id']}|{row['report_date']}".encode()
+            json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
         eligible_rows.append((row, published_at, digest))
 
