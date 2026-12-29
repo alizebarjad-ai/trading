@@ -124,9 +124,9 @@ Never drop schemas, delete migration history, use `stamp` to conceal a failed mi
 The migration only makes `gold` a valid database asset-class value. It does **not** establish that a gold strategy is economically testable or executable.
 
 - Gold backtests remain blocked until spread, commission, slippage, financing/swap where applicable, quote conventions, and contract units are sourced and validated.
-- OANDA `XAU-USD` remains `tradable = false` with an empty capability set until the live broker instrument specification, account permissions, market sessions, margin rules, order types, tick/lot increments, and minimum quantity are independently verified.
+- Forexer MT5 `XAU-USD` remains `tradable = false` with an empty capability set until the Forexer MT5 execution adapter, account permissions, market sessions, margin rules, order types, tick/lot increments, commission, financing, and risk controls are independently verified. Imported Forexer metadata currently records contract size 100 oz, volume step/minimum 0.01 lots, maximum 50 lots, and tick size 0.01; commission is unknown and the imported specification/cost records are unverified.
 - Do not create placeholder cost assumptions or enable order capabilities to make tests pass.
-- A separate reviewed change, with broker evidence and dedicated tests, is required to enable gold execution.
+- A separate reviewed change, with broker evidence, a working Forexer MT5 execution adapter, verified costs, and dedicated tests, is required to enable gold execution.
 
 ## 9. Release record
 
