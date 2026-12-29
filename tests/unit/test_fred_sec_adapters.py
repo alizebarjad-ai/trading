@@ -10,7 +10,7 @@ from aat_fred.alfred import (
     is_available_as_of,
     parse_vintage,
 )
-from aat_fred.series import Observation, parse_csv
+from aat_fred.series import Observation, estimated_published_at, parse_csv
 from aat_sec.companyfacts import parse_companyfacts, published_after_filed
 
 from tests.fixtures_releases import fred_csv_body, sec_companyfacts_body
@@ -111,3 +111,16 @@ def test_alfred_missing_vintage_falls_back_to_as_of() -> None:
     # conservative: not available until as_of when no vintage known
     assert vintages[0].vintage_date == date(2024, 1, 10)
     assert vintages[0].published_at == datetime(2024, 1, 10, tzinfo=UTC)
+
+
+
+def test_fred_fallback_publication_lags_are_conservative_by_frequency() -> None:
+    assert estimated_published_at("CPIAUCSL", date(2026, 1, 1)) == datetime(
+        2026, 2, 15, 0, 0, tzinfo=UTC
+    )
+    assert estimated_published_at("DGS10", date(2026, 1, 2)) == datetime(
+        2026, 1, 4, 0, 0, tzinfo=UTC
+    )
+    assert estimated_published_at("IRSTCI01JPM156N", date(2026, 1, 1)) == datetime(
+        2026, 3, 2, 0, 0, tzinfo=UTC
+    )
