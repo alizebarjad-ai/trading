@@ -26,6 +26,11 @@ SERIES: dict[str, str] = {
     "UNRATE": "US Unemployment Rate (monthly)",
     "DGS10": "US 10-Year Treasury Constant Maturity Rate (daily)",
     "DGS2": "US 2-Year Treasury Constant Maturity Rate (daily)",
+    "DFII10": "US 10-Year Treasury Inflation-Indexed Security, Constant Maturity (daily real yield)",
+    "DTWEXBGS": "US Dollar Index, broad trade-weighted (daily)",
+    "VIXCLS": "CBOE Volatility Index (daily)",
+    "IRSTCI01GBM156N": "United Kingdom short-term interest rate proxy (monthly, OECD/FRED)",
+    "IRSTCI01JPM156N": "Japan short-term interest rate proxy (monthly, OECD/FRED)",
     "T10Y2Y": "10-Year minus 2-Year Treasury spread (daily)",
 }
 
