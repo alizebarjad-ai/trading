@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from aat_data.gateway import Instrument
+from aat_strategy_lab.data import resolve_dataset_instruments
 from aat_strategy_lab.market_context_factory import (
     MarketContextConfigError,
     build_market_context_from_gateway,
@@ -262,3 +263,20 @@ def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
     assert model.lot_step == 0.01
     assert model.min_volume == 0.01
     assert model.max_volume == 50
+
+
+
+def test_historical_data_venue_is_selected_independently_from_broker_venue() -> None:
+    gateway = DuplicateVenueGateway()
+    selected = resolve_dataset_instruments(
+        gateway.instruments,
+        symbols=["EUR-USD"],
+        venues_by_symbol={"EUR-USD": "YAHOO"},
+    )
+    assert selected["EUR-USD"].venue == "yahoo"
+
+
+def test_historical_data_venue_resolution_rejects_ambiguity() -> None:
+    gateway = DuplicateVenueGateway()
+    with pytest.raises(ValueError, match="configure data_venues"):
+        resolve_dataset_instruments(gateway.instruments, symbols=["EUR-USD"])
