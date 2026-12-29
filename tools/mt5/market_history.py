@@ -13,6 +13,7 @@ import os
 import sys
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import text
@@ -283,7 +284,7 @@ def export_history(
 
 def _database_engine() -> Any:
     dotenv = os.environ.get("AAT_ENV_FILE", ".env")
-    env_path = __import__("pathlib").Path(dotenv)
+    env_path = Path(dotenv)
     if env_path.is_file():
         for line in env_path.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
