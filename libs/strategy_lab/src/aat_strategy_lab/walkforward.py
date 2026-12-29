@@ -11,6 +11,7 @@ from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.data import Dataset, slice_dataset
 from aat_strategy_lab.engine import run_backtest
 from aat_strategy_lab.optimizer import optimize_params
+from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def split_by_time(bars_by_symbol: dict[str, list[Bar]], n_blocks: int) -> list[tuple[datetime, datetime]]:
@@ -52,6 +53,7 @@ def run_walk_forward(
     embargo_bars: int = 0,
     max_holding_period: int = 0,
     purge_bars: int | None = None,
+    market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
     # Purge based on max label horizon and max holding period.
     purge = max(label_horizon, max_holding_period) if purge_bars is None else purge_bars
@@ -133,17 +135,18 @@ def run_walk_forward(
             n_trials=trials_per_fold,
             seed=seed + fold,
             initial_equity=initial_equity,
+            market_context=market_context,
         )
         # Validation: parameter selection / overfit prevention (no optimization on test).
         val_result = run_backtest(
-            validation.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
+            validation.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
         )
         train_result = run_backtest(
-            train.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
+            train.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
         )
         # Test: independent evaluation only.
         test_result = run_backtest(
-            test.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity
+            test.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
         )
         train_ret = float(train_result.metrics["total_return"])
         val_ret = float(val_result.metrics["total_return"])
