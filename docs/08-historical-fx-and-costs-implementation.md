@@ -16,6 +16,8 @@ missing FX rates.
   than the requested decision time.
 - Every FX edge is subject to an explicit maximum age. Missing or stale paths fail
   closed; there is no implicit 1.0 fallback for different currencies.
+  Forex backtests also reject legacy scalar/per-symbol static `fx_rate` inputs and
+  require a point-in-time `BacktestMarketContext`.
 - `DataGateway.get_fx_rate_observations` reads close observations for an exact
   currency pair, preserving both `ts` and `received_at`.
 - `BacktestMarketContext` binds instrument quote currencies, explicit
