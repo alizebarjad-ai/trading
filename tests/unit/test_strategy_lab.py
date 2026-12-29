@@ -738,3 +738,53 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
     )
     with pytest.raises(CostModelError):
         missing_cost.cost_for("EURJPY")
+
+
+
+def test_single_symbol_backtest_converts_realized_pnl_at_exit_fx() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    change_ts = bars[180].ts
+    context = BacktestMarketContext(
+        instruments={
+            "EURJPY": InstrumentMarketSpec(
+                symbol="EURJPY", venue="test", quote_currency="JPY"
+            )
+        },
+        cost_models={("test", "EURJPY"): model},
+        fx_book=HistoricalFXBook(
+            [
+                FXRatePoint("USD", "JPY", 150.0, bars[0].ts, bars[0].ts),
+                FXRatePoint("USD", "JPY", 160.0, change_ts, change_ts),
+            ]
+        ),
+        account_currency="USD",
+        max_fx_age=timedelta(days=400),
+    )
+    result = run_backtest(
+        {"EURJPY": bars},
+        source,
+        params,
+        model,
+        market_context=context,
+    )
+    assert result.trades
+    assert result.cost_model["per_symbol"]["EURJPY"]["venue"] == "test"
+    for trade in result.trades:
+        entry_fx = context.fx_rate_for("EURJPY", as_of=trade.entry_ts)
+        exit_fx = context.fx_rate_for("EURJPY", as_of=trade.exit_ts)
+        quote_pnl = (
+            trade.qty * (trade.exit_price - trade.entry_price)
+            if trade.side == "long"
+            else trade.qty * (trade.entry_price - trade.exit_price)
+        )
+        assert trade.fx_rate == pytest.approx(entry_fx)
+        assert trade.pnl == pytest.approx(quote_pnl * exit_fx)
