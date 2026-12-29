@@ -104,8 +104,19 @@ def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
+NEWS_QUERIES: dict[str, str] = {
+    "EUR-USD": '"EUR/USD" OR euro OR eurozone OR ECB OR "European Central Bank"',
+    "GBP-USD": '"GBP/USD" OR pound OR sterling OR "Bank of England" OR UK inflation',
+    "USD-JPY": '"USD/JPY" OR yen OR "Bank of Japan" OR BOJ OR Japan inflation',
+    "XAU-USD": 'gold OR bullion OR "XAU/USD" OR "gold price" OR "real yields" OR "central bank gold"',
+    "BTC-USD": 'bitcoin OR BTC OR cryptocurrency',
+    "ETH-USD": 'ethereum OR ETH OR cryptocurrency',
+}
+
+
 def google_news_url(symbol: str) -> str:
-    query = f"{symbol.replace('-', ' ')} stock"
+    """Build an asset-aware news query; FX and metals must not be searched as stocks."""
+    query = NEWS_QUERIES.get(symbol, f'"{symbol.replace("-", "/")}" OR "{symbol}"')
     return f"{GOOGLE_NEWS_BASE}?q={quote(query)}&hl=en-US&gl=US&ceid=US:en"
 
 
