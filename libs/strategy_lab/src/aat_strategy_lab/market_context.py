@@ -6,11 +6,11 @@ historical FX book. It deliberately has no generic cost or FX fallback.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Mapping
 
-from aat_strategy_lab.costs import CostModel, CostModelError, resolve_instrument_cost_model
+from aat_strategy_lab.costs import CostModel, resolve_instrument_cost_model
 from aat_strategy_lab.fx_conversion import FXConversion, HistoricalFXBook
 
 
