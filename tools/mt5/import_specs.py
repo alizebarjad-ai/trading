@@ -4,6 +4,7 @@ This tool never connects to MT5 and never submits orders. It writes only the
 instrument registry, broker specification and broker cost observation tables.
 It intentionally does not import the live tick snapshot into historical spreads.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -62,8 +63,9 @@ def _ensure_schema(conn: Connection) -> None:
             )
 
 
-def _instrument_id(conn: Connection, *, venue: str, broker_symbol: str, mapping: dict[str, Any],
-                   spec: dict[str, Any]) -> str:
+def _instrument_id(
+    conn: Connection, *, venue: str, broker_symbol: str, mapping: dict[str, Any], spec: dict[str, Any]
+) -> str:
     canonical = str(mapping["symbol"]).strip().upper()
     asset_class = str(mapping["asset_class"]).strip().lower()
     base_ccy = mapping.get("base_ccy")
@@ -76,10 +78,10 @@ def _instrument_id(conn: Connection, *, venue: str, broker_symbol: str, mapping:
         raise ValueError(f"invalid explicit instrument mapping for {broker_symbol}")
     if asset_class == "forex" and (not base_ccy or len(base_ccy) != 3):
         raise ValueError(f"Forex mapping for {broker_symbol} requires a three-letter base_ccy")
-    contract_size = _decimal(spec.get("trade_contract_size"), field=f"{broker_symbol}.trade_contract_size",
-                             positive=True)
-    tick_size = _decimal(spec.get("trade_tick_size"), field=f"{broker_symbol}.trade_tick_size",
-                         positive=True)
+    contract_size = _decimal(
+        spec.get("trade_contract_size"), field=f"{broker_symbol}.trade_contract_size", positive=True
+    )
+    tick_size = _decimal(spec.get("trade_tick_size"), field=f"{broker_symbol}.trade_tick_size", positive=True)
     volume_step = _decimal(spec.get("volume_step"), field=f"{broker_symbol}.volume_step", positive=True)
     volume_min = _decimal(spec.get("volume_min"), field=f"{broker_symbol}.volume_min", positive=True)
     volume_max = _decimal(spec.get("volume_max"), field=f"{broker_symbol}.volume_max", positive=True)
@@ -114,16 +116,20 @@ def _instrument_id(conn: Connection, *, venue: str, broker_symbol: str, mapping:
             "venue_symbol": str(spec.get("name") or broker_symbol),
         },
     )
-    row = conn.execute(
-        text(
-            """
-            SELECT instrument_id, asset_class, base_ccy, quote_ccy
-            FROM market_data.instruments
-            WHERE symbol = :symbol AND venue = :venue
-            """
-        ),
-        {"symbol": canonical, "venue": venue},
-    ).mappings().one()
+    row = (
+        conn.execute(
+            text(
+                """
+                SELECT instrument_id, asset_class, base_ccy, quote_ccy
+                FROM market_data.instruments
+                WHERE symbol = :symbol AND venue = :venue
+                """
+            ),
+            {"symbol": canonical, "venue": venue},
+        )
+        .mappings()
+        .one()
+    )
     if (
         str(row["asset_class"]).lower() != asset_class
         or (str(row["base_ccy"]).upper() if row["base_ccy"] is not None else None) != base_ccy
@@ -220,8 +226,9 @@ def import_report(
             "received_at": received_at,
             "digits": raw_spec.get("digits"),
             "point": _optional_decimal(raw_spec.get("point"), field=f"{broker_symbol}.point"),
-            "tick_size": _decimal(raw_spec.get("trade_tick_size"), field=f"{broker_symbol}.trade_tick_size",
-                                  positive=True),
+            "tick_size": _decimal(
+                raw_spec.get("trade_tick_size"), field=f"{broker_symbol}.trade_tick_size", positive=True
+            ),
             "tick_value_profit": _optional_decimal(
                 raw_spec.get("trade_tick_value_profit", raw_spec.get("trade_tick_value")),
                 field=f"{broker_symbol}.trade_tick_value_profit",
@@ -230,12 +237,15 @@ def import_report(
                 raw_spec.get("trade_tick_value_loss", raw_spec.get("trade_tick_value")),
                 field=f"{broker_symbol}.trade_tick_value_loss",
             ),
-            "volume_min": _decimal(raw_spec.get("volume_min"), field=f"{broker_symbol}.volume_min",
-                                   positive=True),
-            "volume_max": _decimal(raw_spec.get("volume_max"), field=f"{broker_symbol}.volume_max",
-                                   positive=True),
-            "volume_step": _decimal(raw_spec.get("volume_step"), field=f"{broker_symbol}.volume_step",
-                                    positive=True),
+            "volume_min": _decimal(
+                raw_spec.get("volume_min"), field=f"{broker_symbol}.volume_min", positive=True
+            ),
+            "volume_max": _decimal(
+                raw_spec.get("volume_max"), field=f"{broker_symbol}.volume_max", positive=True
+            ),
+            "volume_step": _decimal(
+                raw_spec.get("volume_step"), field=f"{broker_symbol}.volume_step", positive=True
+            ),
             "stops_level": raw_spec.get("trade_stops_level"),
             "freeze_level": raw_spec.get("trade_freeze_level"),
             "trade_calc_mode": (
@@ -247,8 +257,11 @@ def import_report(
             "base_currency": raw_spec.get("currency_base"),
             "profit_currency": raw_spec.get("currency_profit"),
             "margin_currency": raw_spec.get("currency_margin"),
-            "contract_size": _decimal(raw_spec.get("trade_contract_size"),
-                                      field=f"{broker_symbol}.trade_contract_size", positive=True),
+            "contract_size": _decimal(
+                raw_spec.get("trade_contract_size"),
+                field=f"{broker_symbol}.trade_contract_size",
+                positive=True,
+            ),
             "verified": False,
             "raw_spec": _json(raw_spec),
         }
@@ -340,7 +353,9 @@ def import_report(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Import a read-only MT5 export into broker specification tables.")
+    parser = argparse.ArgumentParser(
+        description="Import a read-only MT5 export into broker specification tables."
+    )
     parser.add_argument("--input", default="reports/mt5/forexer-mt5-specs.json")
     parser.add_argument("--mapping", default="tools/mt5/forexer-instrument-map.json")
     parser.add_argument("--database-url", default=None)
