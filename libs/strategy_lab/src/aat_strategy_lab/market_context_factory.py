@@ -107,10 +107,8 @@ def build_market_context_from_gateway(
             raise MarketContextConfigError(f"invalid cost model for {venue}/{symbol}: {exc}") from exc
         if model.venue.strip().lower() != venue:
             raise MarketContextConfigError(f"cost model venue mismatch for {venue}/{symbol}")
-        if model.asset_class.lower() != instruments.get(symbol, next(iter(instruments.values()))).asset_class.lower():
-            # A symbol may be an FX conversion source rather than a requested trade.
-            if symbol in instruments:
-                raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
+        if symbol in instruments and model.asset_class.lower() != instruments[symbol].asset_class.lower():
+            raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
         cost_models[key] = model
 
     for symbol, instrument in instruments.items():
