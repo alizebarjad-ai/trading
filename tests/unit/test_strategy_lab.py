@@ -706,7 +706,7 @@ def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() ->
     )
     context = BacktestMarketContext(
         instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="forexer", quote_currency="JPY")},
-        cost_models={("forexer", "eurjpy"): model},
+        cost_models={("forexer", "EURJPY"): model},
         fx_book=HistoricalFXBook(
             [
                 FXRatePoint("USD", "JPY", 150.0, first, first),
