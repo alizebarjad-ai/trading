@@ -30,9 +30,7 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
         "Account",
         "login server company currency leverage trade_mode margin_mode trade_allowed trade_expert limit_orders",
     )
-    Terminal = namedtuple(
-        "Terminal", "name company build connected trade_allowed dlls_allowed"
-    )
+    Terminal = namedtuple("Terminal", "name company build connected trade_allowed dlls_allowed")
     Symbol = namedtuple(
         "Symbol",
         "name path description currency_base currency_profit currency_margin digits point "
@@ -43,15 +41,53 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
     )
     Tick = namedtuple("Tick", "time time_msc bid ask last volume flags")
     symbol = Symbol(
-        "EURUSD.a", "Forex", "Euro vs US Dollar", "EUR", "USD", "USD", 5, 0.00001,
-        100000, 0.01, 100, 0.01, 0, 0.00001, 1.0, 1.0, 1.0, 0, 4, 2, 0, 0,
-        12, True, -2.0, -1.0, 0, 3, 3, 127, 15, 0, True, True, False,
+        "EURUSD.a",
+        "Forex",
+        "Euro vs US Dollar",
+        "EUR",
+        "USD",
+        "USD",
+        5,
+        0.00001,
+        100000,
+        0.01,
+        100,
+        0.01,
+        0,
+        0.00001,
+        1.0,
+        1.0,
+        1.0,
+        0,
+        4,
+        2,
+        0,
+        0,
+        12,
+        True,
+        -2.0,
+        -1.0,
+        0,
+        3,
+        3,
+        127,
+        15,
+        0,
+        True,
+        True,
+        False,
     )
     tick = Tick(1_800_000_000, 1_800_000_000_000, 1.10000, 1.10012, 1.10010, 0, 3)
 
+    selection = {"EURUSD.a": False}
+
+    def select_symbol(name: str, enabled: bool) -> bool:
+        selection[name] = enabled
+        return True
+
     fake = SimpleNamespace(
         symbols_get=lambda: [SimpleNamespace(name="EURUSD.a")],
-        symbol_select=lambda _name, _enable: True,
+        symbol_select=select_symbol,
         symbol_info=lambda _name: symbol,
         symbol_info_tick=lambda _name: tick,
         account_info=lambda: Account(12345678, "Forexer-Server", "Forexer", "USD", 100, 0, 2, True, True, 200),
@@ -70,6 +106,8 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
     assert "balance" not in report["account"]
     assert report["account"]["currency"] == "USD"
     assert report["symbols"]["EURUSD"]["name"] == "EURUSD.a"
+    assert selection["EURUSD.a"] is False
+    assert report["symbols"]["EURUSD"]["select"] is False
     assert report["symbols"]["EURUSD"]["commission"]["value"] is None
     assert "not_exposed" in report["symbols"]["EURUSD"]["commission"]["status"]
     assert report["symbols"]["EURUSD"]["tick_snapshot"]["spread_points"] == pytest.approx(12.0)
