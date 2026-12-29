@@ -282,6 +282,15 @@ def export_history(
 
 
 def _database_engine() -> Any:
+    dotenv = os.environ.get("AAT_ENV_FILE", ".env")
+    env_path = __import__("pathlib").Path(dotenv)
+    if env_path.is_file():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, value = stripped.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip("\\"").strip("\\'"))
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise HistoryExportError("DATABASE_URL is not configured in this shell")
