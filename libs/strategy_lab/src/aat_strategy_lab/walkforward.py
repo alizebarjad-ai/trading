@@ -142,11 +142,21 @@ def run_walk_forward(
             validation.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
         )
         train_result = run_backtest(
-            train.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
+            train.bars_by_symbol,
+            source,
+            opt.best_params,
+            cost_model,
+            initial_equity=initial_equity,
+            market_context=market_context,
         )
         # Test: independent evaluation only.
         test_result = run_backtest(
-            test.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
+            test.bars_by_symbol,
+            source,
+            opt.best_params,
+            cost_model,
+            initial_equity=initial_equity,
+            market_context=market_context,
         )
         train_ret = float(train_result.metrics["total_return"])
         val_ret = float(val_result.metrics["total_return"])
