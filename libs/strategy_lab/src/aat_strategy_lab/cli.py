@@ -71,10 +71,7 @@ def cmd_research(args: argparse.Namespace) -> int:
         market_config_payload = loaded_config
     raw_data_venues = market_config_payload.get("data_venues", {})
     if not isinstance(raw_data_venues, dict) or any(
-        not isinstance(symbol, str)
-        or not isinstance(venue, str)
-        or not symbol.strip()
-        or not venue.strip()
+        not isinstance(symbol, str) or not isinstance(venue, str) or not symbol.strip() or not venue.strip()
         for symbol, venue in raw_data_venues.items()
     ):
         print("[FAIL] data_venues must map symbols to non-empty venue names", file=sys.stderr)
@@ -91,9 +88,7 @@ def cmd_research(args: argparse.Namespace) -> int:
         reports_root=Path(args.reports_root),
         persist=not args.no_persist,
         use_llm=not args.no_llm,
-        data_venues=(
-            {str(symbol): str(venue) for symbol, venue in raw_data_venues.items()} or None
-        ),
+        data_venues=({str(symbol): str(venue) for symbol, venue in raw_data_venues.items()} or None),
     )
     engine = _engine()
     try:
