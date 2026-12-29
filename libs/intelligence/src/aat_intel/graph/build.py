@@ -238,6 +238,7 @@ def _chief_message(
                 "regime_bias": macro.payload.get("regime_bias"),
                 "policy_stance": macro.payload.get("policy_stance", {}),
                 "key_rates": macro.payload.get("key_rates", {}),
+                "asset_context": macro.payload.get("asset_context", {}),
             }
             bias = macro.payload.get("regime_bias")
             direction = vote["direction"]
@@ -258,11 +259,30 @@ def _chief_message(
         if news is not None and news.status is AgentStatus.OK:
             events = news.payload.get("events", [])
             contradictions = news.payload.get("contradictions", [])
+            weighted = [
+                (float(e.get("sentiment", 0.0)), float(e.get("importance", 0.0)))
+                for e in events
+                if isinstance(e, dict)
+            ]
+            weight_sum = sum(weight for _, weight in weighted)
+            news_score = (
+                sum(score * weight for score, weight in weighted) / weight_sum
+                if weight_sum > 0 else 0.0
+            )
             payload["news"] = {
                 "event_count": len(events),
                 "contradictions": contradictions,
                 "top_event": events[0] if events else None,
+                "importance_weighted_sentiment": round(news_score, 4),
             }
+            direction = str(payload.get("direction", ""))
+            payload["news"]["directional_alignment"] = (
+                "supportive" if (news_score >= 0.25 and direction == "up")
+                or (news_score <= -0.25 and direction == "down")
+                else "conflicting" if (news_score <= -0.25 and direction == "up")
+                or (news_score >= 0.25 and direction == "down")
+                else "mixed_or_neutral"
+            )
             if contradictions:
                 # docs/04 §6: contradicting important news lowers chief confidence.
                 reduced = round(float(payload["confidence"]) * 0.9, 6)
@@ -270,6 +290,10 @@ def _chief_message(
                 summary = payload.get("summary")
                 if isinstance(summary, dict):
                     summary["confidence"] = reduced
+            if payload["news"]["directional_alignment"] == "conflicting":
+                conflicts = list(payload.get("conflicts", []))
+                conflicts.append({"news": "sentiment_conflicts_with_direction", "direction": direction})
+                payload["conflicts"] = conflicts
         sentiment = results.get(AgentName.SENTIMENT.value)
         if sentiment is not None and sentiment.status is AgentStatus.OK:
             payload["sentiment"] = {
