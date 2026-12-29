@@ -12,6 +12,7 @@ from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
 from aat_fred.calendar import sync_calendar
+from aat_fred.cftc import sync_gold_cot
 from aat_fred.series import DEFAULT_SERIES
 from aat_fred.sync import sync_default_series
 
@@ -42,11 +43,24 @@ def main(argv: list[str] | None = None) -> int:
     sync = sub.add_parser("sync", help="fetch series and write market_data.releases")
     sync.add_argument("--series", default=",".join(DEFAULT_SERIES))
     sub.add_parser("calendar", help="fetch the FOMC meeting calendar")
+    sub.add_parser("cftc", help="fetch COMEX gold CFTC positioning")
     args = parser.parse_args(argv)
-    if args.command not in {"sync", "calendar"}:
+    if args.command not in {"sync", "calendar", "cftc"}:
         raise SystemExit(f"unknown command {args.command!r}")
 
     engine = _engine()
+    if args.command == "cftc":
+        try:
+            cot_res = sync_gold_cot(engine, now=datetime.now(UTC))
+        except Exception as exc:
+            print(f"[FAIL] CFTC gold COT: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"[OK] CFTC gold COT: fetched={cot_res.fetched} inserted={cot_res.inserted} "
+            f"duplicates={cot_res.duplicates} newest={cot_res.newest_report_date}",
+            flush=True,
+        )
+        return 0
     if args.command == "calendar":
         try:
             cal_res = sync_calendar(engine, now=datetime.now(UTC))
