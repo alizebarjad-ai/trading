@@ -131,11 +131,6 @@ def build_market_context_from_gateway(
         if venue in fx_venues:
             fx_candidates.setdefault((base, quote), {})[venue] = instrument
 
-    pairs_needed = {
-        (spec.quote_currency, account_currency)
-        for spec in specs.values()
-        if spec.quote_currency != account_currency
-    }
     # Cross-currency paths may need an intermediate pair. Load all pairs from the
     # configured FX venues so the resolver can find a deterministic path.
     points: list[FXRatePoint] = []
@@ -170,21 +165,6 @@ def build_market_context_from_gateway(
         account_currency=account_currency,
         max_fx_age=timedelta(seconds=float(max_age_seconds)),
     )
-    # Validate that every required quote currency has at least one usable path
-    # at the first event time. The engines repeat this check at every event.
-    for symbol, instrument in instruments.items():
-        first_event = min(
-            observation.timestamp
-            for observation in gateway.get_fx_rate_observations(
-                base_currency=instrument.base_ccy or account_currency,
-                quote_currency=instrument.quote_ccy or account_currency,
-                timeframe=fx_timeframe,
-                as_of=as_of,
-                venue=instrument.venue,
-            )
-        ) if instrument.quote_ccy == account_currency else as_of
-        if specs[symbol].quote_currency != account_currency:
-            context.fx_rate_for(symbol, as_of=first_event)
     return context
 
 
