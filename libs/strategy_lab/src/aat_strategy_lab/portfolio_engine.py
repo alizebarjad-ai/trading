@@ -78,6 +78,7 @@ def run_portfolio_backtest(
 
     def cost_rate_for(symbol: str) -> float:
         return cost_by_symbol[symbol].one_way_bps() / 10000.0
+
     kill_switch = bool(params.get("kill_switch", False))
 
     runtime: dict[str, dict[str, Any]] = {}
@@ -274,7 +275,11 @@ def run_portfolio_backtest(
                 if open_position is None:
                     continue
                 mark_price_value = mark_price(open_symbol, ts, at_open=True) or open_position.entry_price
-                open_fx = market_context.fx_rate_for(open_symbol, as_of=ts) if market_context else open_position.fx_rate
+                open_fx = (
+                    market_context.fx_rate_for(open_symbol, as_of=ts)
+                    if market_context
+                    else open_position.fx_rate
+                )
                 open_positions.append(
                     {
                         "symbol": open_symbol,
@@ -283,7 +288,10 @@ def run_portfolio_backtest(
                         "side": open_position.side,
                         "quantity": open_position.qty,
                         "notional": abs(
-                            open_position.qty * mark_price_value * float(cost_by_symbol[open_symbol].contract_size) * open_fx
+                            open_position.qty
+                            * mark_price_value
+                            * float(cost_by_symbol[open_symbol].contract_size)
+                            * open_fx
                         ),
                         "open_risk": open_position.open_risk * open_fx / open_position.fx_rate,
                     }
