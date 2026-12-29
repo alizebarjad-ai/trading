@@ -113,7 +113,12 @@ def build_market_context_from_gateway(
     instruments = _instrument_map(gateway, symbols)
     specs: dict[str, InstrumentMarketSpec] = {}
     for symbol, instrument in instruments.items():
+        base = (instrument.base_ccy or "").strip().upper()
         quote = (instrument.quote_ccy or "").strip().upper()
+        if len(base) != 3 or not base.isalpha():
+            raise MarketContextConfigError(
+                f"instrument {symbol} has no valid three-letter base currency in market_data.instruments"
+            )
         if len(quote) != 3 or not quote.isalpha():
             raise MarketContextConfigError(
                 f"instrument {symbol} has no valid three-letter quote currency in market_data.instruments"
