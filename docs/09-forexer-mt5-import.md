@@ -1,12 +1,12 @@
 # Forexer MT5 snapshot import
 
-The importer reads the JSON report produced by \`tools/mt5/export_specs.py\`.
+The importer reads the JSON report produced by `tools/mt5/export_specs.py`.
 It never connects to MT5 and never submits, modifies, or cancels an order.
 
 ## Safety and data semantics
 
-- Dry-run is the default. Database writes require the explicit \`--apply\` flag.
-- \`DATABASE_URL\` must point to the intended PostgreSQL database.
+- Dry-run is the default. Database writes require the explicit `--apply` flag.
+- `DATABASE_URL` must point to the intended PostgreSQL database.
 - The report must be schema version 1, read-only, connected to the expected
   Forexer server, on a USD real account, and contain all four unambiguous
   symbols (EURUSD, GBPUSD, USDJPY, XAUUSD).
@@ -14,11 +14,11 @@ It never connects to MT5 and never submits, modifies, or cancels an order.
   permission enabled. This is a read-only metadata import, not an execution
   authorization.
 - Existing Yahoo instruments and bars are never updated or reassigned.
-- New broker instruments use venue \`forexer\`; canonical symbols are
+- New broker instruments use venue `forexer`; canonical symbols are
   EUR-USD, GBP-USD, USD-JPY, and XAU-USD.
 - XAU is stored as the canonical base asset and USD as quote. The raw MT5
-  \`currency_base\` field (which this Forexer CFD reports as USD) is retained
-  unchanged in \`raw_spec\` for audit rather than copied into canonical base_ccy.
+  `currency_base` field (which this Forexer CFD reports as USD) is retained
+  unchanged in `raw_spec` for audit rather than copied into canonical base_ccy.
 - Contract specs and cost snapshots are inserted as unverified. Commission
   remains NULL because MT5 symbol_info does not expose it. Swap values remain
   NULL in the normalized cost columns because the report's swap mode is
@@ -39,17 +39,17 @@ It never connects to MT5 and never submits, modifies, or cancels an order.
 
 From the repository root in PowerShell, with the report file available:
 
-\`\`\`powershell
+```powershell
 $env:DATABASE_URL = "postgresql+psycopg://aat:<password>@localhost:5432/aat_dev"
 py -m uv run --python 3.13 --package aat-strategy-lab --with "psycopg[binary]" python tools/mt5/import_specs.py --report reports/mt5/forexer-mt5-specs.json
-\`\`\`
+```
 
 The first invocation performs validation and a database-backed dry-run only.
 Inspect the planned symbols and row counts. To commit the import, repeat with:
 
-\`\`\`powershell
+```powershell
 py -m uv run --python 3.13 --package aat-strategy-lab --with "psycopg[binary]" python tools/mt5/import_specs.py --report reports/mt5/forexer-mt5-specs.json --apply
-\`\`\`
+```
 
 Do not put the database password in chat or commit it to a file. Prefer an
 existing protected local environment variable or password prompt/credential
