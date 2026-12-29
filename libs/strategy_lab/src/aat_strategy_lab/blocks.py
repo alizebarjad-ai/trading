@@ -18,7 +18,7 @@ ALLOWED_FAMILIES = (
     "price_action",
     "session_adr",
 )
-ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto")
+ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto", "gold")
 ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
     "trend_following": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
     "momentum": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),

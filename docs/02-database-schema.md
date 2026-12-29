@@ -1,6 +1,6 @@
 # ۰۲ — معماری دیتابیس و جداول
 
-پایگاه داده: PostgreSQL 16 + TimescaleDB 2.x. همهٔ زمان‌ها `TIMESTAMPTZ` در UTC. همهٔ شناسه‌ها `UUID` (UUIDv7 برای ترتیب زمانی). قیمت‌ها `NUMERIC(20,8)`.
+پایگاه داده: PostgreSQL 16+ + TimescaleDB 2.x. همهٔ زمان‌ها `TIMESTAMPTZ` در UTC. همهٔ شناسه‌ها `UUID` (UUIDv7 برای ترتیب زمانی). قیمت‌ها `NUMERIC(20,8)`.
 
 ## ۱. اسکیماها
 
@@ -49,7 +49,7 @@ CREATE TABLE core.accounts (                          -- حساب واقعی ن�
   portfolio_id     UUID NOT NULL REFERENCES core.portfolios,
   venue            TEXT NOT NULL,                     -- ibkr, alpaca, kraken, oanda...
   venue_account_ref TEXT NOT NULL,
-  asset_classes    TEXT[] NOT NULL,                   -- {forex,equity,crypto}
+  asset_classes    TEXT[] NOT NULL,                   -- {forex,equity,crypto,gold}
   base_currency    TEXT NOT NULL,
   credentials_ref  TEXT NOT NULL,                     -- مسیر Vault؛ کلید اینجا ذخیره نمی‌شود
   status           TEXT NOT NULL CHECK (status IN ('enabled','disabled','read_only')),
@@ -77,7 +77,7 @@ CREATE TABLE core.role_bindings ( user_id UUID, role TEXT CHECK (role IN ('viewe
 CREATE TABLE market_data.instruments (
   instrument_id    UUID PRIMARY KEY,
   symbol           TEXT NOT NULL,             -- EURUSD, AAPL, BTC-USD
-  asset_class      TEXT NOT NULL CHECK (asset_class IN ('forex','equity','etf','crypto')),
+  asset_class      TEXT NOT NULL CHECK (asset_class IN ('forex','equity','etf','crypto','gold')),
   venue            TEXT NOT NULL,
   base_ccy         TEXT, quote_ccy TEXT,
   contract_size    NUMERIC(20,8) NOT NULL DEFAULT 1,   -- ValuePerUnit در فرمول حجم
@@ -129,6 +129,8 @@ CREATE INDEX ON market_data.releases (published_at);
 ```
 
 قانون ضد نشت اطلاعات (Look-ahead): هر query بک‌تست باید `WHERE published_at <= :as_of AND received_at <= :as_of` داشته باشد. لایهٔ دسترسی داده (سند ۰۱) این شرط را اجباری می‌کند؛ تست `tests/integration/test_no_lookahead.py` با دادهٔ مصنوعی آیندهٔ مسموم بررسی می‌کند که نتیجه تغییر نکند.
+
+کلاس `gold` برای نمادهایی مانند `XAU-USD` با کلاس موجود در Execution Registry یکسان است. ثبت این کلاس در دیتابیس به‌تنهایی به معنای فعال بودن تولید یا بک‌تست طلا نیست؛ این مسیرها تا زمان تعریف و اعتبارسنجی مدل هزینهٔ اختصاصی طلا باید fail-closed باقی بمانند.
 
 ## ۴. اسکیمای `feature_store`
 
@@ -212,7 +214,7 @@ CREATE TABLE strategy.strategies (
   family           TEXT NOT NULL CHECK (family IN
                    ('trend_following','momentum','mean_reversion','breakout',
                     'stat_arb','volatility','event_driven','cross_asset','multi_timeframe')),
-  asset_class      TEXT NOT NULL CHECK (asset_class IN ('forex','equity','crypto')),
+  asset_class      TEXT NOT NULL CHECK (asset_class IN ('forex','equity','crypto','gold')),
   origin           TEXT NOT NULL CHECK (origin IN ('human','generated')),
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );

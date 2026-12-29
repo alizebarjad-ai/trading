@@ -69,7 +69,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
             f"{r[0]}.{r[1]}"
             for r in conn.execute(text("SELECT table_schema, table_name FROM information_schema.tables"))
         }
-    assert rev == "0018_idempotency_claims"
+    assert rev == "0019_gold_asset_class"
     assert {
         "core.investors",
         "core.portfolios",
@@ -114,6 +114,31 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "trading.positions",
         "ops.reconciliation_issues",
     } <= tables
+
+
+def test_gold_asset_class_is_accepted_by_database(engine: Engine) -> None:
+    instrument_id, strategy_id = str(uuid4()), str(uuid4())
+    with engine.connect() as conn:
+        transaction = conn.begin()
+        conn.execute(
+            text(
+                "INSERT INTO market_data.instruments "
+                "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                "contract_size, tick_size, lot_step, min_notional, tradable, venue_symbol) "
+                "VALUES (:id, 'XAU-USD', 'gold', 'oanda-demo', 'XAU', 'USD', "
+                "100, 0.001, 0.001, 0, FALSE, 'XAU_USD')"
+            ),
+            {"id": instrument_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO strategy.strategies "
+                "(strategy_id, name, family, asset_class, origin) "
+                "VALUES (:id, 'gold-schema-smoke', 'trend_following', 'gold', 'human')"
+            ),
+            {"id": strategy_id},
+        )
+        transaction.rollback()
 
 
 def test_upgrade_is_idempotent(engine: Engine) -> None:
@@ -166,7 +191,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0018_idempotency_claims"
+    assert body["database"]["schema_revision"] == "0019_gold_asset_class"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 
