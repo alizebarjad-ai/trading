@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -84,11 +86,19 @@ def build_market_context_from_gateway(
     """
     if not symbols:
         raise MarketContextConfigError("at least one requested symbol is required")
-    account_currency = str(config.get("account_currency", "")).strip().upper()
-    if not account_currency:
-        raise MarketContextConfigError("account_currency is required")
+    raw_account_currency = config.get("account_currency")
+    if not isinstance(raw_account_currency, str):
+        raise MarketContextConfigError("account_currency must be an ISO currency code")
+    account_currency = raw_account_currency.strip().upper()
+    if len(account_currency) != 3 or not account_currency.isalpha():
+        raise MarketContextConfigError("account_currency must be a three-letter ISO currency code")
     max_age_seconds = config.get("max_fx_age_seconds")
-    if not isinstance(max_age_seconds, int | float) or max_age_seconds <= 0:
+    if (
+        isinstance(max_age_seconds, bool)
+        or not isinstance(max_age_seconds, int | float)
+        or not math.isfinite(float(max_age_seconds))
+        or max_age_seconds <= 0
+    ):
         raise MarketContextConfigError("max_fx_age_seconds must be a positive number")
     fx_timeframe = str(config.get("fx_timeframe", timeframe)).strip()
     if not fx_timeframe:
@@ -104,8 +114,10 @@ def build_market_context_from_gateway(
     specs: dict[str, InstrumentMarketSpec] = {}
     for symbol, instrument in instruments.items():
         quote = (instrument.quote_ccy or "").strip().upper()
-        if not quote:
-            raise MarketContextConfigError(f"instrument {symbol} has no quote currency in market_data.instruments")
+        if len(quote) != 3 or not quote.isalpha():
+            raise MarketContextConfigError(
+                f"instrument {symbol} has no valid three-letter quote currency in market_data.instruments"
+            )
         specs[symbol] = InstrumentMarketSpec(
             symbol=instrument.symbol,
             venue=instrument.venue,
@@ -126,17 +138,61 @@ def build_market_context_from_gateway(
         key = (venue, symbol)
         if key in cost_models:
             raise MarketContextConfigError(f"duplicate cost model for venue={venue}, symbol={symbol}")
+        raw_model = dict(item["model"])
         try:
-            model = CostModel.from_dict(dict(item["model"]))
+            model = CostModel.from_dict(raw_model)
         except (CostModelError, TypeError, ValueError) as exc:
             raise MarketContextConfigError(f"invalid cost model for {venue}/{symbol}: {exc}") from exc
         if model.venue.strip().lower() != venue:
             raise MarketContextConfigError(f"cost model venue mismatch for {venue}/{symbol}")
-        if (
-            symbol in instruments
-            and model.asset_class.lower() != instruments[symbol].asset_class.lower()
-        ):
-            raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
+        if symbol in instruments:
+            instrument = instruments[symbol]
+            if model.asset_class.lower() != instrument.asset_class.lower():
+                raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
+            if instrument.asset_class.lower() == "forex":
+                missing_spec = [
+                    field for field in ("min_volume", "max_volume") if field not in raw_model
+                ]
+                if missing_spec:
+                    raise MarketContextConfigError(
+                        f"Forex cost model for {venue}/{symbol} must explicitly define {missing_spec}"
+                    )
+                db_contract = float(instrument.contract_size)
+                db_lot_step = float(instrument.lot_step)
+                if not math.isfinite(db_contract) or db_contract <= 0:
+                    raise MarketContextConfigError(f"invalid contract_size in market_data.instruments for {symbol}")
+                if not math.isfinite(db_lot_step) or db_lot_step <= 0:
+                    raise MarketContextConfigError(f"invalid lot_step in market_data.instruments for {symbol}")
+                if "contract_size" in raw_model and not math.isclose(
+                    float(raw_model["contract_size"]), db_contract, rel_tol=1e-9
+                ):
+                    raise MarketContextConfigError(
+                        f"cost model contract_size conflicts with market_data.instruments for {symbol}"
+                    )
+                if "lot_step" in raw_model and not math.isclose(
+                    float(raw_model["lot_step"]), db_lot_step, rel_tol=1e-9
+                ):
+                    raise MarketContextConfigError(
+                        f"cost model lot_step conflicts with market_data.instruments for {symbol}"
+                    )
+                for field, expected in (
+                    ("base_currency", instrument.base_ccy),
+                    ("quote_currency", instrument.quote_ccy),
+                    ("account_currency", account_currency),
+                ):
+                    configured = raw_model.get(field)
+                    if configured is not None and str(configured).strip().upper() != str(expected).strip().upper():
+                        raise MarketContextConfigError(
+                            f"cost model {field} conflicts with instrument/account metadata for {symbol}"
+                        )
+                model = replace(
+                    model,
+                    contract_size=db_contract,
+                    lot_step=db_lot_step,
+                    base_currency=str(instrument.base_ccy or "").upper(),
+                    quote_currency=str(instrument.quote_ccy or "").upper(),
+                    account_currency=account_currency,
+                )
         cost_models[key] = model
 
     for symbol, instrument in instruments.items():
