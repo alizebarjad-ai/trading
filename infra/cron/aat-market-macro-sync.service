@@ -1,0 +1,14 @@
+[Unit]
+Description=AAT FRED macro series and FOMC calendar ingestion
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=aat
+Group=aat
+WorkingDirectory=/opt/aat
+EnvironmentFile=-/opt/aat/.env
+ExecStart=/opt/aat/scripts/market_intel_macro_sync.sh
+NoNewPrivileges=true
+PrivateTmp=true
