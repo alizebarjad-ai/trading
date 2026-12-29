@@ -40,6 +40,36 @@ missing FX rates.
   exclusion, stale-rate rejection, identity conversion, exact cost resolution,
   time-varying FX, exit-time P&L conversion, and multi-symbol cost selection.
 
+## PostgreSQL context builder and CLI
+
+The research CLI can now build the context from the configured PostgreSQL database:
+
+```powershell
+py -m uv run --python 3.13 --package aat-strategy-lab python -m aat_strategy_lab research --symbols EUR-USD,GBP-USD,USD-JPY --timeframe 1h --as-of 2026-12-25T23:00:00Z --family mean_reversion --trials 15 --walk-forward-folds 3 --no-llm --no-persist --market-config config/forex-research.json
+```
+
+For Forex, `--market-config` is mandatory. The JSON file must define:
+
+- `account_currency`: the actual account deposit currency.
+- `max_fx_age_seconds`: maximum permitted age for every FX conversion edge.
+- `fx_timeframe`: historical FX observation timeframe.
+- `fx_venues`: ordered, explicit venue allowlist for FX conversion rates. The first configured venue with a unique instrument for a currency pair wins. Different venues are never mixed for the same pair.
+- `cost_models`: a list of explicit entries. Each entry contains `venue`, `symbol`, and a complete `model` object accepted by `CostModel.from_dict`. Every requested trading instrument must have an exact venue/symbol entry.
+
+The builder reads instrument metadata and historical FX closes from
+`market_data.instruments` and `market_data.bars`. It filters FX observations
+by the selected venue, timeframe, `ts <= as_of`, `received_at <= as_of`, and
+complete/aligned intraday candles. It loads all configured FX pairs so the
+historical resolver can construct direct, inverse, or cross-currency paths.
+Ambiguous instrument mappings and missing per-symbol cost models fail closed.
+
+The command above is only a usage shape, not a claim that the example symbols,
+account currency, or cost values match a live account. Choose `--as-of` within
+the actual historical data coverage; the database's most recent available bars
+may be older than today's date. The CLI does not invent a Forexer model from
+Yahoo data. Forexer costs must be entered only after they are read from the
+logged-in MT5 terminal or verified broker specifications.
+
 ## Remaining work before research can use this in production
 
 1. Build the context from the database and an explicit run configuration. The
