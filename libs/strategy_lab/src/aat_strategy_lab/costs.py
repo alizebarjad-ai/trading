@@ -170,8 +170,7 @@ def resolve_instrument_cost_model(
     model = models.get((normalized_venue, normalized_symbol))
     if model is None:
         raise CostModelError(
-            f"no explicit cost model configured for venue={normalized_venue!r}, "
-            f"symbol={normalized_symbol!r}"
+            f"no explicit cost model configured for venue={normalized_venue!r}, symbol={normalized_symbol!r}"
         )
     if model.venue.strip().lower() != normalized_venue:
         raise CostModelError("resolved cost model venue does not match requested venue")
