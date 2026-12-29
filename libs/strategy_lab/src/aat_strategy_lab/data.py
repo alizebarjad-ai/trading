@@ -60,18 +60,15 @@ def filter_research_bars(
     return accepted, quality
 
 
-def load_dataset(
-    engine: Engine,
+def resolve_dataset_instruments(
+    available: list[Instrument],
     *,
     symbols: list[str],
-    timeframe: str,
-    as_of: datetime,
-    start: datetime | None = None,
     venues_by_symbol: dict[str, str] | None = None,
-) -> Dataset:
-    gateway = DataGateway(engine)
+) -> dict[str, Instrument]:
+    """Resolve canonical symbols to one exact historical data venue."""
     matches: dict[str, list[Instrument]] = {}
-    for instrument in gateway.list_instruments():
+    for instrument in available:
         matches.setdefault(instrument.symbol.strip().upper(), []).append(instrument)
     selectors = {
         symbol.strip().upper(): venue.strip().lower()
@@ -98,6 +95,24 @@ def load_dataset(
                 f"instrument {symbol} is ambiguous across venues {venues}; configure data_venues"
             )
         instruments[key] = candidates[0]
+    return instruments
+
+
+def load_dataset(
+    engine: Engine,
+    *,
+    symbols: list[str],
+    timeframe: str,
+    as_of: datetime,
+    start: datetime | None = None,
+    venues_by_symbol: dict[str, str] | None = None,
+) -> Dataset:
+    gateway = DataGateway(engine)
+    instruments = resolve_dataset_instruments(
+        gateway.list_instruments(),
+        symbols=symbols,
+        venues_by_symbol=venues_by_symbol,
+    )
     as_of_utc = to_utc(as_of)
     bars_by_symbol: dict[str, list[Bar]] = {}
     asset_class = ""
