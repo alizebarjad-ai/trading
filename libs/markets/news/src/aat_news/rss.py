@@ -117,8 +117,8 @@ NEWS_QUERIES: dict[str, str] = {
     "GBP-USD": '"GBP/USD" OR pound OR sterling OR "Bank of England" OR UK inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
     "USD-JPY": '"USD/JPY" OR yen OR "Bank of Japan" OR BOJ OR site:boj.or.jp/en/ OR Japan inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
     "XAU-USD": 'gold OR bullion OR "XAU/USD" OR "gold price" OR "real yields" OR "central bank gold" OR "US dollar index" OR FOMC OR geopolitical',
-    "BTC-USD": 'bitcoin OR BTC OR cryptocurrency',
-    "ETH-USD": 'ethereum OR ETH OR cryptocurrency',
+    "BTC-USD": "bitcoin OR BTC OR cryptocurrency",
+    "ETH-USD": "ethereum OR ETH OR cryptocurrency",
 }
 
 
@@ -195,6 +195,7 @@ def fetch_sec_press(*, get: HttpGet = http_get) -> tuple[str, str]:
     if status != 200:
         raise NewsError(f"sec press HTTP {status}")
     return SEC_PRESS_URL, body
+
 
 def fetch_central_bank_feed(source: str, *, get: HttpGet = http_get) -> tuple[str, str]:
     """Fetch one verified official central-bank RSS endpoint."""

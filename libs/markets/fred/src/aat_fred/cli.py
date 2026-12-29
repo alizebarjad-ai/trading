@@ -77,7 +77,9 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     for sid in ids:
         try:
-            series_res = sync_default_series(engine, series_ids=(sid,), now=datetime.now(UTC), api_key=os.environ.get("FRED_API_KEY"))[0]
+            series_res = sync_default_series(
+                engine, series_ids=(sid,), now=datetime.now(UTC), api_key=os.environ.get("FRED_API_KEY")
+            )[0]
         except Exception as exc:
             print(f"[FAIL] {sid}: {type(exc).__name__}: {exc}", file=sys.stderr)
             failed = True

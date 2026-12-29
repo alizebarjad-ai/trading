@@ -89,9 +89,7 @@ def _aapl(engine: Engine) -> str:
 def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -> None:
     # Keep this test independent of releases left by other integration tests.
     with engine.begin() as conn:
-        conn.execute(
-            text("DELETE FROM market_data.releases WHERE kind = 'fred_series' AND source = 'fred'")
-        )
+        conn.execute(text("DELETE FROM market_data.releases WHERE kind = 'fred_series' AND source = 'fred'"))
     first = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
     assert first.inserted == 24
     assert first.duplicates == 0

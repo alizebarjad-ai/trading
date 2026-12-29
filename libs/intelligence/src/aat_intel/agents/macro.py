@@ -149,14 +149,21 @@ def compute_asset_context(
                 scale = 0.5 if name == "real_yield_20d_change" else max(abs(delta), 1.0)
                 score += weight * math.tanh(delta / scale)
         bias = (
-            "insufficient_data" if coverage < 3
-            else "bullish" if score >= 0.15
-            else "bearish" if score <= -0.15
+            "insufficient_data"
+            if coverage < 3
+            else "bullish"
+            if score >= 0.15
+            else "bearish"
+            if score <= -0.15
             else "neutral"
         )
         cot_rows = sorted(
             positioning_releases or [],
-            key=lambda release: (str(release.payload.get("report_date") or ""), release.published_at, release.received_at),
+            key=lambda release: (
+                str(release.payload.get("report_date") or ""),
+                release.published_at,
+                release.received_at,
+            ),
         )
         positioning: dict[str, Any] | None = None
         if cot_rows:
@@ -222,9 +229,12 @@ def compute_asset_context(
         "symbol": symbol,
         "method": "relative_rates_context:v1",
         "bias": (
-            "stale_or_misaligned_data" if not aligned
-            else "base_rate_advantage" if differential > 0.10
-            else "quote_rate_advantage" if differential < -0.10
+            "stale_or_misaligned_data"
+            if not aligned
+            else "base_rate_advantage"
+            if differential > 0.10
+            else "quote_rate_advantage"
+            if differential < -0.10
             else "near_parity"
         ),
         "context_score": round(score, 4) if aligned else None,

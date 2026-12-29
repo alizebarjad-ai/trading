@@ -277,8 +277,7 @@ def _chief_message(
             ]
             weight_sum = sum(weight for _, weight in weighted)
             news_score = (
-                sum(score * weight for score, weight in weighted) / weight_sum
-                if weight_sum > 0 else 0.0
+                sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
             )
             payload["news"] = {
                 "event_count": len(events),
@@ -288,8 +287,10 @@ def _chief_message(
             }
             direction = str(payload.get("direction", ""))
             payload["news"]["sentiment_tone"] = (
-                "positive" if news_score >= 0.25
-                else "negative" if news_score <= -0.25
+                "positive"
+                if news_score >= 0.25
+                else "negative"
+                if news_score <= -0.25
                 else "mixed_or_neutral"
             )
             payload["news"]["is_directional_signal"] = False
