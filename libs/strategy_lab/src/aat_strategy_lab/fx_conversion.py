@@ -4,6 +4,7 @@ Rates are expressed as units of quote currency per one unit of base currency.
 The caller must provide observations whose source and receive timestamps are
 known. No implicit spot-rate or 1.0 fallback is permitted.
 """
+
 from __future__ import annotations
 
 import math
