@@ -15,8 +15,10 @@ the strategy, risk-kernel or execution controls.
   USD index (DTWEXBGS), VIXCLS, and OECD/FRED short-term interest-rate proxies for
   the UK and Japan (IRSTCI01GBM156N / IRSTCI01JPM156N).
 - **ALFRED vintages**: enabled automatically by the FRED CLI when
-  `FRED_API_KEY` is present. Without the key, the existing conservative
-  estimated publication-time mode remains in use.
+  `FRED_API_KEY` is present. Without the key, FRED sync applies conservative
+  series-specific fallback lags (45-60 days for monthly observations and 2 days
+  for daily series) rather than pretending the observation date is the release
+  date. The fallback is intentionally stale; ALFRED is preferred for research.
 - **Official central-bank RSS**: Federal Reserve monetary-policy press
   releases, ECB press releases and Bank of England news are ingested directly
   from their official domains with higher source trust than aggregator results.
