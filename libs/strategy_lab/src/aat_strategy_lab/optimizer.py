@@ -68,7 +68,12 @@ def optimize_params(
         if strategy_family is not None:
             params["strategy_family"] = strategy_family
         result = run_backtest(
-            bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+            bars_by_symbol,
+            source,
+            params,
+            cost_model,
+            initial_equity=initial_equity,
+            market_context=market_context,
         )
         m = result.metrics
         sharpe = float(m.get("sharpe", 0.0))
