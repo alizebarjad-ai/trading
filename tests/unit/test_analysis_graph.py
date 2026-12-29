@@ -44,11 +44,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     }
     assert all(m.status is AgentStatus.DEGRADED for m in messages.values())
     assert messages[AgentName.MACRO.value].agent_version == "1.1.0"
-    assert all(
-        m.agent_version == "1.0.0"
-        for name, m in messages.items()
-        if name != AgentName.MACRO.value
-    )
+    assert all(m.agent_version == "1.0.0" for name, m in messages.items() if name != AgentName.MACRO.value)
 
     chief = result["chief_message"]
     assert chief is not None
