@@ -12,9 +12,12 @@ tables:
   commission or swap values are represented by SQL NULL, never by zero.
 
 Existing `market_data.instruments`, `market_data.bars`, and
-`market_data.spreads` are not rewritten. Existing Yahoo rows remain Yahoo
-rows. A canonical symbol can exist at multiple venues; research configuration
-must select the exact venue with `instrument_venues`.
+`market_data.spreads` are not rewritten. The migration extends the instrument
+asset-class check to include `gold`, so XAUUSD is not misclassified as an FX
+pair. Existing Yahoo rows remain Yahoo rows. A canonical symbol can exist at
+multiple venues; research configuration must select the exact venue with
+`instrument_venues`. Downgrade is intentionally blocked while a gold instrument
+remains registered.
 
 ## Point-in-time rules
 
