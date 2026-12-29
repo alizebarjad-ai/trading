@@ -25,9 +25,10 @@ the snapshot importer.
   and ask. The existing `market_data.spreads` table has no source column;
   provenance is therefore the Forexer-only instrument venue and the MT5 tick
   timestamp paired with ingestion time.
-- The recorder starts at the current terminal quote. It does not fabricate or
-  backfill ticks from before the process starts. A stopped recorder leaves a
-  real coverage gap; restart time and inserted row counts should be monitored.
+- At startup, the recorder reads a bounded 10-second overlap from MT5's
+  available terminal tick cache (configurable up to 300 seconds). It does not
+  fabricate older ticks. A stopped recorder can leave a coverage gap; restart
+  time and inserted row counts should be monitored.
 
 ## Install and run (PowerShell)
 
@@ -45,7 +46,7 @@ A one-cycle smoke run:
 
 ```powershell
 if (-not $env:DATABASE_URL) { throw "DATABASE_URL is not configured" }
-py tools/mt5/record_market_data.py --once
+py tools/mt5/record_market_data.py --once --lookback-seconds 10
 ```
 
 Continuous capture, polling once per second:
@@ -55,7 +56,9 @@ py tools/mt5/record_market_data.py --poll-interval 1
 ```
 
 Stop with Ctrl+C. The recorder prints inserted row counts per instrument.
-Use `--poll-interval` between 0.2 and 30 seconds. The terminal must remain
+Use `--poll-interval` between 0.2 and 30 seconds and `--lookback-seconds`
+between 0 and 300 seconds. Plain `postgresql://` URLs are normalized to the
+psycopg 3 SQLAlchemy driver. The terminal must remain
 connected and the Windows host must remain awake. A one-second polling loop
 does not guarantee one-second market coverage: MT5 supplies the tick history
 available to its terminal, and outages or terminal disconnections create gaps.
