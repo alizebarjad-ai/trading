@@ -34,6 +34,17 @@ def _load_config(value: Path | str | dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) -> bool:
+    unit = timeframe[-1:].lower()
+    if unit not in {"m", "h"} or not timeframe[:-1].isdigit():
+        return True
+    interval = int(timeframe[:-1]) * (60 if unit == "m" else 3600)
+    if interval <= 0:
+        raise MarketContextConfigError(f"invalid FX timeframe: {timeframe}")
+    timestamp = observation.timestamp.astimezone(as_of.tzinfo).timestamp()
+    return int(timestamp) % interval == 0 and timestamp + interval <= as_of.timestamp()
+
+
 def _instrument_map(gateway: DataGateway, symbols: tuple[str, ...]) -> dict[str, Instrument]:
     all_instruments = gateway.list_instruments()
     by_symbol = {item.symbol: item for item in all_instruments}
@@ -119,7 +130,7 @@ def build_market_context_from_gateway(
             )
 
     all_instruments = gateway.list_instruments()
-    fx_candidates: dict[tuple[str, str], dict[str, Instrument]] = {}
+    fx_candidates: dict[tuple[str, str], dict[str, list[Instrument]]] = {}
     for instrument in all_instruments:
         base = (instrument.base_ccy or "").strip().upper()
         quote = (instrument.quote_ccy or "").strip().upper()
@@ -127,7 +138,7 @@ def build_market_context_from_gateway(
         if instrument.asset_class.lower() != "forex" or not base or not quote or base == quote:
             continue
         if venue in fx_venues:
-            fx_candidates.setdefault((base, quote), {})[venue] = instrument
+            fx_candidates.setdefault((base, quote), {}).setdefault(venue, []).append(instrument)
 
     # Cross-currency paths may need an intermediate pair. Load all pairs from the
     # configured FX venues so the resolver can find a deterministic path.
@@ -136,7 +147,13 @@ def build_market_context_from_gateway(
         selected = next((venue for venue in fx_venues if venue in candidates), None)
         if selected is None:
             continue
-        instrument = candidates[selected]
+        selected_instruments = candidates[selected]
+        if len(selected_instruments) != 1:
+            raise MarketContextConfigError(
+                f"ambiguous FX instruments for {base}/{quote} at venue={selected}: "
+                f"{[item.symbol for item in selected_instruments]}"
+            )
+        instrument = selected_instruments[0]
         observations = gateway.get_fx_rate_observations(
             base_currency=base,
             quote_currency=quote,
@@ -153,6 +170,7 @@ def build_market_context_from_gateway(
                 received_at=observation.received_at,
             )
             for observation in observations
+            if _complete_observation(observation, timeframe=fx_timeframe, as_of=as_of)
         )
 
     fx_book = HistoricalFXBook(points)
