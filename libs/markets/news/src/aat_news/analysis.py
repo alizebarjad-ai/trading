@@ -114,6 +114,7 @@ SYMBOL_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 EVENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("gold_demand", ("gold demand", "central bank gold", "gold reserves", "bullion purchases", "gold etf flows")),
     (
         "rate_decision",
         (
@@ -132,7 +133,6 @@ EVENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("inflation", ("inflation", "cpi", "consumer price", "ppi", "deflation")),
     ("employment", ("payrolls", "jobs report", "unemployment", "nonfarm")),
     ("geopolitical_risk", ("geopolitical", "military escalation", "war", "sanctions", "conflict", "ceasefire")),
-    ("gold_demand", ("gold demand", "central bank gold", "gold reserves", "bullion purchases", "gold etf flows")),
     ("earnings", ("earnings", "quarterly results", "revenue", "profit", "guidance", "eps")),
     ("sec_filing", ("10-k", "10-q", "8-k", "sec filing", "edgar", "prospectus")),
     ("regulation", ("lawsuit", "regulator", "fine", "antitrust", "probe", "investigation", "sanction")),
