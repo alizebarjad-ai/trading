@@ -5,7 +5,6 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-
 from aat_data.canonical import Bar
 from aat_data.gateway import Instrument
 from aat_strategy_lab import data as dataset_module
