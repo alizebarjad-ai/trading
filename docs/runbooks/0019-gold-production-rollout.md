@@ -147,3 +147,19 @@ Complete this section during an approved release:
 | Smoke-test result | |
 | Operator / approver | |
 | Decision and incident reference | |
+
+
+## 10. Pre-release provider branch rehearsal record (2026-12-29)
+
+A non-production rehearsal was performed using Neon branches cloned from the AAT production branch:
+
+- Source: production branch `br-bitter-hat-bh62ulov` (read-only; no writes performed).
+- First isolated clone: `aat-production-restore-drill-20261229` (`br-delicate-star-bh2fmlno`).
+- Second-generation recovery clone: `aat-production-restore-drill-clone-20261229` (`br-ancient-silence-bh2un1d5`).
+- The second clone was provisioned with a separate 0.25 CU compute endpoint and opened successfully.
+- Both clones reported PostgreSQL 18.7 and the same nine `neon_auth` tables. No AAT application tables or application schemas were present.
+- The second clone exposed only `neon_auth` and `public` as non-system schemas; its extension inventory contained `plpgsql`.
+
+This verifies that Neon provider branch cloning from the production branch and a second-generation clone can provision and expose the expected database metadata. It is **not** a logical `pg_dump` / `pg_restore` test, does not verify off-provider backup integrity, and does not satisfy the logical-backup restore gate in section 1. Do not mark the backup/restore release gate complete based on this rehearsal alone.
+
+The rehearsal created no writes to the production branch. The two disposable branches and their compute resources are retained for inspection and should be deleted after their evidence has been recorded and the release owner approves cleanup.
