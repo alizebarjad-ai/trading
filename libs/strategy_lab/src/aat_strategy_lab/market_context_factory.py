@@ -139,7 +139,9 @@ def build_market_context_from_gateway(
         not isinstance(key, str) or not isinstance(value, str) or not key.strip() or not value.strip()
         for key, value in raw_instrument_venues.items()
     ):
-        raise MarketContextConfigError("instrument_venues must map requested symbols to non-empty venue names")
+        raise MarketContextConfigError(
+            "instrument_venues must map requested symbols to non-empty venue names"
+        )
     instruments = _instrument_map(gateway, symbols, raw_instrument_venues)
     require_broker_spec = config.get("require_broker_specification", False)
     if not isinstance(require_broker_spec, bool):
@@ -182,7 +184,9 @@ def build_market_context_from_gateway(
             quote_currency=quote,
             contract_size=float(broker_spec.contract_size) if broker_spec is not None else None,
             tick_size=float(broker_spec.tick_size) if broker_spec is not None else None,
-            point=float(broker_spec.point) if broker_spec is not None and broker_spec.point is not None else None,
+            point=float(broker_spec.point)
+            if broker_spec is not None and broker_spec.point is not None
+            else None,
             digits=broker_spec.digits if broker_spec is not None else None,
             tick_value_profit=(
                 float(broker_spec.tick_value_profit)
@@ -247,7 +251,8 @@ def build_market_context_from_gateway(
                     and broker_spec.volume_max is not None
                 )
                 missing_spec = [
-                    field for field in ("min_volume", "max_volume")
+                    field
+                    for field in ("min_volume", "max_volume")
                     if field not in raw_model and not has_broker_volume_limits
                 ]
                 if missing_spec:
@@ -262,9 +267,13 @@ def build_market_context_from_gateway(
                     broker_spec.volume_step if broker_spec is not None else instrument.lot_step
                 )
                 if not math.isfinite(db_contract) or db_contract <= 0:
-                    raise MarketContextConfigError(f"invalid contract_size in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid contract_size in market_data.instruments for {symbol}"
+                    )
                 if not math.isfinite(db_lot_step) or db_lot_step <= 0:
-                    raise MarketContextConfigError(f"invalid lot_step in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid lot_step in market_data.instruments for {symbol}"
+                    )
                 if "contract_size" in raw_model and not math.isclose(
                     float(raw_model["contract_size"]), db_contract, rel_tol=1e-9
                 ):
@@ -283,7 +292,10 @@ def build_market_context_from_gateway(
                     ("account_currency", account_currency),
                 ):
                     configured = raw_model.get(field)
-                    if configured is not None and str(configured).strip().upper() != str(expected).strip().upper():
+                    if (
+                        configured is not None
+                        and str(configured).strip().upper() != str(expected).strip().upper()
+                    ):
                         raise MarketContextConfigError(
                             f"cost model {field} conflicts with instrument/account metadata for {symbol}"
                         )
@@ -388,7 +400,9 @@ def build_market_context_from_gateway(
             as_of=as_of,
         )
         if not bars:
-            raise MarketContextConfigError(f"no historical bars available to validate FX coverage for {symbol}")
+            raise MarketContextConfigError(
+                f"no historical bars available to validate FX coverage for {symbol}"
+            )
         first_event = min(bar.ts for bar in bars)
         try:
             context.fx_rate_for(symbol, as_of=first_event)
