@@ -687,6 +687,15 @@ def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
     )
     models = {("forexer", "EURUSD"): model}
     assert resolve_instrument_cost_model(models, venue="Forexer", symbol="eurusd") is model
+    # Lookup normalizes both the requested pair and the configured mapping keys.
+    lowercase_key_models = {(" FOREXer ", " eurusd "): model}
+    assert resolve_instrument_cost_model(lowercase_key_models, venue="forexer", symbol="EURUSD") is model
+    with pytest.raises(CostModelError, match="multiple cost models"):
+        resolve_instrument_cost_model(
+            {("forexer", "EURUSD"): model, (" FOREXER ", " eurusd "): model},
+            venue="forexer",
+            symbol="EURUSD",
+        )
     with pytest.raises(CostModelError):
         resolve_instrument_cost_model(models, venue="yahoo", symbol="EURUSD")
     with pytest.raises(CostModelError):
