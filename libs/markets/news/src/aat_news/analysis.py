@@ -107,10 +107,10 @@ NEGATIVE = frozenset(
 SYMBOL_KEYWORDS: dict[str, tuple[str, ...]] = {
     "BTC-USD": ("btc", "bitcoin"),
     "ETH-USD": ("eth", "ethereum", "ether"),
-    "EUR-USD": ("eur/usd", "eur-usd", "euro", "ecb", "eurozone"),
-    "GBP-USD": ("gbp/usd", "gbp-usd", "pound sterling", "bank of england"),
-    "USD-JPY": ("usd/jpy", "usd-jpy", "yen", "bank of japan", "boj"),
-    "XAU-USD": ("xau/usd", "xauusd", "gold", "bullion", "gold price", "precious metals", "central bank gold"),
+    "EUR-USD": ("eur/usd", "eur-usd", "euro", "ecb", "eurozone", "federal reserve", "fomc", "us dollar", "us inflation", "nonfarm payrolls", "us cpi"),
+    "GBP-USD": ("gbp/usd", "gbp-usd", "pound sterling", "bank of england", "federal reserve", "fomc", "us dollar", "us inflation", "nonfarm payrolls", "us cpi"),
+    "USD-JPY": ("usd/jpy", "usd-jpy", "yen", "bank of japan", "boj", "federal reserve", "fomc", "us dollar", "us inflation", "nonfarm payrolls", "us cpi"),
+    "XAU-USD": ("xau/usd", "xauusd", "gold", "bullion", "gold price", "precious metals", "central bank gold", "real yields", "dollar index", "federal reserve", "fomc", "us cpi", "treasury yields"),
 }
 
 EVENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
