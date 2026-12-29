@@ -115,7 +115,7 @@ def build_market_context_from_gateway(
     for symbol, instrument in instruments.items():
         base = (instrument.base_ccy or "").strip().upper()
         quote = (instrument.quote_ccy or "").strip().upper()
-        if len(base) != 3 or not base.isalpha():
+        if instrument.asset_class.lower() == "forex" and (len(base) != 3 or not base.isalpha()):
             raise MarketContextConfigError(
                 f"instrument {symbol} has no valid three-letter base currency in market_data.instruments"
             )
