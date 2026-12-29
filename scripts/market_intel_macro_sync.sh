@@ -2,4 +2,5 @@
 set -euo pipefail
 cd /opt/aat
 uv run --package aat-fred python -m aat_fred sync
-exec uv run --package aat-fred python -m aat_fred calendar
+uv run --package aat-fred python -m aat_fred calendar
+exec uv run --package aat-fred python -m aat_fred cftc
