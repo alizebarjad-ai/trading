@@ -37,6 +37,7 @@ from aat_news.rss import (
     FeedItem,
     HttpGet,
     NewsError,
+    fetch_central_bank_feed,
     fetch_google_news,
     fetch_sec_press,
     http_get,
@@ -363,6 +364,10 @@ def sync_news(
             return fetch_google_news(s, get=get)
 
         _fetch("google_news", _google)
+        if real_http and throttle_s > 0:
+            time.sleep(throttle_s)
+    for feed_name in ("fed_press", "ecb_press", "boe_news"):
+        _fetch(feed_name, lambda name=feed_name: fetch_central_bank_feed(name, get=get))
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))
