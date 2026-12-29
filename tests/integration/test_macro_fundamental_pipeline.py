@@ -87,16 +87,21 @@ def _aapl(engine: Engine) -> str:
 
 
 def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -> None:
+    # Keep this test independent of releases left by other integration tests.
+    with engine.begin() as conn:
+        conn.execute(
+            text("DELETE FROM market_data.releases WHERE kind = 'fred_series' AND source = 'fred'")
+        )
     first = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
-    assert first.inserted == 23
-    assert first.duplicates == 1
+    assert first.inserted == 24
+    assert first.duplicates == 0
     second = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
     assert second.inserted == 0
     assert second.duplicates == 24
 
     gw = DataGateway(engine)
     visible = gw.get_releases(kind="fred_series", as_of=AS_OF, instrument_id=None)
-    assert len(visible) == 23
+    assert len(visible) == 24
     assert all(r.instrument_id is None and r.source == "fred" for r in visible)
     assert all(r.published_at <= AS_OF for r in visible)
     # an observation is not visible before the day after its observation date
