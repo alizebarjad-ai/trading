@@ -118,10 +118,20 @@ def check_no_lookahead(
     if any(len(bars) < 20 for bars in truncated.values()):
         return False
     full = run_backtest(
-        bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+        bars_by_symbol,
+        source,
+        params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
     )
     part = run_backtest(
-        truncated, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+        truncated,
+        source,
+        params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
     )
     full_trades = [
         (
@@ -413,7 +423,11 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     except Exception:
         unit_tests_ok = False
     no_lookahead = check_no_lookahead(
-        oos_ds.bars_by_symbol, source, best_params, cost_model, initial_equity=config.initial_equity,
+        oos_ds.bars_by_symbol,
+        source,
+        best_params,
+        cost_model,
+        initial_equity=config.initial_equity,
         market_context=config.market_context,
     )
     repeat = run_backtest(
