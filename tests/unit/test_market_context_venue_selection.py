@@ -52,6 +52,7 @@ class DuplicateVenueGateway:
     def get_fx_rate_observations(self, **kwargs: Any) -> list[Any]:
         return []
 
+
 def _config(*, select_venue: bool) -> dict[str, Any]:
     config: dict[str, Any] = {
         "account_currency": "USD",
@@ -81,6 +82,7 @@ def _config(*, select_venue: bool) -> dict[str, Any]:
         config["instrument_venues"] = {"EUR-USD": "Forexer"}
     return config
 
+
 def test_market_context_selects_broker_venue_without_overwriting_yahoo() -> None:
     context = build_market_context_from_gateway(
         DuplicateVenueGateway(),  # type: ignore[arg-type]
@@ -93,6 +95,7 @@ def test_market_context_selects_broker_venue_without_overwriting_yahoo() -> None
     assert context.instrument_for("EUR-USD").venue == "forexer"
     assert context.cost_for("EUR-USD").venue == "forexer"
 
+
 def test_market_context_rejects_duplicate_symbol_without_venue_selector() -> None:
     with pytest.raises(MarketContextConfigError, match="instrument_venues"):
         build_market_context_from_gateway(
@@ -102,6 +105,7 @@ def test_market_context_rejects_duplicate_symbol_without_venue_selector() -> Non
             as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
             config=_config(select_venue=False),
         )
+
 
 def test_market_context_uses_effective_broker_contract_specification() -> None:
     from types import SimpleNamespace
@@ -158,6 +162,7 @@ def test_market_context_uses_effective_broker_contract_specification() -> None:
     assert model.min_volume == 0.01
     assert model.max_volume == 50
 
+
 def test_market_context_requires_effective_broker_spec_when_configured() -> None:
     class MissingSpecGateway(DuplicateVenueGateway):
         def get_instrument_specification(self, **kwargs: Any) -> None:
@@ -173,6 +178,7 @@ def test_market_context_requires_effective_broker_spec_when_configured() -> None
             as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
             config=config,
         )
+
 
 def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
     from types import SimpleNamespace
@@ -257,6 +263,7 @@ def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
     assert model.min_volume == 0.01
     assert model.max_volume == 50
 
+
 def test_historical_data_venue_is_selected_independently_from_broker_venue() -> None:
     gateway = DuplicateVenueGateway()
     selected = resolve_dataset_instruments(
@@ -265,6 +272,7 @@ def test_historical_data_venue_is_selected_independently_from_broker_venue() -> 
         venues_by_symbol={"EUR-USD": "YAHOO"},
     )
     assert selected["EUR-USD"].venue == "yahoo"
+
 
 def test_historical_data_venue_resolution_rejects_ambiguity() -> None:
     gateway = DuplicateVenueGateway()
