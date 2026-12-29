@@ -585,7 +585,6 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
     assert report["n_observations"] == 49
 
 
-
 def _fx_point(
     base: str,
     quote: str,
