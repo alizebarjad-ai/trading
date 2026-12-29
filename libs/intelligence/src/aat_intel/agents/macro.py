@@ -1,11 +1,12 @@
-"""Macro agent: deterministic read of FRED series stored in `market_data.releases`.
+"""Macro agent: point-in-time FRED macro and CFTC gold positioning context.
 
-Reads only `fred_series` releases visible at `ctx.as_of` (published_at <= as_of and
-received_at <= as_of). It computes a regime bias (risk_on/risk_off/neutral), a
-policy stance per central bank (Fed, ECB), key rates and the US yield-curve
-spread. No LLM, no side effects; degrades when the required series are missing.
+Reads only releases visible at ctx.as_of (published_at <= as_of and
+received_at <= as_of). It computes the broad US macro regime, relative short-rate
+context for supported FX pairs, and real-yield/USD/volatility plus CFTC positioning
+context for spot gold. No LLM and no side effects; degrades when required US macro
+series are missing.
 
-Model (`macro_fred:v1`):
+Model (macro_fred_asset_context:v2):
   - policy stance: hawkish if the policy rate rose >= 0.25 over ~6 months,
     dovish if it fell <= -0.25, neutral otherwise
   - regime bias score: yield curve > 0.5 (+1), curve < 0 (-1), unemployment
