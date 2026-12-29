@@ -14,6 +14,7 @@ from aat_strategy_lab.market_context_factory import (
     build_market_context_from_gateway,
 )
 
+
 class DuplicateVenueGateway:
     def __init__(self) -> None:
         self.instruments = [
