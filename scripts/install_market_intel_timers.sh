@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ "$ROOT_DIR" != "/opt/aat" ]]; then
+  echo "This installer expects the repository checkout at /opt/aat (found: $ROOT_DIR)." >&2
+  exit 1
+fi
+
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Run this installer as root (for example: sudo bash scripts/install_market_intel_timers.sh)." >&2
   exit 1
