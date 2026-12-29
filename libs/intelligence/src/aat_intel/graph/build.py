@@ -242,7 +242,18 @@ def _chief_message(
             }
             bias = macro.payload.get("regime_bias")
             direction = vote["direction"]
-            if (bias == "risk_off" and direction == "up") or (bias == "risk_on" and direction == "down"):
+            if ctx.symbol == "XAU-USD":
+                macro_conflict = (bias == "risk_off" and direction == "down") or (
+                    bias == "risk_on" and direction == "up"
+                )
+            elif ctx.symbol in {"EUR-USD", "GBP-USD", "USD-JPY"}:
+                # Broad risk-on/off is not a reliable directional vote for an FX pair.
+                macro_conflict = False
+            else:
+                macro_conflict = (bias == "risk_off" and direction == "up") or (
+                    bias == "risk_on" and direction == "down"
+                )
+            if macro_conflict:
                 conflicts = list(payload.get("conflicts", []))
                 conflicts.append({"macro": str(bias), "direction": str(direction)})
                 payload["conflicts"] = conflicts
