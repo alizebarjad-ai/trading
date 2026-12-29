@@ -45,6 +45,12 @@ def run_portfolio_backtest(
     if not math.isfinite(initial_equity) or initial_equity <= 0:
         raise ValueError("initial_equity must be finite and positive")
 
+    if market_context is not None and fx_rate is not None:
+        raise ValueError("provide either market_context or fx_rate, not both")
+    if market_context is not None and set(symbols) - set(market_context.instruments):
+        missing = sorted(set(symbols) - set(market_context.instruments))
+        raise ValueError(f"market context is missing instruments: {missing}")
+
     normalized: dict[str, list[Bar]] = {}
     fx_by_symbol: dict[str, float] = {}
     cost_by_symbol: dict[str, CostModel] = {}
@@ -54,6 +60,8 @@ def run_portfolio_backtest(
             raise ValueError(f"bars for {symbol} must have unique, increasing timestamps")
         normalized[symbol] = rows
         cost_by_symbol[symbol] = market_context.cost_for(symbol) if market_context else cost_model
+        if cost_by_symbol[symbol].asset_class.lower() != cost_model.asset_class.lower():
+            raise ValueError(f"cost model asset class mismatch for {symbol}")
         if market_context is not None:
             rate = market_context.fx_rate_for(symbol, as_of=rows[0].ts)
         elif isinstance(fx_rate, dict):
