@@ -44,29 +44,16 @@ a persisted broker specification:
     "GBP-USD": "forexer",
     "USD-JPY": "forexer"
   },
-  "require_broker_specification": true,
-  "cost_models": [
-    {
-      "venue": "forexer",
-      "symbol": "EUR-USD",
-      "model": {
-        "venue": "forexer",
-        "asset_class": "forex",
-        "spread_bps": 0.0,
-        "commission_bps": 0.0,
-        "slippage_base_bps": 0.0,
-        "slippage_k_sqrt": 0.0
-      }
-    }
-  ]
+  "require_broker_specification": true
 }
 ```
 
-The example is a configuration-shape illustration, not an approved trading
-cost model. In particular, zero spread and zero commission values must not be
-used as production assumptions. Use an explicit, evidence-backed cost model
-for each requested venue/symbol. Broker specification rows supply contract
-size, volume step and volume limits when present.
+This is the venue/specification portion of the configuration only. A complete
+research run must additionally provide an explicit per-symbol cost model.
+Do not fill unknown spread, commission or swap values with zero to satisfy
+validation. Until commission and financing terms are verified, the Forexer
+cost model is incomplete and must not be presented as a broker-accurate
+backtest.
 
 ## Current Forexer evidence and limitations
 
