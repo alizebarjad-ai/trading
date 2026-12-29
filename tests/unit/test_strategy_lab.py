@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
+from aat_data.gateway import FXRateObservation, Instrument
 from aat_strategy_lab.costs import (
     CostModel,
     CostModelError,
@@ -29,6 +30,10 @@ from aat_strategy_lab.generator import (
     write_artifact,
 )
 from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
+from aat_strategy_lab.market_context_factory import (
+    MarketContextConfigError,
+    build_market_context_from_gateway,
+)
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
 from aat_strategy_lab.research import check_no_lookahead
@@ -803,3 +808,108 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
         )
         assert trade.fx_rate == pytest.approx(entry_fx)
         assert trade.pnl == pytest.approx(quote_pnl * exit_fx)
+
+
+def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history() -> None:
+    instant = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    instrument = Instrument(
+        instrument_id="fx-usdjpy",
+        symbol="USD-JPY",
+        asset_class="forex",
+        venue="yahoo",
+        venue_symbol="USDJPY=X",
+        tick_size=Decimal("0.001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("0"),
+        base_ccy="USD",
+        quote_ccy="JPY",
+    )
+    observation = FXRateObservation(
+        base_currency="USD",
+        quote_currency="JPY",
+        rate=150.0,
+        timestamp=instant - timedelta(hours=1),
+        received_at=instant - timedelta(minutes=55),
+        symbol="USD-JPY",
+        venue="yahoo",
+    )
+
+    class FakeGateway:
+        requested_venues: list[str] = []
+
+        def list_instruments(self) -> list[Instrument]:
+            return [instrument]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[FXRateObservation]:
+            self.requested_venues.append(str(kwargs["venue"]))
+            return [observation] if kwargs["venue"] == "yahoo" else []
+
+    gateway = FakeGateway()
+    context = build_market_context_from_gateway(
+        gateway,  # type: ignore[arg-type]
+        symbols=("USD-JPY",),
+        timeframe="1h",
+        as_of=instant,
+        config={
+            "account_currency": "USD",
+            "max_fx_age_seconds": 7200,
+            "fx_timeframe": "1h",
+            "fx_venues": ["yahoo"],
+            "cost_models": [
+                {
+                    "venue": "yahoo",
+                    "symbol": "USD-JPY",
+                    "model": {
+                        "venue": "yahoo",
+                        "asset_class": "forex",
+                        "spread_bps": 0.0,
+                        "commission_bps": 0.0,
+                        "slippage_base_bps": 0.0,
+                        "slippage_k_sqrt": 0.0,
+                    },
+                }
+            ],
+        },
+    )
+    assert gateway.requested_venues == ["yahoo"]
+    assert context.cost_for("USD-JPY").venue == "yahoo"
+    assert context.fx_rate_for("USD-JPY", as_of=instant) == pytest.approx(1 / 150.0)
+
+
+def test_market_context_factory_rejects_missing_per_symbol_cost_model() -> None:
+    instant = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    instrument = Instrument(
+        instrument_id="fx-usdjpy",
+        symbol="USD-JPY",
+        asset_class="forex",
+        venue="yahoo",
+        venue_symbol="USDJPY=X",
+        tick_size=Decimal("0.001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("0"),
+        base_ccy="USD",
+        quote_ccy="JPY",
+    )
+
+    class FakeGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return [instrument]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[FXRateObservation]:
+            return []
+
+    with pytest.raises(MarketContextConfigError, match="missing explicit cost model"):
+        build_market_context_from_gateway(
+            FakeGateway(),  # type: ignore[arg-type]
+            symbols=("USD-JPY",),
+            timeframe="1h",
+            as_of=instant,
+            config={
+                "account_currency": "USD",
+                "max_fx_age_seconds": 7200,
+                "fx_venues": ["yahoo"],
+                "cost_models": [],
+            },
+        )
