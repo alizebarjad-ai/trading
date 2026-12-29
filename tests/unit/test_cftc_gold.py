@@ -8,7 +8,7 @@ from aat_fred.cftc import _conservative_publication_time, parse_gold_rows
 def test_parse_gold_rows_normalizes_managed_money_net_position() -> None:
     rows = [
         {
-            "id": "261221088691F",
+            "id": "261221088691C",
             "cftc_contract_market_code": "088691",
             "market_and_exchange_names": "GOLD - COMMODITY EXCHANGE INC.",
             "report_date_as_yyyy_mm_dd": "2026-12-21T00:00:00.000",
