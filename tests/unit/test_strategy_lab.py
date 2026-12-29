@@ -21,6 +21,7 @@ from aat_strategy_lab.costs import (
 from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
 from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
+from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
@@ -666,3 +667,74 @@ def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
         resolve_instrument_cost_model(models, venue="yahoo", symbol="EURUSD")
     with pytest.raises(CostModelError):
         resolve_instrument_cost_model(models, venue="forexer", symbol="GBPUSD")
+
+
+
+def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() -> None:
+    first = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    second = first + timedelta(hours=1)
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.2,
+        commission_bps=0.3,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
+    context = BacktestMarketContext(
+        instruments={
+            "EURJPY": InstrumentMarketSpec(
+                symbol="EURJPY", venue="Forexer", quote_currency="JPY"
+            )
+        },
+        cost_models={("forexer", "eurjpy"): model},
+        fx_book=HistoricalFXBook(
+            [
+                FXRatePoint("USD", "JPY", 150.0, first, first),
+                FXRatePoint("USD", "JPY", 160.0, second, second),
+            ]
+        ),
+        account_currency="USD",
+        max_fx_age=timedelta(hours=2),
+    )
+
+    assert context.cost_for("EURJPY") is model
+    assert context.fx_rate_for("EURJPY", as_of=first) == pytest.approx(1.0 / 150.0)
+    assert context.fx_rate_for("EURJPY", as_of=second) == pytest.approx(1.0 / 160.0)
+
+
+def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> None:
+    instant = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    context = BacktestMarketContext(
+        instruments={
+            "EURJPY": InstrumentMarketSpec(
+                symbol="EURJPY", venue="Forexer", quote_currency="JPY"
+            )
+        },
+        cost_models={("forexer", "eurjpy"): model},
+        fx_book=HistoricalFXBook(
+            [FXRatePoint("USD", "JPY", 150.0, instant - timedelta(hours=3), instant)]
+        ),
+        account_currency="USD",
+        max_fx_age=timedelta(minutes=30),
+    )
+    with pytest.raises(FXConversionError):
+        context.fx_rate_for("EURJPY", as_of=instant)
+
+    missing_cost = BacktestMarketContext(
+        instruments=context.instruments,
+        cost_models={},
+        fx_book=context.fx_book,
+        account_currency="USD",
+        max_fx_age=timedelta(minutes=30),
+    )
+    with pytest.raises(CostModelError):
+        missing_cost.cost_for("EURJPY")
