@@ -217,7 +217,14 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
     )
 
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
-        if "sec.gov" in url:
+        if "sec.gov" in url or any(
+            host in url
+            for host in (
+                "federalreserve.gov",
+                "ecb.europa.eu",
+                "bankofengland.co.uk",
+            )
+        ):
             return 200, rss_xml([])
         return 200, body
 
