@@ -96,7 +96,9 @@ def _hook(fed: str, cpi_yoy: float | None) -> float:
 
 
 def compute_asset_context(
-    releases: list[Release], symbol: str | None
+    releases: list[Release],
+    symbol: str | None,
+    positioning_releases: list[Release] | None = None,
 ) -> tuple[dict[str, Any], list[Release]]:
     """Build transparent, low-confidence macro context for FX pairs and spot gold.
 
@@ -151,9 +153,32 @@ def compute_asset_context(
             else "bearish" if score <= -0.15
             else "neutral"
         )
+        cot_rows = sorted(
+            positioning_releases or [],
+            key=lambda release: (str(release.payload.get("report_date") or ""), release.published_at),
+        )
+        positioning: dict[str, Any] | None = None
+        if cot_rows:
+            latest_cot = cot_rows[-1]
+            used.append(latest_cot)
+            cot_payload = latest_cot.payload
+            positioning = {
+                "source": "CFTC Disaggregated Futures-Only",
+                "report_date": cot_payload.get("report_date"),
+                "managed_money_net_contracts": cot_payload.get("managed_money_net"),
+                "managed_money_net_pct_open_interest": cot_payload.get("managed_money_net_pct_open_interest"),
+                "managed_money_long_contracts": cot_payload.get("managed_money_long"),
+                "managed_money_short_contracts": cot_payload.get("managed_money_short"),
+                "weekly_change_long": cot_payload.get("weekly_change_long"),
+                "weekly_change_short": cot_payload.get("weekly_change_short"),
+                "open_interest": cot_payload.get("open_interest"),
+                "publication_time_estimated": cot_payload.get("publication_time_estimated", True),
+                "is_directional_signal": False,
+            }
         context = {
             "symbol": symbol,
-            "method": "gold_macro_drivers:v1",
+            "method": "gold_macro_drivers_cot:v2",
+            "positioning": positioning,
             "bias": bias,
             "context_score": round(max(-1.0, min(1.0, score)), 4) if coverage == 3 else None,
             "coverage": coverage,
@@ -211,6 +236,7 @@ def compute_macro(
     releases: list[Release],
     *,
     symbol: str | None = None,
+    positioning_releases: list[Release] | None = None,
 ) -> tuple[dict[str, Any], float, str, list[Release]] | str:
     """Return (payload, confidence, rationale, used_releases) or a degradation reason."""
     hist = _history(releases)
@@ -288,7 +314,7 @@ def compute_macro(
     bias = "risk_on" if score >= 1.0 else "risk_off" if score <= -1.0 else "neutral"
 
     macro_release_count = len({r.release_id for r in used})
-    asset_context, asset_releases = compute_asset_context(releases, symbol)
+    asset_context, asset_releases = compute_asset_context(releases, symbol, positioning_releases)
     used.extend(asset_releases)
     payload: dict[str, Any] = MacroPayload(
         regime_bias=bias,
@@ -333,7 +359,16 @@ class MacroAgent:
                 reason="no macro releases visible at as_of",
                 horizon="weeks",
             )
-        result = compute_macro(releases, symbol=ctx.symbol)
+        positioning_releases = (
+            ctx.gateway.get_releases(kind="cftc_gold_cot", as_of=ctx.as_of, instrument_id=None)
+            if ctx.symbol == "XAU-USD"
+            else []
+        )
+        result = compute_macro(
+            releases,
+            symbol=ctx.symbol,
+            positioning_releases=positioning_releases,
+        )
         if isinstance(result, str):
             return degraded_message(
                 agent=AgentName.MACRO,
@@ -358,10 +393,10 @@ class MacroAgent:
         payload["upcoming_events"] = [e.model_dump(mode="json") for e in upcoming[:5]]
         evidence = [
             EvidenceRef(
-                kind="macro_release",
+                kind="market_positioning" if rel.kind == "cftc_gold_cot" else "macro_release",
                 ref=rel.release_id,
                 published_at=rel.published_at,
-                note=str(rel.payload.get("series_id")),
+                note=str(rel.payload.get("report_date") or rel.payload.get("series_id") or rel.source),
             )
             for rel in {r.release_id: r for r in used}.values()
         ]
