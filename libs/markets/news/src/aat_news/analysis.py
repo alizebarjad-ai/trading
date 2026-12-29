@@ -110,6 +110,7 @@ SYMBOL_KEYWORDS: dict[str, tuple[str, ...]] = {
     "EUR-USD": ("eur/usd", "eur-usd", "euro", "ecb", "eurozone"),
     "GBP-USD": ("gbp/usd", "gbp-usd", "pound sterling", "bank of england"),
     "USD-JPY": ("usd/jpy", "usd-jpy", "yen", "bank of japan", "boj"),
+    "XAU-USD": ("xau/usd", "xauusd", "gold", "bullion", "gold price", "precious metals", "central bank gold"),
 }
 
 EVENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -130,6 +131,8 @@ EVENT_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("inflation", ("inflation", "cpi", "consumer price", "ppi", "deflation")),
     ("employment", ("payrolls", "jobs report", "unemployment", "nonfarm")),
+    ("geopolitical_risk", ("geopolitical", "military escalation", "war", "sanctions", "conflict", "ceasefire")),
+    ("gold_demand", ("gold demand", "central bank gold", "gold reserves", "bullion purchases", "gold etf flows")),
     ("earnings", ("earnings", "quarterly results", "revenue", "profit", "guidance", "eps")),
     ("sec_filing", ("10-k", "10-q", "8-k", "sec filing", "edgar", "prospectus")),
     ("regulation", ("lawsuit", "regulator", "fine", "antitrust", "probe", "investigation", "sanction")),
