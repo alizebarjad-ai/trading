@@ -154,7 +154,7 @@ def test_position_sizing_includes_contract_size_and_cost_buffer() -> None:
     assert all(with_cost_entries[ts] <= no_cost_entries[ts] for ts in common)
 
 
-def test_forex_backtest_requires_explicit_fx_conversion() -> None:
+def test_forex_backtest_requires_point_in_time_market_context() -> None:
     bars = make_bars(80)
     source, params, _ = breakout_source()
     forex_cost = CostModel(
@@ -165,8 +165,10 @@ def test_forex_backtest_requires_explicit_fx_conversion() -> None:
         slippage_base_bps=0.0,
         slippage_k_sqrt=0.0,
     )
-    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
         run_backtest({"EUR-USD": bars}, source, params, forex_cost)
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest({"EUR-USD": bars}, source, params, forex_cost, fx_rate=1.0)
 
 
 def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
@@ -209,7 +211,7 @@ def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
     assert simultaneous[1].qty < simultaneous[0].qty
 
 
-def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
+def test_multi_symbol_forex_backtest_rejects_static_fx_rates() -> None:
     bars = make_bars(100)
     source, params, _ = breakout_source()
     forex_cost = CostModel(
@@ -220,10 +222,16 @@ def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
         slippage_base_bps=0.0,
         slippage_k_sqrt=0.0,
     )
-    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
         run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
-    with pytest.raises(ValueError, match="missing quote-to-account FX rate"):
-        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0})
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest(
+            {"EUR-USD": bars, "GBP-USD": bars},
+            source,
+            params,
+            forex_cost,
+            fx_rate={"EUR-USD": 1.0, "GBP-USD": 1.0},
+        )
 
 
 def test_stress_cost_model_preserves_instrument_specifications() -> None:
