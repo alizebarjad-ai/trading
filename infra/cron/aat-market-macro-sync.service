@@ -7,6 +7,6 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=/opt/aat
 EnvironmentFile=-/opt/aat/.env
-ExecStart=/usr/bin/bash /opt/aat/scripts/market_intel_macro_sync.sh
+ExecStart=/usr/bin/bash -lc '/opt/aat/scripts/market_intel_macro_sync.sh'
 NoNewPrivileges=true
 PrivateTmp=true
