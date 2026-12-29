@@ -60,7 +60,9 @@ def _instrument_map(
     matches: dict[str, list[Instrument]] = {}
     for item in all_instruments:
         matches.setdefault(item.symbol.strip().upper(), []).append(item)
-    preferred = {key.strip().upper(): value.strip().lower() for key, value in (preferred_venues or {}).items()}
+    preferred = {
+        key.strip().upper(): value.strip().lower() for key, value in (preferred_venues or {}).items()
+    }
     selected: dict[str, Instrument] = {}
     for raw_symbol in symbols:
         symbol = raw_symbol.strip().upper()
@@ -71,9 +73,7 @@ def _instrument_map(
         if venue:
             candidates = [item for item in candidates if item.venue.strip().lower() == venue]
             if not candidates:
-                raise MarketContextConfigError(
-                    f"no instrument {symbol} exists at configured venue={venue!r}"
-                )
+                raise MarketContextConfigError(f"no instrument {symbol} exists at configured venue={venue!r}")
         if len(candidates) != 1:
             venues = sorted({item.venue for item in candidates})
             raise MarketContextConfigError(
