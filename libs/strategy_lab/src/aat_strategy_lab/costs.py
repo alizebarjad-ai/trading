@@ -176,7 +176,10 @@ def resolve_instrument_cost_model(
         if not isinstance(key, tuple) or len(key) != 2:
             raise CostModelError(f"invalid cost model key: {key!r}")
         key_venue, key_symbol = key
-        if str(key_venue).strip().lower() == normalized_venue and str(key_symbol).strip().upper() == normalized_symbol:
+        if (
+            str(key_venue).strip().lower() == normalized_venue
+            and str(key_symbol).strip().upper() == normalized_symbol
+        ):
             matches.append(candidate)
 
     if not matches:
