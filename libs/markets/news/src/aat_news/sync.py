@@ -44,7 +44,7 @@ from aat_news.rss import (
     parse_rss,
 )
 
-DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY"
+DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,XAU-USD"
 DEFAULT_LIMIT = 10
 SIMHASH_MAX_DISTANCE = 3
 SIMHASH_WINDOW_HOURS = 24
@@ -324,7 +324,7 @@ def sync_news(
     llm: Any | None = None,
     throttle_s: float = 1.0,
 ) -> NewsSyncResult:
-    """Fetch Google News per symbol + SEC press releases, store, analyze."""
+    """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
     now_utc = to_utc(now or datetime.now(UTC))
     syms = symbols if symbols is not None else _symbols(engine)
     real_http = get is http_get
