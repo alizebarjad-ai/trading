@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import sys
 from datetime import UTC, datetime
@@ -158,6 +157,19 @@ def import_report(
         raise ValueError(f"mapping file is missing MT5 symbols: {missing}")
     observed_at = _timestamp(str(report["generated_at"]))
     received_at = datetime.now(UTC)
+    account = report.get("account") or {}
+    terminal = report.get("terminal") or {}
+    trading_permitted = (
+        bool(account.get("trade_allowed"))
+        and bool(account.get("trade_expert"))
+        and bool(terminal.get("trade_allowed"))
+    )
+    if not trading_permitted and any(
+        bool(instrument.get("tradable")) for instrument in instrument_map.values()
+    ):
+        raise ValueError(
+            "mapping cannot mark instruments tradable while MT5 account/terminal trading permissions are disabled"
+        )
     _ensure_schema(conn)
 
     imported = 0
@@ -170,7 +182,6 @@ def import_report(
         instrument_id = _instrument_id(
             conn, venue=venue, broker_symbol=broker_symbol, mapping=symbol_mapping, spec=raw_spec
         )
-        tick_snapshot = raw_spec.get("tick_snapshot") or {}
         spec_values = {
             "instrument_id": instrument_id,
             "source": venue,
@@ -197,7 +208,12 @@ def import_report(
                                     positive=True),
             "stops_level": raw_spec.get("trade_stops_level"),
             "freeze_level": raw_spec.get("trade_freeze_level"),
-            "trade_calc_mode": str(raw_spec.get("trade_calc_mode_name") or raw_spec.get("trade_calc_mode")),
+            "trade_calc_mode": (
+                str(raw_spec.get("trade_calc_mode_name") or raw_spec.get("trade_calc_mode"))
+                if raw_spec.get("trade_calc_mode_name") is not None
+                or raw_spec.get("trade_calc_mode") is not None
+                else None
+            ),
             "base_currency": raw_spec.get("currency_base"),
             "profit_currency": raw_spec.get("currency_profit"),
             "margin_currency": raw_spec.get("currency_margin"),
@@ -246,7 +262,11 @@ def import_report(
             "commission_side": None,
             "swap_long": _optional_decimal(raw_spec.get("swap_long"), field=f"{broker_symbol}.swap_long"),
             "swap_short": _optional_decimal(raw_spec.get("swap_short"), field=f"{broker_symbol}.swap_short"),
-            "swap_mode": str(raw_spec.get("swap_mode_name") or raw_spec.get("swap_mode")),
+            "swap_mode": (
+                str(raw_spec.get("swap_mode_name") or raw_spec.get("swap_mode"))
+                if raw_spec.get("swap_mode_name") is not None or raw_spec.get("swap_mode") is not None
+                else None
+            ),
             "triple_swap_day": raw_spec.get("swap_rollover3days"),
             "verified": False,
             "raw_costs": _json(
@@ -285,7 +305,6 @@ def import_report(
         )
         # The current tick snapshot is deliberately not inserted into market_data.spreads.
         # It is not historical spread data and must not contaminate backtests.
-        _ = tick_snapshot
         imported += 1
     return imported
 
