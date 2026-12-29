@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from aat_fred.cftc import parse_gold_rows
+from datetime import UTC, date, datetime
+
+from aat_fred.cftc import _conservative_publication_time, parse_gold_rows
 
 
 def test_parse_gold_rows_normalizes_managed_money_net_position() -> None:
@@ -39,3 +41,13 @@ def test_parse_gold_rows_skips_incomplete_records() -> None:
     assert parse_gold_rows(
         [{"cftc_contract_market_code": "088691", "report_date_as_yyyy_mm_dd": "2026-12-21"}]
     ) == []
+
+
+
+def test_cftc_publication_proxy_handles_holiday_shifted_report_day() -> None:
+    assert _conservative_publication_time(date(2026, 12, 21)) == datetime(
+        2026, 12, 26, 0, 0, tzinfo=UTC
+    )
+    assert _conservative_publication_time(date(2026, 12, 22)) == datetime(
+        2026, 12, 26, 0, 0, tzinfo=UTC
+    )
