@@ -21,7 +21,6 @@ from aat_strategy_lab.costs import (
 from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
 from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
-from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
@@ -29,6 +28,7 @@ from aat_strategy_lab.generator import (
     validate_params,
     write_artifact,
 )
+from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
 from aat_strategy_lab.research import check_no_lookahead
@@ -741,7 +741,7 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
 
 
 
-def test_single_symbol_backtest_converts_realized_pnl_at_exit_fx() -> None:
+def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol_costs() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
     model = CostModel(
