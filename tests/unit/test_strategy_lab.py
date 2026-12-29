@@ -879,6 +879,8 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
                         "commission_bps": 0.0,
                         "slippage_base_bps": 0.0,
                         "slippage_k_sqrt": 0.0,
+                        "min_volume": 0.01,
+                        "max_volume": 100.0,
                     },
                 }
             ],
@@ -886,6 +888,12 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
     )
     assert gateway.requested_venues == ["yahoo"]
     assert context.cost_for("USD-JPY").venue == "yahoo"
+    assert context.cost_for("USD-JPY").contract_size == 1.0
+    assert context.cost_for("USD-JPY").lot_step == 0.01
+    assert context.cost_for("USD-JPY").base_currency == "USD"
+    assert context.cost_for("USD-JPY").quote_currency == "JPY"
+    assert context.cost_for("USD-JPY").account_currency == "USD"
+    assert context.cost_for("USD-JPY").min_volume == 0.01
     assert context.fx_rate_for("USD-JPY", as_of=instant) == pytest.approx(1 / 150.0)
 
 
