@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from aat_cftc.sync import parse_gold_rows
+from aat_fred.cftc import parse_gold_rows
 
 
 def test_parse_gold_rows_normalizes_managed_money_net_position() -> None:
