@@ -118,6 +118,7 @@ def run_recorder(
     *,
     poll_interval: float,
     once: bool,
+    lookback_seconds: float,
     stop_requested: Any,
 ) -> dict[str, int]:
     validate_terminal(mt5)
@@ -139,9 +140,10 @@ def run_recorder(
             tick_msc = int(tick._asdict().get("time_msc") or 0)
             if tick_msc <= 0:
                 raise RecorderError(f"initial tick for {broker_symbol} has no valid timestamp")
-            # Start at the current quote. This intentionally does not invent or
-            # backfill historical Forexer quotes that the terminal did not capture.
-            cursors[broker_symbol] = datetime.fromtimestamp(tick_msc / 1000, tz=UTC)
+            # A small overlap captures ticks around process startup and makes
+            # --once useful as a real database smoke test. Older gaps are not
+            # reconstructed by this process.
+            cursors[broker_symbol] = datetime.now(UTC) - timedelta(seconds=lookback_seconds)
 
         while True:
             cycle_received_at = datetime.now(UTC)
@@ -181,9 +183,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Record read-only Forexer MT5 bid/ask ticks.")
     parser.add_argument("--poll-interval", type=float, default=1.0, help="Polling interval in seconds (default: 1).")
     parser.add_argument("--once", action="store_true", help="Run one capture cycle and exit.")
+    parser.add_argument(
+        "--lookback-seconds", type=float, default=10.0,
+        help="Initial MT5 tick overlap at startup (default: 10 seconds).",
+    )
     args = parser.parse_args(argv)
     if not math.isfinite(args.poll_interval) or args.poll_interval < 0.2 or args.poll_interval > 30:
         parser.error("--poll-interval must be between 0.2 and 30 seconds")
+    if not math.isfinite(args.lookback_seconds) or args.lookback_seconds < 0 or args.lookback_seconds > 300:
+        parser.error("--lookback-seconds must be between 0 and 300")
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         print("DATABASE_URL is not configured in this shell.", file=sys.stderr)
@@ -194,6 +202,10 @@ def main(argv: list[str] | None = None) -> int:
         print("MetaTrader5 package missing. Install with: py -m pip install MetaTrader5", file=sys.stderr)
         return 2
 
+    if database_url.startswith("postgres://"):
+        database_url = "postgresql+psycopg://" + database_url.removeprefix("postgres://")
+    elif database_url.startswith("postgresql://"):
+        database_url = "postgresql+psycopg://" + database_url.removeprefix("postgresql://")
     engine = create_engine(database_url, pool_pre_ping=True)
     initialized = mt5.initialize()
     if not initialized:
@@ -211,7 +223,8 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, request_stop)
     try:
         counts = run_recorder(
-            mt5, engine, poll_interval=args.poll_interval, once=args.once, stop_requested=lambda: stopping
+            mt5, engine, poll_interval=args.poll_interval, once=args.once,
+            lookback_seconds=args.lookback_seconds, stop_requested=lambda: stopping
         )
         print("Recorder stopped. Inserted spread observations:")
         for symbol, count in sorted(counts.items()):
