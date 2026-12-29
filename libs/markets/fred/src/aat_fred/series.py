@@ -36,6 +36,27 @@ SERIES: dict[str, str] = {
 
 DEFAULT_SERIES = tuple(SERIES)
 
+# Conservative fallback when ALFRED vintage dates are unavailable. Monthly
+# observations are dated to the first of their reference month, not their
+# publication date, so a one-day lag would introduce look-ahead.
+ESTIMATED_RELEASE_LAG_DAYS: dict[str, int] = {
+    "FEDFUNDS": 45,
+    "CPIAUCSL": 45,
+    "UNRATE": 45,
+    "IRSTCI01GBM156N": 60,
+    "IRSTCI01JPM156N": 60,
+}
+DEFAULT_DAILY_RELEASE_LAG_DAYS = 2
+
+
+def estimated_published_at(series_id: str, observation_day: date) -> datetime:
+    lag = ESTIMATED_RELEASE_LAG_DAYS.get(series_id, DEFAULT_DAILY_RELEASE_LAG_DAYS)
+    return datetime.combine(
+        observation_day + timedelta(days=lag),
+        datetime.min.time(),
+        tzinfo=UTC,
+    )
+
 
 class HttpGet(Protocol):
     def __call__(self, url: str, params: dict[str, Any]) -> tuple[int, str]: ...
