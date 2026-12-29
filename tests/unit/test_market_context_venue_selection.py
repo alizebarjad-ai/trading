@@ -259,6 +259,8 @@ def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
     assert spec.margin_currency == "USD"
     assert spec.profit_currency == "USD"
     assert model.contract_size == 100
+    assert model.quote_currency == "USD"
+    assert model.account_currency == "USD"
     assert model.lot_step == 0.01
     assert model.min_volume == 0.01
     assert model.max_volume == 50
