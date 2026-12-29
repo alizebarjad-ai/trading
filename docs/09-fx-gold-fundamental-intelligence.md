@@ -27,7 +27,7 @@ the strategy, risk-kernel or execution controls.
   Original article URLs are retained. Google News is an aggregator, not a
   primary-source guarantee.
 - **CFTC Commitments of Traders (COT)**: official public Socrata dataset
-  72hh-3qpy, COMEX gold contract code 088691. Managed-money long/short/spread,
+  kh3c-gbw2 (Disaggregated Combined), COMEX gold contract code 088691. This includes futures and options; managed-money long/short/spread,
   net positioning, open interest and weekly changes are ingested without an API
   key. CFTC reports are as of Tuesday and normally published Friday; the stored
   publication timestamp is conservatively estimated as Saturday 00:00 UTC.
