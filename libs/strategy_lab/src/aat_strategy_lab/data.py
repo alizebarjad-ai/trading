@@ -82,8 +82,7 @@ def load_dataset(
     for instrument in gateway.list_instruments():
         instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
     venue_overrides = {
-        symbol.strip().upper(): venue.strip().lower()
-        for symbol, venue in (venue_by_symbol or {}).items()
+        symbol.strip().upper(): venue.strip().lower() for symbol, venue in (venue_by_symbol or {}).items()
     }
     as_of_utc = to_utc(as_of)
     bars_by_symbol: dict[str, list[Bar]] = {}
@@ -104,21 +103,17 @@ def load_dataset(
         requested_venue = venue_overrides.get(symbol.strip().upper())
         if requested_venue is not None:
             matches = [
-                candidate
-                for candidate in candidates
-                if candidate.venue.strip().lower() == requested_venue
+                candidate for candidate in candidates if candidate.venue.strip().lower() == requested_venue
             ]
             if len(matches) != 1:
                 raise ValueError(
-                    f"expected one instrument for {symbol} at venue={requested_venue!r}; "
-                    f"found {len(matches)}"
+                    f"expected one instrument for {symbol} at venue={requested_venue!r}; found {len(matches)}"
                 )
             inst = matches[0]
         elif len(candidates) != 1:
             venues = sorted(candidate.venue for candidate in candidates)
             raise ValueError(
-                f"instrument {symbol} is ambiguous across venues {venues}; "
-                "supply venue_by_symbol explicitly"
+                f"instrument {symbol} is ambiguous across venues {venues}; supply venue_by_symbol explicitly"
             )
         else:
             inst = candidates[0]

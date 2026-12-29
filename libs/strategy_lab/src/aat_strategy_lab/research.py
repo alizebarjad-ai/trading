@@ -218,10 +218,7 @@ def _serialize_json(obj: Any) -> Any:
 def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]:
     as_of = to_utc(config.as_of)
     venue_by_symbol = (
-        {
-            symbol: config.market_context.instrument_for(symbol).venue
-            for symbol in config.symbols
-        }
+        {symbol: config.market_context.instrument_for(symbol).venue for symbol in config.symbols}
         if config.market_context is not None
         else None
     )

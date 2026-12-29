@@ -89,9 +89,7 @@ def normalize_rates(
             continue
         if volume is not None and volume < 0:
             continue
-        normalized[close_at] = Bar(
-            ts=close_at, open=o, high=high, low=low, close=close, volume=volume
-        )
+        normalized[close_at] = Bar(ts=close_at, open=o, high=high, low=low, close=close, volume=volume)
     return [normalized[ts] for ts in sorted(normalized)]
 
 
@@ -144,19 +142,21 @@ def inventory(engine: Any) -> list[dict[str, Any]]:
 def _resolve_instruments(engine: Any, symbols: list[str]) -> dict[str, str]:
     canonical = [SYMBOLS[symbol] for symbol in symbols]
     with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT symbol, instrument_id FROM market_data.instruments "
-                "WHERE lower(venue) = :venue AND symbol = ANY(:symbols)"
-            ),
-            {"venue": VENUE, "symbols": canonical},
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT symbol, instrument_id FROM market_data.instruments "
+                    "WHERE lower(venue) = :venue AND symbol = ANY(:symbols)"
+                ),
+                {"venue": VENUE, "symbols": canonical},
+            )
+            .mappings()
+            .all()
+        )
     found = {str(row["symbol"]): str(row["instrument_id"]) for row in rows}
     missing = sorted(set(canonical) - set(found))
     if missing:
-        raise HistoryExportError(
-            "missing imported Forexer instruments: " + ", ".join(missing)
-        )
+        raise HistoryExportError("missing imported Forexer instruments: " + ", ".join(missing))
     return {broker: found[symbol] for broker, symbol in ((s, SYMBOLS[s]) for s in symbols)}
 
 
@@ -217,9 +217,7 @@ def export_history(
                 cursor = to_utc(start)
                 while cursor < to_utc(end):
                     chunk_end = min(cursor + timedelta(days=chunk_days), to_utc(end))
-                    rates = mt5.copy_rates_range(
-                        broker_symbol, mt5_timeframe, cursor, chunk_end
-                    )
+                    rates = mt5.copy_rates_range(broker_symbol, mt5_timeframe, cursor, chunk_end)
                     if rates is None:
                         raise HistoryExportError(
                             f"copy_rates_range failed for {broker_symbol} {timeframe} "
@@ -328,7 +326,9 @@ def main(argv: list[str] | None = None) -> int:
         if not symbols or set(symbols) - set(SYMBOLS):
             raise HistoryExportError("symbols must be selected from " + ", ".join(SYMBOLS))
         if not timeframes or set(timeframes) - set(TIMEFRAMES):
-            raise HistoryExportError("unsupported timeframes: " + ", ".join(sorted(set(timeframes) - set(TIMEFRAMES))))
+            raise HistoryExportError(
+                "unsupported timeframes: " + ", ".join(sorted(set(timeframes) - set(TIMEFRAMES)))
+            )
         if len(set(symbols)) != len(symbols) or len(set(timeframes)) != len(timeframes):
             raise HistoryExportError("duplicate symbols or timeframes are not allowed")
         if not 1 <= args.chunk_days <= 31:
