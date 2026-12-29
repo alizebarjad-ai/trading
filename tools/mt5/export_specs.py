@@ -53,7 +53,7 @@ def mask_login(login: Any) -> str | None:
     if login is None:
         return None
     raw = str(login)
-    return ("*" * max(0, len(raw) - 3)) + raw[-3:]
+    return ("*" * max(3, len(raw) - 3)) + raw[-3:]
 
 
 def _enum_name(mt5: Any, value: Any, prefix: str) -> str | None:
