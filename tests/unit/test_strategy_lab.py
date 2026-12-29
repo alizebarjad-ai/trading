@@ -753,13 +753,24 @@ def test_single_symbol_backtest_converts_realized_pnl_at_exit_fx() -> None:
         slippage_k_sqrt=0.0,
     )
     change_ts = bars[180].ts
+    second_model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=4.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
     context = BacktestMarketContext(
         instruments={
             "EURJPY": InstrumentMarketSpec(
                 symbol="EURJPY", venue="test", quote_currency="JPY"
-            )
+            ),
+            "GBPJPY": InstrumentMarketSpec(
+                symbol="GBPJPY", venue="test", quote_currency="JPY"
+            ),
         },
-        cost_models={("test", "EURJPY"): model},
+        cost_models={("test", "EURJPY"): model, ("test", "GBPJPY"): second_model},
         fx_book=HistoricalFXBook(
             [
                 FXRatePoint("USD", "JPY", 150.0, bars[0].ts, bars[0].ts),
@@ -770,17 +781,18 @@ def test_single_symbol_backtest_converts_realized_pnl_at_exit_fx() -> None:
         max_fx_age=timedelta(days=400),
     )
     result = run_backtest(
-        {"EURJPY": bars},
+        {"EURJPY": bars, "GBPJPY": bars},
         source,
         params,
         model,
         market_context=context,
     )
     assert result.trades
-    assert result.cost_model["per_symbol"]["EURJPY"]["venue"] == "test"
+    assert result.cost_model["per_symbol"]["EURJPY"]["spread_bps"] == 0.0
+    assert result.cost_model["per_symbol"]["GBPJPY"]["spread_bps"] == 4.0
     for trade in result.trades:
-        entry_fx = context.fx_rate_for("EURJPY", as_of=trade.entry_ts)
-        exit_fx = context.fx_rate_for("EURJPY", as_of=trade.exit_ts)
+        entry_fx = context.fx_rate_for(trade.symbol, as_of=trade.entry_ts)
+        exit_fx = context.fx_rate_for(trade.symbol, as_of=trade.exit_ts)
         quote_pnl = (
             trade.qty * (trade.exit_price - trade.entry_price)
             if trade.side == "long"
