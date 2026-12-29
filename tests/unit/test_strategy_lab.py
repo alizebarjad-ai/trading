@@ -11,9 +11,16 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
-from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
+from aat_strategy_lab.costs import (
+    CostModel,
+    CostModelError,
+    load_cost_model,
+    resolve_instrument_cost_model,
+    stress_cost_model,
+)
 from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
+from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
@@ -577,9 +584,6 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
     assert report["return_source"] == "portfolio_equity_curve"
     assert report["n_observations"] == 49
 
-
-from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
-from aat_strategy_lab.costs import resolve_instrument_cost_model
 
 
 def _fx_point(base: str, quote: str, rate: float, *, minutes_ago: int = 0, received_delay: int = 0):
