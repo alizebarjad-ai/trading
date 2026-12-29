@@ -845,6 +845,18 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
             self.requested_venues.append(str(kwargs["venue"]))
             return [observation] if kwargs["venue"] == "yahoo" else []
 
+        def get_bars(self, **kwargs: Any) -> list[Bar]:
+            return [
+                Bar(
+                    ts=instant,
+                    open=Decimal("150"),
+                    high=Decimal("151"),
+                    low=Decimal("149"),
+                    close=Decimal("150"),
+                    volume=Decimal("1000"),
+                )
+            ]
+
     gateway = FakeGateway()
     context = build_market_context_from_gateway(
         gateway,  # type: ignore[arg-type]
