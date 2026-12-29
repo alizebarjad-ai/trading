@@ -55,6 +55,7 @@ For Forex, `--market-config` is mandatory. The JSON file must define:
 - `fx_timeframe`: historical FX observation timeframe.
 - `fx_venues`: ordered, explicit venue allowlist for FX conversion rates. The first configured venue with a unique instrument for a currency pair wins. Different venues are never mixed for the same pair.
 - `cost_models`: a list of explicit entries. Each entry contains `venue`, `symbol`, and a complete `model` object accepted by `CostModel.from_dict`. Every requested trading instrument must have an exact venue/symbol entry. Forex entries must explicitly define `min_volume` and `max_volume`; `contract_size`, `lot_step`, base/quote currencies and account currency are bound to the selected instrument metadata and checked for conflicts.
+- `instrument_venues` (optional): an explicit mapping from requested symbol to execution venue, for example `{"EUR-USD": "forexer"}`. When a symbol exists at multiple venues, the builder selects the unique venue implied by its configured cost model if exactly one is present; otherwise this mapping is required. This prevents a Yahoo reference instrument from being selected accidentally when the same canonical symbol also exists at Forexer.
 
 The builder reads instrument metadata and historical FX closes from
 `market_data.instruments` and `market_data.bars`. It filters FX observations

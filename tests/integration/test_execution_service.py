@@ -68,14 +68,15 @@ class ScriptedAdapter:
         self.venue_positions: tuple[VenuePositionView, ...] = ()
         self.venue_history: dict[str, VenueOrderView] = {}
         self.execution_history: dict[str, tuple[VenueFill, ...]] = {}
-        self._sequence = 0
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         del now
         self.requests.append(request)
         behavior = self.behaviors.pop(0) if self.behaviors else "fill"
-        self._sequence += 1
-        venue_id = f"script-{self._sequence}"
+        # Venue order IDs must remain unique across adapter restarts. An in-memory
+        # counter resets when recovery creates a fresh adapter and can collide
+        # with IDs already persisted for the same account.
+        venue_id = f"script-{request.client_order_id}"
         if behavior == "timeout":
             raise VenueTimeout("no ack")
         if behavior == "reject":

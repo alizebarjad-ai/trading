@@ -50,24 +50,38 @@ def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) 
     return int(timestamp) % interval == 0 and timestamp + interval <= as_of_timestamp
 
 
-def _instrument_map(gateway: DataGateway, symbols: tuple[str, ...]) -> dict[str, Instrument]:
+def _instrument_map(
+    gateway: DataGateway,
+    symbols: tuple[str, ...],
+    *,
+    preferred_venues: dict[str, str] | None = None,
+) -> dict[str, Instrument]:
     all_instruments = gateway.list_instruments()
     matches: dict[str, list[Instrument]] = {}
     for item in all_instruments:
-        matches.setdefault(item.symbol, []).append(item)
-    missing = sorted(set(symbols) - set(matches))
-    if missing:
-        raise MarketContextConfigError(f"requested instruments are not seeded: {missing}")
-    ambiguous = {
-        symbol: [item.venue for item in matches[symbol]]
-        for symbol in symbols
-        if len(matches[symbol]) != 1
+        matches.setdefault(item.symbol.strip().upper(), []).append(item)
+    preferred = {
+        key.strip().upper(): value.strip().lower() for key, value in (preferred_venues or {}).items()
     }
-    if ambiguous:
-        raise MarketContextConfigError(
-            f"requested symbols map to multiple venues; specify a unique symbol: {ambiguous}"
-        )
-    return {symbol: matches[symbol][0] for symbol in symbols}
+    selected: dict[str, Instrument] = {}
+    for raw_symbol in symbols:
+        symbol = raw_symbol.strip().upper()
+        candidates = matches.get(symbol, [])
+        if not candidates:
+            raise MarketContextConfigError(f"requested instrument is not seeded: {raw_symbol}")
+        venue = preferred.get(symbol)
+        if venue:
+            candidates = [item for item in candidates if item.venue.strip().lower() == venue]
+            if not candidates:
+                raise MarketContextConfigError(f"no instrument {symbol} exists at configured venue={venue!r}")
+        if len(candidates) != 1:
+            venues = sorted({item.venue for item in candidates})
+            raise MarketContextConfigError(
+                f"requested symbol {symbol} maps to multiple venues {venues}; "
+                "set instrument_venues or provide exactly one cost-model venue for this symbol"
+            )
+        selected[raw_symbol] = candidates[0]
+    return selected
 
 
 def build_market_context_from_gateway(
@@ -110,7 +124,37 @@ def build_market_context_from_gateway(
     if any(not venue for venue in fx_venues) or len(set(fx_venues)) != len(fx_venues):
         raise MarketContextConfigError("fx_venues must contain unique, non-empty venue names")
 
-    instruments = _instrument_map(gateway, symbols)
+    raw_costs = config.get("cost_models")
+    if not isinstance(raw_costs, list):
+        raise MarketContextConfigError("cost_models must be a list of explicit per-instrument models")
+
+    raw_instrument_venues = config.get("instrument_venues", {})
+    if not isinstance(raw_instrument_venues, dict):
+        raise MarketContextConfigError("instrument_venues must be an object mapping symbol to venue")
+    preferred_venues: dict[str, str] = {}
+    requested = {symbol.strip().upper() for symbol in symbols}
+    for raw_symbol, raw_venue in raw_instrument_venues.items():
+        symbol = str(raw_symbol).strip().upper()
+        venue = str(raw_venue).strip().lower()
+        if symbol not in requested or not venue:
+            raise MarketContextConfigError(
+                f"instrument_venues contains an unknown symbol or empty venue: {raw_symbol!r}"
+            )
+        preferred_venues[symbol] = venue
+
+    configured_cost_venues: dict[str, set[str]] = {}
+    for item in raw_costs:
+        if not isinstance(item, dict):
+            raise MarketContextConfigError("each cost_models entry must be an object")
+        symbol = str(item.get("symbol", "")).strip().upper()
+        venue = str(item.get("venue", "")).strip().lower()
+        if symbol in requested and venue:
+            configured_cost_venues.setdefault(symbol, set()).add(venue)
+    for symbol in requested:
+        if symbol not in preferred_venues and len(configured_cost_venues.get(symbol, set())) == 1:
+            preferred_venues[symbol] = next(iter(configured_cost_venues[symbol]))
+
+    instruments = _instrument_map(gateway, symbols, preferred_venues=preferred_venues)
     specs: dict[str, InstrumentMarketSpec] = {}
     for symbol, instrument in instruments.items():
         base = (instrument.base_ccy or "").strip().upper()
@@ -129,9 +173,6 @@ def build_market_context_from_gateway(
             quote_currency=quote,
         )
 
-    raw_costs = config.get("cost_models")
-    if not isinstance(raw_costs, list):
-        raise MarketContextConfigError("cost_models must be a list of explicit per-instrument models")
     cost_models: dict[tuple[str, str], CostModel] = {}
     for item in raw_costs:
         if not isinstance(item, dict) or not isinstance(item.get("model"), dict):
@@ -150,14 +191,12 @@ def build_market_context_from_gateway(
             raise MarketContextConfigError(f"invalid cost model for {venue}/{symbol}: {exc}") from exc
         if model.venue.strip().lower() != venue:
             raise MarketContextConfigError(f"cost model venue mismatch for {venue}/{symbol}")
-        if symbol in instruments:
+        if symbol in instruments and venue == instruments[symbol].venue.strip().lower():
             instrument = instruments[symbol]
             if model.asset_class.lower() != instrument.asset_class.lower():
                 raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
             if instrument.asset_class.lower() == "forex":
-                missing_spec = [
-                    field for field in ("min_volume", "max_volume") if field not in raw_model
-                ]
+                missing_spec = [field for field in ("min_volume", "max_volume") if field not in raw_model]
                 if missing_spec:
                     raise MarketContextConfigError(
                         f"Forex cost model for {venue}/{symbol} must explicitly define {missing_spec}"
@@ -165,9 +204,13 @@ def build_market_context_from_gateway(
                 db_contract = float(instrument.contract_size)
                 db_lot_step = float(instrument.lot_step)
                 if not math.isfinite(db_contract) or db_contract <= 0:
-                    raise MarketContextConfigError(f"invalid contract_size in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid contract_size in market_data.instruments for {symbol}"
+                    )
                 if not math.isfinite(db_lot_step) or db_lot_step <= 0:
-                    raise MarketContextConfigError(f"invalid lot_step in market_data.instruments for {symbol}")
+                    raise MarketContextConfigError(
+                        f"invalid lot_step in market_data.instruments for {symbol}"
+                    )
                 if "contract_size" in raw_model and not math.isclose(
                     float(raw_model["contract_size"]), db_contract, rel_tol=1e-9
                 ):
@@ -186,7 +229,10 @@ def build_market_context_from_gateway(
                     ("account_currency", account_currency),
                 ):
                     configured = raw_model.get(field)
-                    if configured is not None and str(configured).strip().upper() != str(expected).strip().upper():
+                    if (
+                        configured is not None
+                        and str(configured).strip().upper() != str(expected).strip().upper()
+                    ):
                         raise MarketContextConfigError(
                             f"cost model {field} conflicts with instrument/account metadata for {symbol}"
                         )
@@ -268,7 +314,9 @@ def build_market_context_from_gateway(
             as_of=as_of,
         )
         if not bars:
-            raise MarketContextConfigError(f"no historical bars available to validate FX coverage for {symbol}")
+            raise MarketContextConfigError(
+                f"no historical bars available to validate FX coverage for {symbol}"
+            )
         first_event = min(bar.ts for bar in bars)
         try:
             context.fx_rate_for(symbol, as_of=first_event)
