@@ -160,27 +160,41 @@ def sync_gold_cot(
     now_utc = to_utc(now or datetime.now(UTC))
     url, raw_rows = _fetch_rows(get=get, app_token=app_token or os.environ.get("CFTC_APP_TOKEN"))
     rows = parse_gold_rows(raw_rows)
+    eligible_rows: list[tuple[dict[str, Any], datetime, str]] = []
+    for row in rows:
+        report_day = date.fromisoformat(row["report_date"])
+        # The report date can shift around US holidays. The next Saturday
+        # 00:00 UTC is a conservative availability proxy after the normal
+        # Friday publication window.
+        published_at = _conservative_publication_time(report_day)
+        if published_at > now_utc:
+            continue
+        digest = hashlib.sha256(
+            f"{DATASET_ID}|{row['source_record_id']}|{row['report_date']}".encode()
+        ).hexdigest()
+        eligible_rows.append((row, published_at, digest))
+
     inserted = 0
+    duplicates = 0
     with engine.begin() as conn:
-        for row in rows:
-            report_day = date.fromisoformat(row["report_date"])
-            # The report date can shift around US holidays. The next Saturday
-            # 00:00 UTC is a conservative availability proxy after the normal
-            # Friday publication window.
-            published_at = _conservative_publication_time(report_day)
-            if published_at > now_utc:
+        existing = {
+            str(value)
+            for value in conn.execute(
+                text("SELECT content_hash FROM market_data.releases WHERE kind = :kind AND source = :source"),
+                {"kind": RELEASE_KIND, "source": SOURCE},
+            ).scalars()
+        }
+        for row, published_at, digest in eligible_rows:
+            if digest in existing:
+                duplicates += 1
                 continue
-            digest = hashlib.sha256(
-                f"{DATASET_ID}|{row['source_record_id']}|{row['report_date']}".encode()
-            ).hexdigest()
             result = conn.execute(
                 text(
                     "INSERT INTO market_data.releases "
                     "(release_id, instrument_id, kind, published_at, received_at, source, source_url, "
                     "payload, content_hash) "
                     "VALUES (:id, NULL, :kind, :published, :received, :source, :url, "
-                    "CAST(:payload AS jsonb), :hash) "
-                    "ON CONFLICT (content_hash) DO NOTHING"
+                    "CAST(:payload AS jsonb), :hash)"
                 ),
                 {
                     "id": str(uuid4()),
@@ -193,10 +207,14 @@ def sync_gold_cot(
                     "hash": digest,
                 },
             )
-            inserted += max(0, result.rowcount or 0)
+            if result.rowcount:
+                inserted += 1
+                existing.add(digest)
+            else:
+                duplicates += 1
     return COTSyncResult(
         fetched=len(rows),
         inserted=inserted,
-        duplicates=max(0, len(rows) - inserted),
+        duplicates=duplicates,
         newest_report_date=rows[-1]["report_date"] if rows else None,
     )
