@@ -709,11 +709,7 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
         slippage_k_sqrt=0.0,
     )
     context = BacktestMarketContext(
-        instruments={
-            "EURJPY": InstrumentMarketSpec(
-                symbol="EURJPY", venue="Forexer", quote_currency="JPY"
-            )
-        },
+        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="Forexer", quote_currency="JPY")},
         cost_models={("forexer", "eurjpy"): model},
         fx_book=HistoricalFXBook([FXRatePoint("USD", "JPY", 150.0, instant - timedelta(hours=3), instant)]),
         account_currency="USD",
