@@ -291,7 +291,7 @@ def _database_engine() -> Any:
             if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
             key, value = stripped.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip("\\"").strip("\\'"))
+            os.environ.setdefault(key.strip(), value.strip().strip(chr(34)).strip(chr(39)))
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise HistoryExportError("DATABASE_URL is not configured in this shell")
