@@ -22,8 +22,8 @@ from aat_strategy_lab.generator import (
     generate_strategy_code,
     write_artifact,
 )
-from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.market_context import BacktestMarketContext
+from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.montecarlo import run_monte_carlo
 from aat_strategy_lab.optimizer import optimize_params
 from aat_strategy_lab.research_agent import ChatGateway, fallback_spec, propose_strategy
