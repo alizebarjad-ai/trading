@@ -291,7 +291,7 @@ def _database_engine() -> Any:
             if not stripped or stripped.startswith("#") or "=" not in stripped:
                 continue
             key, value = stripped.split("=", 1)
-            value = value.strip().strip('\"').strip(\"'\")
+            value = value.strip().strip(chr(34)).strip(chr(39))
             os.environ.setdefault(key.strip(), value)
     url = os.environ.get("DATABASE_URL")
     if not url:
