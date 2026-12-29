@@ -16,11 +16,10 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import text
-
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar, to_utc
 from aat_data.ingest import RawCapture, ingest_bars
+from sqlalchemy import text
 
 VENUE = "forexer"
 SOURCE = "forexer_mt5_history"
@@ -196,7 +195,6 @@ def export_history(
         "symbols": {},
         "orders_submitted": 0,
     }
-    received_at = datetime.now(UTC)
     try:
         for broker_symbol in symbols:
             info = mt5.symbol_info(broker_symbol)
