@@ -43,6 +43,10 @@ class CostModel:
             self.funding_bps_per_day,
             self.swap_bps_per_day,
             self.reference_participation,
+            self.contract_size,
+            self.lot_step,
+            self.min_volume,
+            self.max_volume,
         )
         if not all(math.isfinite(float(value)) for value in numeric):
             raise CostModelError("cost model values must be finite")
