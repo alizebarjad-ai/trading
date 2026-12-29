@@ -17,6 +17,7 @@ Model (`macro_fred:v1`):
 from __future__ import annotations
 
 from datetime import date, timedelta
+import math
 from typing import Any
 from uuid import UUID
 
@@ -94,8 +95,117 @@ def _hook(fed: str, cpi_yoy: float | None) -> float:
     return score
 
 
+def compute_asset_context(
+    releases: list[Release], symbol: str | None
+) -> tuple[dict[str, Any], list[Release]]:
+    """Build transparent, low-confidence macro context for FX pairs and spot gold.
+
+    This is explanatory context, not a standalone trade signal. It uses only
+    observations already visible to the caller's point-in-time release query.
+    """
+    if not symbol:
+        return {}, []
+    hist = _history(releases)
+    used: list[Release] = []
+
+    def latest_value(series_id: str) -> tuple[date, float] | None:
+        point = _latest(hist.get(series_id, []))
+        if point is None:
+            return None
+        used.append(point[2])
+        return point[0], point[1]
+
+    def change_20d(series_id: str) -> float | None:
+        latest = latest_value(series_id)
+        if latest is None:
+            return None
+        previous = _value_on_or_before(hist.get(series_id, []), latest[0] - timedelta(days=20))
+        if previous is None:
+            return None
+        used.append(previous[2])
+        if previous[1] == 0:
+            return None
+        return latest[1] - previous[1]
+
+    if symbol == "XAU-USD":
+        real_yield_change = change_20d("DFII10")
+        dollar_change = change_20d("DTWEXBGS")
+        vix_change = change_20d("VIXCLS")
+        components: list[tuple[str, float, float | None]] = [
+            ("real_yield_20d_change", -0.45, real_yield_change),
+            ("broad_usd_20d_change", -0.35, dollar_change),
+            ("vix_20d_change", 0.20, vix_change),
+        ]
+        score = 0.0
+        coverage = 0
+        drivers: dict[str, float | None] = {}
+        for name, weight, delta in components:
+            drivers[name] = round(delta, 6) if delta is not None else None
+            if delta is not None:
+                coverage += 1
+                scale = 0.5 if name == "real_yield_20d_change" else max(abs(delta), 1.0)
+                score += weight * math.tanh(delta / scale)
+        bias = "bullish" if score >= 0.15 else "bearish" if score <= -0.15 else "neutral"
+        context = {
+            "symbol": symbol,
+            "method": "gold_macro_drivers:v1",
+            "bias": bias,
+            "context_score": round(max(-1.0, min(1.0, score)), 4) if coverage else None,
+            "coverage": coverage,
+            "coverage_required": 3,
+            "drivers": drivers,
+            "interpretation": "Lower real yields and a weaker broad USD support gold; higher volatility can add safe-haven demand.",
+            "is_trade_signal": False,
+        }
+        return context, used
+
+    pair_rates = {
+        "USD": ("FEDFUNDS", "fed_funds"),
+        "EUR": ("ECBDFR", "ecb_deposit_rate"),
+        "GBP": ("IRSTCI01GBM156N", "uk_short_rate_proxy"),
+        "JPY": ("IRSTCI01JPM156N", "japan_short_rate_proxy"),
+    }
+    parts = symbol.split("-")
+    if len(parts) != 2 or parts[0] not in pair_rates or parts[1] not in pair_rates:
+        return {}, used
+    base_series, base_name = pair_rates[parts[0]]
+    quote_series, quote_name = pair_rates[parts[1]]
+    base = latest_value(base_series)
+    quote = latest_value(quote_series)
+    if base is None or quote is None:
+        return {
+            "symbol": symbol,
+            "method": "relative_rates_context:v1",
+            "bias": "insufficient_data",
+            "context_score": None,
+            "coverage": int(base is not None) + int(quote is not None),
+            "coverage_required": 2,
+            "drivers": {},
+            "is_trade_signal": False,
+        }, used
+    differential = base[1] - quote[1]
+    score = math.tanh(differential / 4.0)
+    return {
+        "symbol": symbol,
+        "method": "relative_rates_context:v1",
+        "bias": "base_rate_advantage" if differential > 0.10 else "quote_rate_advantage" if differential < -0.10 else "near_parity",
+        "context_score": round(score, 4),
+        "coverage": 2,
+        "coverage_required": 2,
+        "drivers": {
+            base_name: round(base[1], 4),
+            quote_name: round(quote[1], 4),
+            "base_minus_quote_rate_pp": round(differential, 4),
+        },
+        "interpretation": "Rate differential is a macro context variable, not a directional forecast; policy expectations and surprises also matter.",
+        "is_trade_signal": False,
+    }, used
+
+
 def compute_macro(
     releases: list[Release],
+    *,
+    symbol: str | None = None,
 ) -> tuple[dict[str, Any], float, str, list[Release]] | str:
     """Return (payload, confidence, rationale, used_releases) or a degradation reason."""
     hist = _history(releases)
@@ -172,12 +282,16 @@ def compute_macro(
     score += _hook(fed_stance, cpi_yoy)
     bias = "risk_on" if score >= 1.0 else "risk_off" if score <= -1.0 else "neutral"
 
+    asset_context, asset_releases = compute_asset_context(releases, symbol)
+    used.extend(asset_releases)
     payload: dict[str, Any] = MacroPayload(
         regime_bias=bias,
         policy_stance=policy_stance,
         key_rates=key_rates,
         upcoming_events=[],
     ).model_dump(mode="json")
+    if asset_context:
+        payload["asset_context"] = asset_context
 
     coverage = min(1.0, len({r.release_id for r in used}) / 7.0)
     confidence = round(min(0.85, 0.35 + 0.5 * coverage), 4)
@@ -213,7 +327,7 @@ class MacroAgent:
                 reason="no macro releases visible at as_of",
                 horizon="weeks",
             )
-        result = compute_macro(releases)
+        result = compute_macro(releases, symbol=ctx.symbol)
         if isinstance(result, str):
             return degraded_message(
                 agent=AgentName.MACRO,
