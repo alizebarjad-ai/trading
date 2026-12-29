@@ -168,7 +168,13 @@ def test_forex_backtest_requires_point_in_time_market_context() -> None:
     with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
         run_backtest({"EUR-USD": bars}, source, params, forex_cost)
     with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
-        run_backtest({"EUR-USD": bars}, source, params, forex_cost, fx_rate=1.0)
+        run_backtest(
+            {"EUR-USD": bars},
+            source,
+            params,
+            forex_cost,
+            fx_rate=1.0,
+        )
 
 
 def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
@@ -223,7 +229,12 @@ def test_multi_symbol_forex_backtest_rejects_static_fx_rates() -> None:
         slippage_k_sqrt=0.0,
     )
     with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
-        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
+        run_backtest(
+            {"EUR-USD": bars, "GBP-USD": bars},
+            source,
+            params,
+            forex_cost,
+        )
     with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
         run_backtest(
             {"EUR-USD": bars, "GBP-USD": bars},
