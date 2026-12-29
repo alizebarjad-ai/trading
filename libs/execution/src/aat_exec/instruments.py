@@ -127,24 +127,28 @@ for _sym, _base, _quote in [
             caps=_FOREX_CAPS,
         )
 
-# Gold (OANDA): 1 lot = 100 troy oz; min ticket 0.001 lots; price increment 0.001.
-# Source: OANDA tiered margin / instrument spec (public). Verified against docs only;
-# keep tradable=False until a live OANDA demo account confirms the instrument.
-DEFAULT_SPECS["oanda-demo:XAU-USD"] = _spec(
+# Gold (Forexer MT5): broker metadata was imported from the user's Forexer
+# account. Contract size=100 oz, volume min/step=0.01 lots, tick=0.01.
+# The imported commission is unknown and the cost/spec records are unverified.
+# Keep execution disabled until the MT5 execution adapter and risk/cost gates
+# are independently validated.
+DEFAULT_SPECS["forexer:XAU-USD"] = _spec(
     "XAU-USD",
-    "XAU_USD",
-    "oanda-demo",
+    "XAUUSD",
+    "forexer",
     "gold",
     "XAU",
     "USD",
     "USD",
     "spot",
     "100",
-    lot_step="0.001",
-    min_qty="0.001",
-    tick="0.001",
-    price_prec=3,
-    qty_prec=3,
+    lot_step="0.01",
+    min_qty="0.01",
+    max_qty="50",
+    tick="0.01",
+    price_prec=2,
+    qty_prec=2,
+    margin="0",
     caps=(),
     tradable=False,
 )
