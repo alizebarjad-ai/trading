@@ -459,7 +459,12 @@ def run_backtest(
         symbols=symbols,
         start=start,
         end=end,
-        cost_model=cost_model.as_dict(),
+        cost_model={
+            **cost_model.as_dict(),
+            "per_symbol": {symbol: market_context.cost_for(symbol).as_dict() for symbol in symbols}
+            if market_context
+            else {symbol: cost_model.as_dict() for symbol in symbols},
+        },
         params=dict(params),
         halted=halted_any,
         initial_equity=initial_equity,
