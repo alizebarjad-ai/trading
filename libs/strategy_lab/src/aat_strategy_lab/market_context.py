@@ -61,9 +61,7 @@ class BacktestMarketContext:
 
     def cost_for(self, symbol: str) -> CostModel:
         spec = self.instrument_for(symbol)
-        return resolve_instrument_cost_model(
-            dict(self.cost_models), venue=spec.venue, symbol=spec.symbol
-        )
+        return resolve_instrument_cost_model(dict(self.cost_models), venue=spec.venue, symbol=spec.symbol)
 
     def conversion_for(self, symbol: str, *, as_of: datetime) -> FXConversion:
         spec = self.instrument_for(symbol)
