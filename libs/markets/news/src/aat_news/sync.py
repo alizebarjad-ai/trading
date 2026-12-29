@@ -367,7 +367,11 @@ def sync_news(
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     for feed_name in ("fed_press", "ecb_press", "boe_news"):
-        _fetch(feed_name, lambda name=feed_name: fetch_central_bank_feed(name, get=get))
+
+        def _central_bank(name: str = feed_name) -> tuple[str, str]:
+            return fetch_central_bank_feed(name, get=get)
+
+        _fetch(feed_name, _central_bank)
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))
