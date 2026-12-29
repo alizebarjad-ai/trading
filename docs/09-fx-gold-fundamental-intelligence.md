@@ -17,6 +17,11 @@ the strategy, risk-kernel or execution controls.
 - **ALFRED vintages**: enabled automatically by the FRED CLI when
   `FRED_API_KEY` is present. Without the key, the existing conservative
   estimated publication-time mode remains in use.
+- **Official central-bank RSS**: Federal Reserve monetary-policy press
+  releases, ECB press releases and Bank of England news are ingested directly
+  from their official domains with higher source trust than aggregator results.
+  Bank of Japan communications are currently covered through targeted Google
+  News queries; a verified official BOJ RSS endpoint has not been added.
 - **Google News RSS**: asset-aware searches for each FX pair and gold, including
   central-bank decisions, CPI, employment, USD drivers, bullion and gold demand.
   Original article URLs are retained. Google News is an aggregator, not a
