@@ -20,6 +20,7 @@ from typing import Any
 from aat_data.canonical import Bar, bars_data_version
 
 from aat_strategy_lab.costs import CostModel
+from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.metrics import compute_metrics
 from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy
@@ -104,6 +105,7 @@ def _run_symbol(
     strategy_id: str,
     strategy_version: int,
     fx_rate: float = 1.0,
+    market_context: BacktestMarketContext | None = None,
 ) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
     state: dict[str, Any] = {}
     position: _Position | None = None
@@ -151,8 +153,9 @@ def _run_symbol(
         )
         # Positive rates are charges; negative swap rates are credits.
         pnl_quote -= financing
-        # Convert quote-currency P&L to account currency.
-        pnl = pnl_quote * position.fx_rate
+        # Realized P&L is converted at the exit event, not the entry rate.
+        close_fx = market_context.fx_rate_for(symbol, as_of=bar.ts) if market_context else position.fx_rate
+        pnl = pnl_quote * close_fx
         equity += pnl
         d = bar.ts.date()
         daily_realized[d] = daily_realized.get(d, 0.0) + pnl
@@ -187,6 +190,7 @@ def _run_symbol(
         volumes.append(float(bar.volume or 0.0))
         timestamps.append(bar.ts.timestamp())
         d = bar.ts.date()
+        bar_fx = market_context.fx_rate_for(symbol, as_of=bar.ts) if market_context else fx
         daily_start_equity.setdefault(d, equity)
         if d not in day_high or h > day_high[d]:
             day_high[d] = h
@@ -240,7 +244,7 @@ def _run_symbol(
                 strategy_version=strategy_version,
                 cost_model=cost,
                 params=params,
-                fx_rate=fx,
+                fx_rate=bar_fx,
                 open_positions=[],
                 allowed_symbols=(symbol,),
             )
@@ -253,7 +257,7 @@ def _run_symbol(
             if min_volume > 0 and 0 < qty < min_volume:
                 qty = 0.0
             if qty > 0 and equity > 0:
-                new_open_risk = qty * stop_distance * contract_size * fx
+                new_open_risk = qty * stop_distance * contract_size * bar_fx
                 open_risk_total += new_open_risk
                 position = _Position(
                     side=sig["direction"],
@@ -266,7 +270,7 @@ def _run_symbol(
                     entry_equity=equity,
                     regime=classify_regime(closes, i),
                     daily_financing_bps=cost.daily_financing_bps,
-                    fx_rate=fx,
+                    fx_rate=bar_fx,
                     open_risk=new_open_risk,
                 )
             pending_entry = None
@@ -299,7 +303,7 @@ def _run_symbol(
             accrued_financing_quote = (
                 position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
             )
-            mark += (unrealized_quote - accrued_financing_quote) * position.fx_rate
+            mark += (unrealized_quote - accrued_financing_quote) * bar_fx
 
         # 5) strategy sees only history up to the current bar (inclusive close).
         ctx: dict[str, Any] = {
@@ -353,6 +357,7 @@ def run_backtest(
     version: int = 0,
     max_dd_halt: float = DEFAULT_MAX_DD_HALT,
     fx_rate: float | dict[str, float] | None = None,
+    market_context: BacktestMarketContext | None = None,
 ) -> BacktestResult:
     if not isinstance(cost_model, CostModel):
         raise ValueError("cost_model is required for every backtest")
@@ -361,7 +366,7 @@ def run_backtest(
     symbols = sorted(symbol for symbol, bars in bars_by_symbol.items() if bars)
     if not symbols:
         raise ValueError("no bars in dataset")
-    if cost_model.asset_class.lower() == "forex" and fx_rate is None:
+    if cost_model.asset_class.lower() == "forex" and fx_rate is None and market_context is None:
         raise ValueError(
             "forex backtests require an explicit quote-to-account FX conversion rate; "
             "implicit fx_rate=1.0 is unsafe"
@@ -380,6 +385,7 @@ def run_backtest(
             version=version,
             max_dd_halt=max_dd_halt,
             fx_rate=fx_rate,
+            market_context=market_context,
         )
     allocation = initial_equity
     code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
@@ -389,7 +395,10 @@ def run_backtest(
     all_ts: set[datetime] = set()
     for symbol in symbols:
         strategy = instantiate_strategy(strategy_code, params)
-        if isinstance(fx_rate, dict):
+        sym_cost = market_context.cost_for(symbol) if market_context else cost_model
+        if market_context is not None:
+            sym_fx = market_context.fx_rate_for(symbol, as_of=bars_by_symbol[symbol][0].ts)
+        elif isinstance(fx_rate, dict):
             if symbol not in fx_rate:
                 raise ValueError(f"missing quote-to-account FX rate for {symbol}")
             sym_fx = float(fx_rate[symbol])
@@ -404,12 +413,13 @@ def run_backtest(
             bars_by_symbol[symbol],
             strategy,
             params,
-            cost_model,
+            sym_cost,
             allocation,
             max_dd_halt=max_dd_halt,
             strategy_id=strategy_id,
             strategy_version=max(1, version),
             fx_rate=sym_fx,
+            market_context=market_context,
         )
         all_trades.extend(trades)
         per_symbol_curves[symbol] = curve
