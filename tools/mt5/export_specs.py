@@ -126,7 +126,9 @@ def _symbol_snapshot(mt5: Any, broker_name: str) -> dict[str, Any]:
         tick_raw = tick._asdict()
     finally:
         if not was_selected and not mt5.symbol_select(broker_name, False):
-            raise RuntimeError(f"failed to restore Market Watch selection for {broker_name!r}: {mt5.last_error()}")
+            raise RuntimeError(
+                f"failed to restore Market Watch selection for {broker_name!r}: {mt5.last_error()}"
+            )
 
     # Read the final state after restoring Market Watch, so the report describes
     # the user's original terminal configuration rather than our temporary lookup.
@@ -176,9 +178,7 @@ def _symbol_snapshot(mt5: Any, broker_name: str) -> dict[str, Any]:
         "custom",
     )
     result = {key: raw.get(key) for key in fields if key in raw}
-    result["trade_calc_mode_name"] = _enum_name(
-        mt5, raw.get("trade_calc_mode"), "SYMBOL_CALC_MODE_"
-    )
+    result["trade_calc_mode_name"] = _enum_name(mt5, raw.get("trade_calc_mode"), "SYMBOL_CALC_MODE_")
     result["trade_mode_name"] = _enum_name(mt5, raw.get("trade_mode"), "SYMBOL_TRADE_MODE_")
     result["swap_mode_name"] = _enum_name(mt5, raw.get("swap_mode"), "SYMBOL_SWAP_MODE_")
     result["tick_snapshot"] = {
