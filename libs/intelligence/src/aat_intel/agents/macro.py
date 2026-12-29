@@ -214,12 +214,21 @@ def compute_asset_context(
             "is_trade_signal": False,
         }, used
     differential = base[1] - quote[1]
+    date_gap_days = abs((base[0] - quote[0]).days)
+    aligned = date_gap_days <= 45
     score = math.tanh(differential / 4.0)
     return {
         "symbol": symbol,
         "method": "relative_rates_context:v1",
-        "bias": "base_rate_advantage" if differential > 0.10 else "quote_rate_advantage" if differential < -0.10 else "near_parity",
-        "context_score": round(score, 4),
+        "bias": (
+            "stale_or_misaligned_data" if not aligned
+            else "base_rate_advantage" if differential > 0.10
+            else "quote_rate_advantage" if differential < -0.10
+            else "near_parity"
+        ),
+        "context_score": round(score, 4) if aligned else None,
+        "data_alignment_days": date_gap_days,
+        "data_alignment_ok": aligned,
         "coverage": 2,
         "coverage_required": 2,
         "drivers": {
