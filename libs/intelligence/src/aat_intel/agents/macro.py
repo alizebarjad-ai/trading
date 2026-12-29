@@ -155,7 +155,7 @@ def compute_asset_context(
         )
         cot_rows = sorted(
             positioning_releases or [],
-            key=lambda release: (str(release.payload.get("report_date") or ""), release.published_at),
+            key=lambda release: (str(release.payload.get("report_date") or ""), release.published_at, release.received_at),
         )
         positioning: dict[str, Any] | None = None
         if cot_rows:
