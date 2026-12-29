@@ -33,7 +33,7 @@ from langgraph.graph import END, START, StateGraph
 
 from aat_intel.agents.base import AgentCallable, AgentContext
 
-CHIEF_AGENT_VERSION = "0.2.0"
+CHIEF_AGENT_VERSION = "0.3.0"
 
 _TREND_PROBS: dict[str, tuple[float, float, float]] = {
     "up": (0.60, 0.15, 0.25),
@@ -238,10 +238,22 @@ def _chief_message(
                 "regime_bias": macro.payload.get("regime_bias"),
                 "policy_stance": macro.payload.get("policy_stance", {}),
                 "key_rates": macro.payload.get("key_rates", {}),
+                "asset_context": macro.payload.get("asset_context", {}),
             }
             bias = macro.payload.get("regime_bias")
             direction = vote["direction"]
-            if (bias == "risk_off" and direction == "up") or (bias == "risk_on" and direction == "down"):
+            if ctx.symbol == "XAU-USD":
+                macro_conflict = (bias == "risk_off" and direction == "down") or (
+                    bias == "risk_on" and direction == "up"
+                )
+            elif ctx.symbol in {"EUR-USD", "GBP-USD", "USD-JPY"}:
+                # Broad risk-on/off is not a reliable directional vote for an FX pair.
+                macro_conflict = False
+            else:
+                macro_conflict = (bias == "risk_off" and direction == "up") or (
+                    bias == "risk_on" and direction == "down"
+                )
+            if macro_conflict:
                 conflicts = list(payload.get("conflicts", []))
                 conflicts.append({"macro": str(bias), "direction": str(direction)})
                 payload["conflicts"] = conflicts
@@ -258,11 +270,30 @@ def _chief_message(
         if news is not None and news.status is AgentStatus.OK:
             events = news.payload.get("events", [])
             contradictions = news.payload.get("contradictions", [])
+            weighted = [
+                (float(e.get("sentiment", 0.0)), float(e.get("importance", 0.0)))
+                for e in events
+                if isinstance(e, dict)
+            ]
+            weight_sum = sum(weight for _, weight in weighted)
+            news_score = (
+                sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
+            )
             payload["news"] = {
                 "event_count": len(events),
                 "contradictions": contradictions,
                 "top_event": events[0] if events else None,
+                "importance_weighted_sentiment": round(news_score, 4),
             }
+            direction = str(payload.get("direction", ""))
+            payload["news"]["sentiment_tone"] = (
+                "positive"
+                if news_score >= 0.25
+                else "negative"
+                if news_score <= -0.25
+                else "mixed_or_neutral"
+            )
+            payload["news"]["is_directional_signal"] = False
             if contradictions:
                 # docs/04 §6: contradicting important news lowers chief confidence.
                 reduced = round(float(payload["confidence"]) * 0.9, 6)

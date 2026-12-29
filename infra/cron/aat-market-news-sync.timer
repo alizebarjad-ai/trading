@@ -1,0 +1,11 @@
+[Unit]
+Description=Fetch FX, crypto and gold news every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+RandomizedDelaySec=45
+
+[Install]
+WantedBy=timers.target

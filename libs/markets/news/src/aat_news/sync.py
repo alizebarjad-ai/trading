@@ -37,6 +37,7 @@ from aat_news.rss import (
     FeedItem,
     HttpGet,
     NewsError,
+    fetch_central_bank_feed,
     fetch_google_news,
     fetch_sec_press,
     http_get,
@@ -44,7 +45,7 @@ from aat_news.rss import (
     parse_rss,
 )
 
-DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY"
+DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,XAU-USD"
 DEFAULT_LIMIT = 10
 SIMHASH_MAX_DISTANCE = 3
 SIMHASH_WINDOW_HOURS = 24
@@ -324,7 +325,7 @@ def sync_news(
     llm: Any | None = None,
     throttle_s: float = 1.0,
 ) -> NewsSyncResult:
-    """Fetch Google News per symbol + SEC press releases, store, analyze."""
+    """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
     now_utc = to_utc(now or datetime.now(UTC))
     syms = symbols if symbols is not None else _symbols(engine)
     real_http = get is http_get
@@ -336,8 +337,8 @@ def sync_news(
         nonlocal feeds, fetched, inserted, exact, near
         try:
             url, body = fetcher()
-        except NewsError as exc:
-            errors.append(f"{feed_name}: {exc}")
+        except Exception as exc:
+            errors.append(f"{feed_name}: {type(exc).__name__}: {exc}")
             return []
         feeds += 1
         try:
@@ -363,6 +364,14 @@ def sync_news(
             return fetch_google_news(s, get=get)
 
         _fetch("google_news", _google)
+        if real_http and throttle_s > 0:
+            time.sleep(throttle_s)
+    for feed_name in ("fed_press", "ecb_press", "boe_news"):
+
+        def _central_bank(name: str = feed_name) -> tuple[str, str]:
+            return fetch_central_bank_feed(name, get=get)
+
+        _fetch(feed_name, _central_bank)
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))

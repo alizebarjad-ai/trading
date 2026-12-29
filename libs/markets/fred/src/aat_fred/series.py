@@ -1,10 +1,9 @@
-"""FRED public CSV adapter (`fredgraph.csv`, no API key).
+"""FRED public CSV adapter (fredgraph.csv, no API key).
 
-FRED serves each series as CSV: `observation_date,<series_id>` with one row per
-period and `.` for missing values. The CSV carries the observation date, not the
-publication time. To make look-ahead impossible, the release `published_at` is
-the START of the day after the observation date (UTC): an observation is visible
-only once its day has fully passed.
+FRED serves each series as CSV: observation_date,<series_id> with one row per
+period and . for missing values. The CSV carries the observation date, not the
+publication time. Sync therefore uses conservative frequency-specific fallback
+lags; ALFRED vintages should be preferred for historical point-in-time research.
 """
 
 from __future__ import annotations
@@ -26,10 +25,36 @@ SERIES: dict[str, str] = {
     "UNRATE": "US Unemployment Rate (monthly)",
     "DGS10": "US 10-Year Treasury Constant Maturity Rate (daily)",
     "DGS2": "US 2-Year Treasury Constant Maturity Rate (daily)",
+    "DFII10": "US 10-Year Treasury Inflation-Indexed Security, Constant Maturity (daily real yield)",
+    "DTWEXBGS": "US Dollar Index, broad trade-weighted (daily)",
+    "VIXCLS": "CBOE Volatility Index (daily)",
+    "IRSTCI01GBM156N": "United Kingdom overnight call money/interbank rate proxy (monthly, OECD/FRED)",
+    "IRSTCI01JPM156N": "Japan overnight call money/interbank rate proxy (monthly, OECD/FRED)",
     "T10Y2Y": "10-Year minus 2-Year Treasury spread (daily)",
 }
 
 DEFAULT_SERIES = tuple(SERIES)
+
+# Conservative fallback when ALFRED vintage dates are unavailable. Monthly
+# observations are dated to the first of their reference month, not their
+# publication date, so a one-day lag would introduce look-ahead.
+ESTIMATED_RELEASE_LAG_DAYS: dict[str, int] = {
+    "FEDFUNDS": 45,
+    "CPIAUCSL": 45,
+    "UNRATE": 45,
+    "IRSTCI01GBM156N": 60,
+    "IRSTCI01JPM156N": 60,
+}
+DEFAULT_DAILY_RELEASE_LAG_DAYS = 2
+
+
+def estimated_published_at(series_id: str, observation_day: date) -> datetime:
+    lag = ESTIMATED_RELEASE_LAG_DAYS.get(series_id, DEFAULT_DAILY_RELEASE_LAG_DAYS)
+    return datetime.combine(
+        observation_day + timedelta(days=lag),
+        datetime.min.time(),
+        tzinfo=UTC,
+    )
 
 
 class HttpGet(Protocol):
@@ -75,7 +100,7 @@ class Observation:
 
     @property
     def published_at(self) -> datetime:
-        """Start of the day after the observation date (UTC)."""
+        """Simple next-day timestamp retained for daily observation helpers."""
         return datetime.combine(self.day + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
 
 

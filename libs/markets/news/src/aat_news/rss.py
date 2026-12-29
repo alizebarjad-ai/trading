@@ -22,9 +22,17 @@ from urllib.parse import quote
 
 SEC_PRESS_URL = "https://www.sec.gov/news/pressreleases.rss"
 GOOGLE_NEWS_BASE = "https://news.google.com/rss/search"
+CENTRAL_BANK_FEEDS: dict[str, str] = {
+    "fed_press": "https://www.federalreserve.gov/feeds/press_monetary.xml",
+    "ecb_press": "https://www.ecb.europa.eu/rss/press.html",
+    "boe_news": "https://www.bankofengland.co.uk/rss/news",
+}
 
 TRUST: dict[str, float] = {
     "sec_press": 0.95,
+    "fed_press": 0.95,
+    "ecb_press": 0.95,
+    "boe_news": 0.95,
     "google_news": 0.50,
 }
 
@@ -104,8 +112,19 @@ def normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
+NEWS_QUERIES: dict[str, str] = {
+    "EUR-USD": '"EUR/USD" OR euro OR eurozone OR ECB OR "European Central Bank" OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "GBP-USD": '"GBP/USD" OR pound OR sterling OR "Bank of England" OR UK inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "USD-JPY": '"USD/JPY" OR yen OR "Bank of Japan" OR BOJ OR site:boj.or.jp/en/ OR Japan inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "XAU-USD": 'gold OR bullion OR "XAU/USD" OR "gold price" OR "real yields" OR "central bank gold" OR "US dollar index" OR FOMC OR geopolitical',
+    "BTC-USD": "bitcoin OR BTC OR cryptocurrency",
+    "ETH-USD": "ethereum OR ETH OR cryptocurrency",
+}
+
+
 def google_news_url(symbol: str) -> str:
-    query = f"{symbol.replace('-', ' ')} stock"
+    """Build an asset-aware news query; FX and metals must not be searched as stocks."""
+    query = NEWS_QUERIES.get(symbol, f'"{symbol.replace("-", "/")}" OR "{symbol}"')
     return f"{GOOGLE_NEWS_BASE}?q={quote(query)}&hl=en-US&gl=US&ceid=US:en"
 
 
@@ -176,3 +195,14 @@ def fetch_sec_press(*, get: HttpGet = http_get) -> tuple[str, str]:
     if status != 200:
         raise NewsError(f"sec press HTTP {status}")
     return SEC_PRESS_URL, body
+
+
+def fetch_central_bank_feed(source: str, *, get: HttpGet = http_get) -> tuple[str, str]:
+    """Fetch one verified official central-bank RSS endpoint."""
+    url = CENTRAL_BANK_FEEDS.get(source)
+    if url is None:
+        raise NewsError(f"unknown central-bank feed {source!r}")
+    status, body = get(url, {})
+    if status != 200:
+        raise NewsError(f"{source} HTTP {status}")
+    return url, body

@@ -21,6 +21,7 @@ from aat_fred.series import (
     DEFAULT_SERIES,
     SERIES,
     HttpGet,
+    estimated_published_at,
     fetch_series,
     http_get,
     parse_csv,
@@ -92,6 +93,7 @@ def sync_series(
             ).all()
         }
         rows: list[dict[str, Any]] = []
+        duplicates = 0
         for obs in observations:
             if vintage_mode:
                 vobs = obs  # VintageObservation
@@ -100,7 +102,7 @@ def sync_series(
                 value = vobs.value
                 vintage = vobs.vintage_date.isoformat()
             else:
-                published_at = obs.published_at
+                published_at = estimated_published_at(series_id, obs.day)
                 day = obs.day
                 value = obs.value
                 vintage = None
@@ -108,6 +110,7 @@ def sync_series(
                 continue  # not yet published / observation day not over
             chash = _content_hash(series_id, day.isoformat(), value, vintage)
             if chash in existing:
+                duplicates += 1
                 continue
             rows.append(
                 {
@@ -125,6 +128,9 @@ def sync_series(
                         "vintage_date": vintage,
                         "publication_source": "alfred" if vintage_mode else "estimated",
                         "vintage_estimated": not vintage_mode,
+                        "estimated_release_lag_days": (published_at.date() - day).days
+                        if not vintage_mode
+                        else None,
                         "usable_for_point_in_time": vintage_mode,
                     },
                     "hash": chash,
@@ -153,7 +159,7 @@ def sync_series(
         series_id=series_id,
         observations=len(observations),
         inserted=inserted,
-        duplicates=len(observations) - inserted,
+        duplicates=duplicates,
         newest=newest_day.isoformat() if newest_day else None,
     )
 

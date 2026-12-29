@@ -217,12 +217,19 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
     )
 
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
-        if "sec.gov" in url:
+        if "sec.gov" in url or any(
+            host in url
+            for host in (
+                "federalreserve.gov",
+                "ecb.europa.eu",
+                "bankofengland.co.uk",
+            )
+        ):
             return 200, rss_xml([])
         return 200, body
 
     res = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
-    assert res.feeds == 2
+    assert res.feeds == 5
     assert res.inserted == 1
     # Punctuation is normalized, so the second title is an exact duplicate.
     assert res.duplicates_exact == 1
@@ -283,7 +290,14 @@ def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: 
     )
 
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
-        if "sec.gov" in url:
+        if "sec.gov" in url or any(
+            host in url
+            for host in (
+                "federalreserve.gov",
+                "ecb.europa.eu",
+                "bankofengland.co.uk",
+            )
+        ):
             return 200, rss_xml([])
         return 200, body
 

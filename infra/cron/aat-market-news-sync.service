@@ -1,0 +1,12 @@
+[Unit]
+Description=AAT FX, crypto and gold news ingestion
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/aat
+EnvironmentFile=-/opt/aat/.env
+ExecStart=/usr/bin/bash -lc '/opt/aat/scripts/market_intel_news_sync.sh'
+NoNewPrivileges=true
+PrivateTmp=true

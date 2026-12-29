@@ -87,23 +87,28 @@ def _aapl(engine: Engine) -> str:
 
 
 def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -> None:
+    # Keep this test independent of releases left by other integration tests.
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM market_data.releases WHERE kind = 'fred_series' AND source = 'fred'"))
     first = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
-    assert first.inserted == 24
+    assert first.observations == 24
+    assert first.inserted == 23
+    assert first.duplicates == 0
     second = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
     assert second.inserted == 0
-    assert second.duplicates == 24
+    assert second.duplicates == 23
 
     gw = DataGateway(engine)
     visible = gw.get_releases(kind="fred_series", as_of=AS_OF, instrument_id=None)
-    assert len(visible) == 24
+    assert len(visible) == 23
     assert all(r.instrument_id is None and r.source == "fred" for r in visible)
     assert all(r.published_at <= AS_OF for r in visible)
-    # an observation is not visible before the day after its observation date
+    # monthly FEDFUNDS observations use the conservative 45-day fallback publication lag
     from datetime import date
 
     oldest = visible[0]
     obs_day = date.fromisoformat(str(oldest.payload["observation_date"]))
-    assert oldest.published_at.date() == obs_day + timedelta(days=1)
+    assert oldest.published_at.date() == obs_day + timedelta(days=45)
     # Simulate real-time arrival (received_at = published_at) and check the
     # publication-time filter: the newest observation is not visible 1 minute early.
     with engine.begin() as conn:
@@ -113,7 +118,7 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     early = gw.get_releases(
         kind="fred_series", as_of=visible[-1].published_at - timedelta(minutes=1), instrument_id=None
     )
-    assert len(early) == 23
+    assert len(early) == len(visible) - 1
     assert all(r.published_at <= visible[-1].published_at - timedelta(minutes=1) for r in early)
 
 
@@ -154,7 +159,7 @@ def test_agents_read_real_releases_from_database(engine: Engine) -> None:
     macro_payload = MacroPayload.model_validate(macro.payload)
     assert macro_payload.regime_bias in {"risk_on", "risk_off", "neutral"}
     assert "fed" in macro_payload.policy_stance
-    assert macro_payload.key_rates["fed_funds"] == 3.88
+    assert macro_payload.key_rates["fed_funds"] == 3.93
     assert macro.input_refs.release_ids and macro.evidence[0].kind == "macro_release"
 
     fund = FundamentalAgent()(ctx)

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh FRED macro data and FOMC calendar daily
+
+[Timer]
+OnCalendar=*-*-* 06:15:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target
