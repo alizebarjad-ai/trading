@@ -10,6 +10,7 @@ from aat_data.canonical import Bar
 
 from aat_strategy_lab.costs import CostModel, stress_cost_model
 from aat_strategy_lab.engine import run_backtest
+from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) -> dict[str, list[Bar]]:
@@ -94,13 +95,16 @@ def run_stress(
     cost_model: CostModel,
     tolerance: float = 0.15,
     initial_equity: float = 10000.0,
+    market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
-    baseline = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
+    baseline = run_backtest(
+        bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+    )
     baseline_trades = int(baseline.metrics["num_trades"])
 
     def _eval(name: str, bars: dict[str, list[Bar]], cost: CostModel) -> None:
-        result = run_backtest(bars, source, params, cost, initial_equity=initial_equity)
+        result = run_backtest(bars, source, params, cost, initial_equity=initial_equity, market_context=market_context)
         loss = max(0.0, -float(result.metrics["total_return"]))
         max_dd = float(result.metrics["max_drawdown"])
         safe_mode = result.halted or max_dd <= tolerance
