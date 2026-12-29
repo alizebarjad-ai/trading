@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -41,17 +41,25 @@ def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) 
     interval = int(timeframe[:-1]) * (60 if unit == "m" else 3600)
     if interval <= 0:
         raise MarketContextConfigError(f"invalid FX timeframe: {timeframe}")
-    timestamp = observation.timestamp.astimezone(as_of.tzinfo).timestamp()
-    return int(timestamp) % interval == 0 and timestamp + interval <= as_of.timestamp()
+    if as_of.tzinfo is None or observation.timestamp.tzinfo is None:
+        raise MarketContextConfigError("FX observation and as_of timestamps must be timezone-aware")
+    timestamp = observation.timestamp.astimezone(UTC).timestamp()
+    as_of_timestamp = as_of.astimezone(UTC).timestamp()
+    return int(timestamp) % interval == 0 and timestamp + interval <= as_of_timestamp
 
 
 def _instrument_map(gateway: DataGateway, symbols: tuple[str, ...]) -> dict[str, Instrument]:
     all_instruments = gateway.list_instruments()
-    by_symbol = {item.symbol: item for item in all_instruments}
-    missing = sorted(set(symbols) - set(by_symbol))
+    matches: dict[str, list[Instrument]] = {}
+    for item in all_instruments:
+        matches.setdefault(item.symbol, []).append(item)
+    missing = sorted(set(symbols) - set(matches))
     if missing:
         raise MarketContextConfigError(f"requested instruments are not seeded: {missing}")
-    return {symbol: by_symbol[symbol] for symbol in symbols}
+    ambiguous = {symbol: [item.venue for item in matches[symbol]] for symbol in symbols if len(matches[symbol]) != 1}
+    if ambiguous:
+        raise MarketContextConfigError(f"requested symbols map to multiple venues; specify a unique symbol: {ambiguous}")
+    return {symbol: matches[symbol][0] for symbol in symbols}
 
 
 def build_market_context_from_gateway(
