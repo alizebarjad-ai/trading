@@ -586,9 +586,7 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
 
 
 
-def _fx_point(
-    base: str, quote: str, rate: float, *, minutes_ago: int = 0, received_delay: int = 0
-):
+def _fx_point(base: str, quote: str, rate: float, *, minutes_ago: int = 0, received_delay: int = 0):
     ts = datetime(2026, 1, 2, 12, 0, tzinfo=UTC) - timedelta(minutes=minutes_ago)
     return FXRatePoint(base, quote, rate, ts, ts + timedelta(minutes=received_delay))
 
