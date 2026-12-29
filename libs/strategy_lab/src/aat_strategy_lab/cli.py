@@ -58,6 +58,27 @@ def _parse_as_of(value: str | None) -> datetime:
 
 def cmd_research(args: argparse.Namespace) -> int:
     symbols = tuple(s.strip() for s in args.symbols.split(",") if s.strip())
+    market_config_payload: dict[str, object] = {}
+    if args.market_config:
+        try:
+            loaded_config = json.loads(Path(args.market_config).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[FAIL] market config: {exc}", file=sys.stderr)
+            return 1
+        if not isinstance(loaded_config, dict):
+            print("[FAIL] market config root must be a JSON object", file=sys.stderr)
+            return 1
+        market_config_payload = loaded_config
+    raw_data_venues = market_config_payload.get("data_venues", {})
+    if not isinstance(raw_data_venues, dict) or any(
+        not isinstance(symbol, str)
+        or not isinstance(venue, str)
+        or not symbol.strip()
+        or not venue.strip()
+        for symbol, venue in raw_data_venues.items()
+    ):
+        print("[FAIL] data_venues must map symbols to non-empty venue names", file=sys.stderr)
+        return 1
     config = ResearchConfig(
         symbols=symbols,
         timeframe=args.timeframe,
@@ -70,6 +91,7 @@ def cmd_research(args: argparse.Namespace) -> int:
         reports_root=Path(args.reports_root),
         persist=not args.no_persist,
         use_llm=not args.no_llm,
+        data_venues={str(symbol): str(venue) for symbol, venue in raw_data_venues.items()} or None,
     )
     engine = _engine()
     try:
@@ -137,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     research.add_argument(
         "--market-config",
         default=None,
-        help="JSON file with account currency, FX venue allowlist, FX timeframe and explicit per-symbol costs",
+        help="JSON file with broker instrument_venues, historical data_venues, FX allowlist and explicit costs",
     )
     research.add_argument(
         "--no-llm", action="store_true", help="skip the LLM Gateway and use the deterministic hypothesis"
