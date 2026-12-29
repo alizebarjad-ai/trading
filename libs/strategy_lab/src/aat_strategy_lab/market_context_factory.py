@@ -347,16 +347,22 @@ def build_market_context_from_gateway(
                     (
                         "min_volume",
                         raw_model.get("min_volume"),
-                        float(broker_spec.volume_min) if broker_spec.volume_min is not None else None,
+                        float(broker_spec.volume_min)
+                        if broker_spec.volume_min is not None
+                        else None,
                     ),
                     (
                         "max_volume",
                         raw_model.get("max_volume"),
-                        float(broker_spec.volume_max) if broker_spec.volume_max is not None else None,
+                        float(broker_spec.volume_max)
+                        if broker_spec.volume_max is not None
+                        else None,
                     ),
                 ):
-                    if configured is not None and expected is not None and not math.isclose(
-                        float(configured), expected, rel_tol=1e-9
+                    if (
+                        configured is not None
+                        and expected is not None
+                        and not math.isclose(float(configured), expected, rel_tol=1e-9)
                     ):
                         raise MarketContextConfigError(
                             f"cost model {field} conflicts with broker specification for {symbol}"
