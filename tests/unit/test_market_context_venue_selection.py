@@ -105,6 +105,7 @@ def test_market_context_rejects_duplicate_symbol_without_venue_selector() -> Non
             config=_config(select_venue=False),
         )
 
+
 def test_market_context_uses_effective_broker_contract_specification() -> None:
     from types import SimpleNamespace
 
