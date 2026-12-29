@@ -151,7 +151,7 @@ def test_macro_agent_returns_valid_payload_with_positive_curve() -> None:
     assert msg.evidence and all(e.kind == "macro_release" for e in msg.evidence)
     assert len(msg.input_refs.release_ids) >= 4
     assert 0.05 <= msg.confidence <= 0.85
-    assert msg.model_ref == "macro_fred:v1"
+    assert msg.model_ref == "macro_fred_asset_context:v2"
 
 
 def test_macro_agent_flags_risk_off_with_inverted_curve_and_hikes() -> None:
