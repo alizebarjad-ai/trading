@@ -176,3 +176,88 @@ def test_market_context_requires_effective_broker_spec_when_configured() -> None
             as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
             config=config,
         )
+
+
+
+def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
+    from types import SimpleNamespace
+
+    class GoldGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return [
+                Instrument(
+                    instrument_id="forexer-xauusd",
+                    symbol="XAU-USD",
+                    asset_class="gold",
+                    venue="forexer",
+                    venue_symbol="XAUUSD",
+                    tick_size=Decimal("0.01"),
+                    lot_step=Decimal("0.01"),
+                    contract_size=Decimal("1"),
+                    min_notional=Decimal("0"),
+                    base_ccy=None,
+                    quote_ccy="USD",
+                )
+            ]
+
+        def get_instrument_specification(self, **kwargs: Any) -> Any:
+            return SimpleNamespace(
+                source="forexer",
+                contract_size=Decimal("100"),
+                tick_size=Decimal("0.01"),
+                point=Decimal("0.01"),
+                digits=2,
+                tick_value_profit=Decimal("1"),
+                tick_value_loss=Decimal("1"),
+                volume_min=Decimal("0.01"),
+                volume_max=Decimal("50"),
+                volume_step=Decimal("0.01"),
+                stops_level=100,
+                freeze_level=20,
+                trade_calc_mode="CFDLEVERAGE",
+                profit_currency="USD",
+                margin_currency="USD",
+                verified=False,
+            )
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[Any]:
+            return []
+
+    context = build_market_context_from_gateway(
+        GoldGateway(),  # type: ignore[arg-type]
+        symbols=("XAU-USD",),
+        timeframe="1h",
+        as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+        config={
+            "account_currency": "USD",
+            "max_fx_age_seconds": 3600,
+            "fx_timeframe": "1h",
+            "fx_venues": ["yahoo"],
+            "instrument_venues": {"XAU-USD": "forexer"},
+            "require_broker_specification": True,
+            "cost_models": [
+                {
+                    "venue": "forexer",
+                    "symbol": "XAU-USD",
+                    "model": {
+                        "venue": "forexer",
+                        "asset_class": "gold",
+                        "spread_bps": 1.0,
+                        "commission_bps": 0.0,
+                        "slippage_base_bps": 0.0,
+                        "slippage_k_sqrt": 0.0,
+                    },
+                }
+            ],
+        },
+    )
+
+    spec = context.instrument_for("XAU-USD")
+    model = context.cost_for("XAU-USD")
+    assert spec.contract_size == 100
+    assert spec.margin_currency == "USD"
+    assert spec.profit_currency == "USD"
+    assert model.contract_size == 100
+    assert model.lot_step == 0.01
+    assert model.min_volume == 0.01
+    assert model.max_volume == 50
