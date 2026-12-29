@@ -373,6 +373,9 @@ def build_market_context_from_gateway(
                         if broker_spec.volume_max is not None
                         else model.max_volume
                     ),
+                    base_currency=str(instrument.base_ccy or "").upper(),
+                    quote_currency=str(instrument.quote_ccy or "").upper(),
+                    account_currency=account_currency,
                 )
         cost_models[key] = model
 
