@@ -1,10 +1,9 @@
-"""FRED public CSV adapter (`fredgraph.csv`, no API key).
+"""FRED public CSV adapter (fredgraph.csv, no API key).
 
-FRED serves each series as CSV: `observation_date,<series_id>` with one row per
-period and `.` for missing values. The CSV carries the observation date, not the
-publication time. To make look-ahead impossible, the release `published_at` is
-the START of the day after the observation date (UTC): an observation is visible
-only once its day has fully passed.
+FRED serves each series as CSV: observation_date,<series_id> with one row per
+period and . for missing values. The CSV carries the observation date, not the
+publication time. Sync therefore uses conservative frequency-specific fallback
+lags; ALFRED vintages should be preferred for historical point-in-time research.
 """
 
 from __future__ import annotations
@@ -101,7 +100,7 @@ class Observation:
 
     @property
     def published_at(self) -> datetime:
-        """Start of the day after the observation date (UTC)."""
+        """Simple next-day timestamp retained for daily observation helpers."""
         return datetime.combine(self.day + timedelta(days=1), datetime.min.time(), tzinfo=UTC)
 
 
