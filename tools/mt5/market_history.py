@@ -11,6 +11,7 @@ import json
 import math
 import os
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -215,7 +216,16 @@ def export_history(
                     raise HistoryExportError(f"installed MetaTrader5 package lacks {constant_name}")
                 inserted = duplicates = received = chunks_with_data = 0
                 cursor = to_utc(start)
+                total_chunks = math.ceil((to_utc(end) - cursor).total_seconds() / (chunk_days * 86400))
+                chunk_number = 0
+                timeframe_started = time.monotonic()
+                print(
+                    f"[START] {broker_symbol} {timeframe}: {total_chunks} chunks "
+                    f"from {cursor.isoformat()} to {to_utc(end).isoformat()}",
+                    flush=True,
+                )
                 while cursor < to_utc(end):
+                    chunk_number += 1
                     chunk_end = min(cursor + timedelta(days=chunk_days), to_utc(end))
                     rates = mt5.copy_rates_range(broker_symbol, mt5_timeframe, cursor, chunk_end)
                     if rates is None:
@@ -231,6 +241,7 @@ def export_history(
                         end=chunk_end,
                         received_at=fetched_at,
                     )
+                    chunk_inserted = chunk_duplicates = 0
                     if bars:
                         raw_body = json.dumps(
                             {
@@ -267,6 +278,17 @@ def export_history(
                         duplicates += result.duplicates
                         received += result.received
                         chunks_with_data += 1
+                        chunk_inserted = result.inserted
+                        chunk_duplicates = result.duplicates
+                    elapsed = time.monotonic() - timeframe_started
+                    rate_count = len(rates)
+                    print(
+                        f"[{broker_symbol} {timeframe}] chunk {chunk_number}/{total_chunks} "
+                        f"{cursor.date()}..{chunk_end.date()} rates={rate_count} "
+                        f"closed_bars={len(bars)} inserted={chunk_inserted} "
+                        f"duplicates={chunk_duplicates} elapsed={elapsed:.1f}s",
+                        flush=True,
+                    )
                     cursor = chunk_end
                 summary["symbols"][canonical][timeframe] = {
                     "received": received,
