@@ -105,6 +105,14 @@ def test_param_validation_rejects_bad_values() -> None:
     )
 
 
+def test_gold_strategy_spec_is_allowed_but_cost_model_fails_closed() -> None:
+    spec = spec_from_family("gold_breakout", "breakout", "gold")
+    assert spec.asset_class == "gold"
+    assert spec.template == "breakout"
+    with pytest.raises(CostModelError, match="no cost model for asset_class=gold"):
+        load_cost_model("gold")
+
+
 def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
     model = load_cost_model("equity")
     assert model.spread_bps > 0
