@@ -23,6 +23,7 @@ from aat_strategy_lab.generator import (
     write_artifact,
 )
 from aat_strategy_lab.models import BacktestResult, Trade
+from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.montecarlo import run_monte_carlo
 from aat_strategy_lab.optimizer import optimize_params
 from aat_strategy_lab.research_agent import ChatGateway, fallback_spec, propose_strategy
@@ -53,6 +54,7 @@ class ResearchConfig:
     persist: bool = True
     llm: ChatGateway | None = None
     use_llm: bool = True
+    market_context: BacktestMarketContext | None = None
 
 
 def hypothesize(dataset: Dataset) -> tuple[str, dict[str, Any]]:
@@ -105,6 +107,7 @@ def check_no_lookahead(
     cost_model: CostModel,
     *,
     initial_equity: float = 10000.0,
+    market_context: BacktestMarketContext | None = None,
 ) -> bool:
     """Poison the future: truncating bars must not change already-closed trades/equity."""
     all_ts = sorted({b.ts for bars in bars_by_symbol.values() for b in bars})
@@ -114,8 +117,12 @@ def check_no_lookahead(
     truncated = {s: [b for b in bars if b.ts <= cutoff] for s, bars in bars_by_symbol.items()}
     if any(len(bars) < 20 for bars in truncated.values()):
         return False
-    full = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
-    part = run_backtest(truncated, source, params, cost_model, initial_equity=initial_equity)
+    full = run_backtest(
+        bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+    )
+    part = run_backtest(
+        truncated, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+    )
     full_trades = [
         (
             t.symbol,
@@ -279,6 +286,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         seed=config.seed,
         initial_equity=config.initial_equity,
         strategy_family=family,
+        market_context=config.market_context,
     )
     best_params = opt.best_params
     if config.persist:
@@ -299,6 +307,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         data_version=train_ds.data_version,
         strategy_id=strategy_id,
         version=version,
+        market_context=config.market_context,
     )
     oos_result = run_backtest(
         oos_ds.bars_by_symbol,
@@ -360,6 +369,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         initial_equity=config.initial_equity,
         max_holding_period=int(best_params.get("max_bars", 0)),
         embargo_bars=int(best_params.get("max_bars", 0)),
+        market_context=config.market_context,
     )
     wf_public = {k: v for k, v in wf.items() if k != "oos_trades"}
     mc = run_monte_carlo(
@@ -377,6 +387,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         cost_model=cost_model,
         tolerance=float(policy["stress_max_loss"]),
         initial_equity=config.initial_equity,
+        market_context=config.market_context,
     )
     sensitivity = run_sensitivity(
         oos_ds.bars_by_symbol,
@@ -387,6 +398,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         base_expectancy=float(oos_result.metrics.get("expectancy", 0.0)),
         initial_equity=config.initial_equity,
         max_drop=float(policy["sensitivity_max_drop"]),
+        market_context=config.market_context,
     )
 
     unit_tests_ok = False
@@ -400,7 +412,8 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     except Exception:
         unit_tests_ok = False
     no_lookahead = check_no_lookahead(
-        oos_ds.bars_by_symbol, source, best_params, cost_model, initial_equity=config.initial_equity
+        oos_ds.bars_by_symbol, source, best_params, cost_model, initial_equity=config.initial_equity,
+        market_context=config.market_context,
     )
     repeat = run_backtest(
         oos_ds.bars_by_symbol,
@@ -409,6 +422,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         cost_model,
         initial_equity=config.initial_equity,
         data_version=oos_ds.data_version,
+        market_context=config.market_context,
     )
     reproducible = result_fingerprint(oos_result) == result_fingerprint(repeat)
     technical_checks = {
