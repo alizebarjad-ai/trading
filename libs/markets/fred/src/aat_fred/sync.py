@@ -21,6 +21,7 @@ from aat_fred.series import (
     DEFAULT_SERIES,
     SERIES,
     HttpGet,
+    estimated_published_at,
     fetch_series,
     http_get,
     parse_csv,
@@ -100,7 +101,7 @@ def sync_series(
                 value = vobs.value
                 vintage = vobs.vintage_date.isoformat()
             else:
-                published_at = obs.published_at
+                published_at = estimated_published_at(series_id, obs.day)
                 day = obs.day
                 value = obs.value
                 vintage = None
@@ -125,6 +126,7 @@ def sync_series(
                         "vintage_date": vintage,
                         "publication_source": "alfred" if vintage_mode else "estimated",
                         "vintage_estimated": not vintage_mode,
+                        "estimated_release_lag_days": (published_at.date() - day).days if not vintage_mode else None,
                         "usable_for_point_in_time": vintage_mode,
                     },
                     "hash": chash,
