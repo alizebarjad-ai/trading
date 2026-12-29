@@ -700,7 +700,7 @@ def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() ->
         slippage_k_sqrt=0.0,
     )
     context = BacktestMarketContext(
-        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="Forexer", quote_currency="JPY")},
+        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="forexer", quote_currency="JPY")},
         cost_models={("forexer", "eurjpy"): model},
         fx_book=HistoricalFXBook(
             [
