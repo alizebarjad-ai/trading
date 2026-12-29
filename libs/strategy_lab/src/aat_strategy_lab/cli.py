@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from dataclasses import replace
 import os
 import sys
 from datetime import UTC, datetime
@@ -73,17 +74,15 @@ def cmd_research(args: argparse.Namespace) -> int:
     engine = _engine()
     try:
         if args.market_config:
-            config = ResearchConfig(
-                **{
-                    **config.__dict__,
-                    "market_context": build_market_context(
-                        engine,
-                        symbols=symbols,
-                        timeframe=args.timeframe,
-                        as_of=config.as_of,
-                        config=Path(args.market_config),
-                    ),
-                }
+            config = replace(
+                config,
+                market_context=build_market_context(
+                    engine,
+                    symbols=symbols,
+                    timeframe=args.timeframe,
+                    as_of=config.as_of,
+                    config=Path(args.market_config),
+                ),
             )
         summary = run_research_cycle(engine, config)
     except Exception as exc:
