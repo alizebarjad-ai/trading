@@ -88,7 +88,7 @@ def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
         published_at=datetime(2026, 10, 24, tzinfo=UTC),
         received_at=datetime(2026, 10, 25, tzinfo=UTC),
         source="cftc",
-        source_url="https://publicreporting.cftc.gov/resource/72hh-3qpy.json",
+        source_url="https://publicreporting.cftc.gov/resource/kh3c-gbw2.json",
         payload={
             "report_date": "2026-10-20",
             "managed_money_net": 105651,
