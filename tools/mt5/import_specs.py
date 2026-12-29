@@ -196,6 +196,30 @@ def import_report(
         instrument_id = _instrument_id(
             conn, venue=venue, broker_symbol=broker_symbol, mapping=symbol_mapping, spec=raw_spec
         )
+        latest_spec = conn.execute(
+            text(
+                """
+                SELECT max(effective_from)
+                FROM market_data.instrument_specs
+                WHERE instrument_id = :instrument_id AND source = :source
+                """
+            ),
+            {"instrument_id": instrument_id, "source": venue},
+        ).scalar()
+        latest_cost = conn.execute(
+            text(
+                """
+                SELECT max(effective_from)
+                FROM market_data.instrument_costs
+                WHERE instrument_id = :instrument_id AND source = :source
+                """
+            ),
+            {"instrument_id": instrument_id, "source": venue},
+        ).scalar()
+        if latest_spec is not None and latest_spec > observed_at:
+            raise ValueError(f"refusing out-of-order broker specification snapshot for {broker_symbol}")
+        if latest_cost is not None and latest_cost > observed_at:
+            raise ValueError(f"refusing out-of-order broker cost snapshot for {broker_symbol}")
         conn.execute(
             text(
                 """
