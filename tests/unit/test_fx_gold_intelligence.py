@@ -7,7 +7,7 @@ from uuid import uuid4
 from aat_data.gateway import Release
 from aat_intel.agents.macro import compute_asset_context
 from aat_news.analysis import analyze_text
-from aat_news.rss import google_news_url
+from aat_news.rss import CENTRAL_BANK_FEEDS, TRUST, fetch_central_bank_feed, google_news_url
 
 
 def _release(series_id: str, day: date, value: float) -> Release:
@@ -105,3 +105,15 @@ def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
     assert context["positioning"]["managed_money_net_contracts"] == 105651
     assert context["positioning"]["is_directional_signal"] is False
     assert report in used
+
+
+
+def test_official_central_bank_feeds_are_configured_with_higher_trust() -> None:
+    for source, expected_url in CENTRAL_BANK_FEEDS.items():
+        url, body = fetch_central_bank_feed(
+            source,
+            get=lambda requested_url, params: (200, "<rss><channel /></rss>"),
+        )
+        assert url == expected_url
+        assert body.startswith("<rss>")
+        assert TRUST[source] > TRUST["google_news"]
