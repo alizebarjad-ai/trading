@@ -104,3 +104,77 @@ def test_market_context_rejects_duplicate_symbol_without_venue_selector() -> Non
             as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
             config=_config(select_venue=False),
         )
+
+
+
+def test_market_context_uses_effective_broker_contract_specification() -> None:
+    from types import SimpleNamespace
+
+    class SpecGateway(DuplicateVenueGateway):
+        def get_instrument_specification(self, **kwargs: Any) -> Any:
+            assert kwargs["instrument_id"] == "forexer-eurusd"
+            assert kwargs["source"] == "forexer"
+            return SimpleNamespace(
+                source="forexer",
+                contract_size=Decimal("100000"),
+                tick_size=Decimal("0.00001"),
+                point=Decimal("0.00001"),
+                digits=5,
+                tick_value_profit=Decimal("1"),
+                tick_value_loss=Decimal("1"),
+                volume_min=Decimal("0.01"),
+                volume_max=Decimal("50"),
+                volume_step=Decimal("0.01"),
+                stops_level=5,
+                freeze_level=1,
+                trade_calc_mode="FOREX",
+                profit_currency="USD",
+                margin_currency="EUR",
+                verified=False,
+            )
+
+    config = _config(select_venue=True)
+    config["require_broker_specification"] = True
+    config["cost_models"][0]["model"].pop("min_volume")
+    config["cost_models"][0]["model"].pop("max_volume")
+    context = build_market_context_from_gateway(
+        SpecGateway(),  # type: ignore[arg-type]
+        symbols=("EUR-USD",),
+        timeframe="1h",
+        as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+        config=config,
+    )
+
+    spec = context.instrument_for("EUR-USD")
+    model = context.cost_for("EUR-USD")
+    assert spec.contract_size == 100000
+    assert spec.tick_size == 0.00001
+    assert spec.point == 0.00001
+    assert spec.digits == 5
+    assert spec.min_volume == 0.01
+    assert spec.max_volume == 50
+    assert spec.volume_step == 0.01
+    assert spec.stops_level == 5
+    assert spec.freeze_level == 1
+    assert spec.specification_verified is False
+    assert model.contract_size == 100000
+    assert model.lot_step == 0.01
+    assert model.min_volume == 0.01
+    assert model.max_volume == 50
+
+
+def test_market_context_requires_effective_broker_spec_when_configured() -> None:
+    class MissingSpecGateway(DuplicateVenueGateway):
+        def get_instrument_specification(self, **kwargs: Any) -> None:
+            return None
+
+    config = _config(select_venue=True)
+    config["require_broker_specification"] = True
+    with pytest.raises(MarketContextConfigError, match="no effective broker specification"):
+        build_market_context_from_gateway(
+            MissingSpecGateway(),  # type: ignore[arg-type]
+            symbols=("EUR-USD",),
+            timeframe="1h",
+            as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+            config=config,
+        )
