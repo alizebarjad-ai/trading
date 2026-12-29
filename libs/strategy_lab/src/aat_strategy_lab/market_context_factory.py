@@ -243,8 +243,8 @@ def build_market_context_from_gateway(
             instrument = instruments[symbol]
             if model.asset_class.lower() != instrument.asset_class.lower():
                 raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
+            broker_spec = broker_specs.get(symbol)
             if instrument.asset_class.lower() == "forex":
-                broker_spec = broker_specs.get(symbol)
                 has_broker_volume_limits = (
                     broker_spec is not None
                     and broker_spec.volume_min is not None
@@ -329,6 +329,52 @@ def build_market_context_from_gateway(
                     base_currency=str(instrument.base_ccy or "").upper(),
                     quote_currency=str(instrument.quote_ccy or "").upper(),
                     account_currency=account_currency,
+                )
+            elif broker_spec is not None:
+                spec_contract_size = float(broker_spec.contract_size)
+                spec_volume_step = float(broker_spec.volume_step)
+                if not math.isfinite(spec_contract_size) or spec_contract_size <= 0:
+                    raise MarketContextConfigError(
+                        f"invalid broker contract_size for {venue}/{symbol}"
+                    )
+                if not math.isfinite(spec_volume_step) or spec_volume_step <= 0:
+                    raise MarketContextConfigError(
+                        f"invalid broker volume_step for {venue}/{symbol}"
+                    )
+                for field, configured, expected in (
+                    ("contract_size", raw_model.get("contract_size"), spec_contract_size),
+                    ("lot_step", raw_model.get("lot_step"), spec_volume_step),
+                    (
+                        "min_volume",
+                        raw_model.get("min_volume"),
+                        float(broker_spec.volume_min) if broker_spec.volume_min is not None else None,
+                    ),
+                    (
+                        "max_volume",
+                        raw_model.get("max_volume"),
+                        float(broker_spec.volume_max) if broker_spec.volume_max is not None else None,
+                    ),
+                ):
+                    if configured is not None and expected is not None and not math.isclose(
+                        float(configured), expected, rel_tol=1e-9
+                    ):
+                        raise MarketContextConfigError(
+                            f"cost model {field} conflicts with broker specification for {symbol}"
+                        )
+                model = replace(
+                    model,
+                    contract_size=spec_contract_size,
+                    lot_step=spec_volume_step,
+                    min_volume=(
+                        float(broker_spec.volume_min)
+                        if broker_spec.volume_min is not None
+                        else model.min_volume
+                    ),
+                    max_volume=(
+                        float(broker_spec.volume_max)
+                        if broker_spec.volume_max is not None
+                        else model.max_volume
+                    ),
                 )
         cost_models[key] = model
 
