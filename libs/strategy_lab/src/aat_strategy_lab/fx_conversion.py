@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import math
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from datetime import UTC, datetime, timedelta
 
 
 class FXConversionError(ValueError):
@@ -61,7 +61,7 @@ class HistoricalFXBook:
     def _utc(value: datetime) -> datetime:
         if value.tzinfo is None:
             raise FXConversionError("as_of must be timezone-aware")
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     def convert(
         self,
@@ -113,8 +113,8 @@ class HistoricalFXBook:
                 if neighbor in visited:
                     continue
                 next_rate = accumulated * edge_rate
-                next_path = path + (neighbor,)
-                next_stamps = stamps + (stamp,)
+                next_path = (*path, neighbor)
+                next_stamps = (*stamps, stamp)
                 if neighbor == target:
                     conversion = FXConversion(source, target, next_rate, next_path, next_stamps)
                     return amount * next_rate, conversion
