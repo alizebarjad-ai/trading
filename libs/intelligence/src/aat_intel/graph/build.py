@@ -33,7 +33,7 @@ from langgraph.graph import END, START, StateGraph
 
 from aat_intel.agents.base import AgentCallable, AgentContext
 
-CHIEF_AGENT_VERSION = "0.2.0"
+CHIEF_AGENT_VERSION = "0.3.0"
 
 _TREND_PROBS: dict[str, tuple[float, float, float]] = {
     "up": (0.60, 0.15, 0.25),
@@ -276,13 +276,12 @@ def _chief_message(
                 "importance_weighted_sentiment": round(news_score, 4),
             }
             direction = str(payload.get("direction", ""))
-            payload["news"]["directional_alignment"] = (
-                "supportive" if (news_score >= 0.25 and direction == "up")
-                or (news_score <= -0.25 and direction == "down")
-                else "conflicting" if (news_score <= -0.25 and direction == "up")
-                or (news_score >= 0.25 and direction == "down")
+            payload["news"]["sentiment_tone"] = (
+                "positive" if news_score >= 0.25
+                else "negative" if news_score <= -0.25
                 else "mixed_or_neutral"
             )
+            payload["news"]["is_directional_signal"] = False
             if contradictions:
                 # docs/04 §6: contradicting important news lowers chief confidence.
                 reduced = round(float(payload["confidence"]) * 0.9, 6)
@@ -290,10 +289,6 @@ def _chief_message(
                 summary = payload.get("summary")
                 if isinstance(summary, dict):
                     summary["confidence"] = reduced
-            if payload["news"]["directional_alignment"] == "conflicting":
-                conflicts = list(payload.get("conflicts", []))
-                conflicts.append({"news": "sentiment_conflicts_with_direction", "direction": direction})
-                payload["conflicts"] = conflicts
         sentiment = results.get(AgentName.SENTIMENT.value)
         if sentiment is not None and sentiment.status is AgentStatus.OK:
             payload["sentiment"] = {
