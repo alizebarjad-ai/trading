@@ -337,8 +337,8 @@ def sync_news(
         nonlocal feeds, fetched, inserted, exact, near
         try:
             url, body = fetcher()
-        except NewsError as exc:
-            errors.append(f"{feed_name}: {exc}")
+        except Exception as exc:
+            errors.append(f"{feed_name}: {type(exc).__name__}: {exc}")
             return []
         feeds += 1
         try:
