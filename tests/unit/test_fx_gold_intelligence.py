@@ -77,3 +77,31 @@ def test_fx_relative_rate_context_is_explicitly_not_a_trade_signal() -> None:
     assert context["drivers"]["base_minus_quote_rate_pp"] == 3.5
     assert context["is_trade_signal"] is False
     assert len(used) == 2
+
+
+
+def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
+    report = Release(
+        release_id=str(uuid4()),
+        instrument_id=None,
+        kind="cftc_gold_cot",
+        published_at=datetime(2026, 10, 24, tzinfo=UTC),
+        received_at=datetime(2026, 10, 25, tzinfo=UTC),
+        source="cftc",
+        source_url="https://publicreporting.cftc.gov/resource/72hh-3qpy.json",
+        payload={
+            "report_date": "2026-10-20",
+            "managed_money_net": 105651,
+            "managed_money_net_pct_open_interest": 0.285,
+            "managed_money_long": 129294,
+            "managed_money_short": 23643,
+            "weekly_change_long": -1937,
+            "weekly_change_short": -678,
+            "open_interest": 370718,
+            "publication_time_estimated": True,
+        },
+    )
+    context, used = compute_asset_context([], "XAU-USD", [report])
+    assert context["positioning"]["managed_money_net_contracts"] == 105651
+    assert context["positioning"]["is_directional_signal"] is False
+    assert report in used
