@@ -287,6 +287,7 @@ def compute_macro(
     score += _hook(fed_stance, cpi_yoy)
     bias = "risk_on" if score >= 1.0 else "risk_off" if score <= -1.0 else "neutral"
 
+    macro_release_count = len({r.release_id for r in used})
     asset_context, asset_releases = compute_asset_context(releases, symbol)
     used.extend(asset_releases)
     payload: dict[str, Any] = MacroPayload(
@@ -298,7 +299,7 @@ def compute_macro(
     if asset_context:
         payload["asset_context"] = asset_context
 
-    coverage = min(1.0, len({r.release_id for r in used}) / 7.0)
+    coverage = min(1.0, macro_release_count / 7.0)
     confidence = round(min(0.85, 0.35 + 0.5 * coverage), 4)
     rationale = (
         f"curve={curve_value:.2f} fed={fed_stance} cpi_yoy="
