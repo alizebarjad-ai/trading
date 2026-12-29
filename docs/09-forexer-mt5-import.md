@@ -40,7 +40,7 @@ It never connects to MT5 and never submits, modifies, or cancels an order.
 From the repository root in PowerShell, with the report file available:
 
 ```powershell
-$env:DATABASE_URL = "postgresql+psycopg://aat:<password>@localhost:5432/aat_dev"
+if (-not $env:DATABASE_URL) { throw "Set DATABASE_URL in your protected local environment first." }
 py -m uv run --python 3.13 --package aat-strategy-lab --with "psycopg[binary]" python tools/mt5/import_specs.py --report reports/mt5/forexer-mt5-specs.json
 ```
 
