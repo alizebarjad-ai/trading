@@ -91,7 +91,9 @@ def cmd_research(args: argparse.Namespace) -> int:
         reports_root=Path(args.reports_root),
         persist=not args.no_persist,
         use_llm=not args.no_llm,
-        data_venues={str(symbol): str(venue) for symbol, venue in raw_data_venues.items()} or None,
+        data_venues=(
+            {str(symbol): str(venue) for symbol, venue in raw_data_venues.items()} or None
+        ),
     )
     engine = _engine()
     try:
