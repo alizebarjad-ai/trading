@@ -73,14 +73,16 @@ def normalize_rates(
             open_epoch = int(rate["time"])
             open_at = datetime.fromtimestamp(open_epoch, tz=UTC)
             close_at = open_at + timedelta(seconds=timeframe_seconds)
-            values = tuple(Decimal(str(float(rate[key]))) for key in ("open", "high", "low", "close"))
+            o = Decimal(str(float(rate["open"])))
+            high = Decimal(str(float(rate["high"])))
+            low = Decimal(str(float(rate["low"])))
+            close = Decimal(str(float(rate["close"])))
             volume_raw = rate["tick_volume"]
             volume = Decimal(str(int(volume_raw))) if volume_raw is not None else None
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise HistoryExportError("MT5 rate is missing valid time/OHLC/tick_volume fields") from exc
         if open_at < start_utc or open_at >= end_utc or close_at > received_utc:
             continue
-        o, high, low, close = values
         numeric = (o, high, low, close)
         if not all(math.isfinite(float(value)) and value > 0 for value in numeric):
             continue
@@ -159,17 +161,18 @@ def _resolve_instruments(engine: Any, symbols: list[str]) -> dict[str, str]:
     return {broker: found[symbol] for broker, symbol in ((s, SYMBOLS[s]) for s in symbols)}
 
 
-def _raw_rate(rate: Any) -> dict[str, int | float]:
-    return {
-        "time": int(rate["time"]),
-        "open": float(rate["open"]),
-        "high": float(rate["high"]),
-        "low": float(rate["low"]),
-        "close": float(rate["close"]),
-        "tick_volume": int(rate["tick_volume"]),
-        "spread_points": int(rate["spread"]),
-        "real_volume": int(rate["real_volume"]),
-    }
+def _raw_rate(rate: Any) -> dict[str, int | float | None]:
+    raw: dict[str, int | float | None] = {"time": int(rate["time"])}
+    for key in ("open", "high", "low", "close"):
+        value = float(rate[key])
+        raw[key] = value if math.isfinite(value) else None
+    for key, output_key in (
+        ("tick_volume", "tick_volume"),
+        ("spread", "spread_points"),
+        ("real_volume", "real_volume"),
+    ):
+        raw[output_key] = int(rate[key])
+    return raw
 
 
 def export_history(
