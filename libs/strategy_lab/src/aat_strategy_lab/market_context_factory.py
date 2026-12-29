@@ -56,9 +56,15 @@ def _instrument_map(gateway: DataGateway, symbols: tuple[str, ...]) -> dict[str,
     missing = sorted(set(symbols) - set(matches))
     if missing:
         raise MarketContextConfigError(f"requested instruments are not seeded: {missing}")
-    ambiguous = {symbol: [item.venue for item in matches[symbol]] for symbol in symbols if len(matches[symbol]) != 1}
+    ambiguous = {
+        symbol: [item.venue for item in matches[symbol]]
+        for symbol in symbols
+        if len(matches[symbol]) != 1
+    }
     if ambiguous:
-        raise MarketContextConfigError(f"requested symbols map to multiple venues; specify a unique symbol: {ambiguous}")
+        raise MarketContextConfigError(
+            f"requested symbols map to multiple venues; specify a unique symbol: {ambiguous}"
+        )
     return {symbol: matches[symbol][0] for symbol in symbols}
 
 
@@ -126,7 +132,10 @@ def build_market_context_from_gateway(
             raise MarketContextConfigError(f"invalid cost model for {venue}/{symbol}: {exc}") from exc
         if model.venue.strip().lower() != venue:
             raise MarketContextConfigError(f"cost model venue mismatch for {venue}/{symbol}")
-        if symbol in instruments and model.asset_class.lower() != instruments[symbol].asset_class.lower():
+        if (
+            symbol in instruments
+            and model.asset_class.lower() != instruments[symbol].asset_class.lower()
+        ):
             raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
         cost_models[key] = model
 
@@ -161,7 +170,6 @@ def build_market_context_from_gateway(
                 f"ambiguous FX instruments for {base}/{quote} at venue={selected}: "
                 f"{[item.symbol for item in selected_instruments]}"
             )
-        instrument = selected_instruments[0]
         observations = gateway.get_fx_rate_observations(
             base_currency=base,
             quote_currency=quote,
