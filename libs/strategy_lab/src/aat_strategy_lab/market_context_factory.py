@@ -334,29 +334,21 @@ def build_market_context_from_gateway(
                 spec_contract_size = float(broker_spec.contract_size)
                 spec_volume_step = float(broker_spec.volume_step)
                 if not math.isfinite(spec_contract_size) or spec_contract_size <= 0:
-                    raise MarketContextConfigError(
-                        f"invalid broker contract_size for {venue}/{symbol}"
-                    )
+                    raise MarketContextConfigError(f"invalid broker contract_size for {venue}/{symbol}")
                 if not math.isfinite(spec_volume_step) or spec_volume_step <= 0:
-                    raise MarketContextConfigError(
-                        f"invalid broker volume_step for {venue}/{symbol}"
-                    )
+                    raise MarketContextConfigError(f"invalid broker volume_step for {venue}/{symbol}")
                 for field, configured, expected in (
                     ("contract_size", raw_model.get("contract_size"), spec_contract_size),
                     ("lot_step", raw_model.get("lot_step"), spec_volume_step),
                     (
                         "min_volume",
                         raw_model.get("min_volume"),
-                        float(broker_spec.volume_min)
-                        if broker_spec.volume_min is not None
-                        else None,
+                        float(broker_spec.volume_min) if broker_spec.volume_min is not None else None,
                     ),
                     (
                         "max_volume",
                         raw_model.get("max_volume"),
-                        float(broker_spec.volume_max)
-                        if broker_spec.volume_max is not None
-                        else None,
+                        float(broker_spec.volume_max) if broker_spec.volume_max is not None else None,
                     ),
                 ):
                     if (
