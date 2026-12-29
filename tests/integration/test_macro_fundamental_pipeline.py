@@ -118,7 +118,7 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     early = gw.get_releases(
         kind="fred_series", as_of=visible[-1].published_at - timedelta(minutes=1), instrument_id=None
     )
-    assert len(early) == 23
+    assert len(early) == len(visible) - 1
     assert all(r.published_at <= visible[-1].published_at - timedelta(minutes=1) for r in early)
 
 
