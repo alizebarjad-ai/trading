@@ -16,6 +16,7 @@ from typing import Any
 from aat_data.canonical import Bar, bars_data_version
 
 from aat_strategy_lab.costs import CostModel
+from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.metrics import compute_metrics
 from aat_strategy_lab.models import BacktestResult, Trade
 from aat_strategy_lab.sandbox import instantiate_strategy
@@ -33,6 +34,7 @@ def run_portfolio_backtest(
     version: int,
     max_dd_halt: float,
     fx_rate: float | dict[str, float] | None,
+    market_context: BacktestMarketContext | None = None,
 ) -> BacktestResult:
     # Import at call time: engine.py delegates here only for multi-symbol runs.
     from aat_strategy_lab.engine import _Position, _validate_signal, classify_regime
@@ -45,12 +47,16 @@ def run_portfolio_backtest(
 
     normalized: dict[str, list[Bar]] = {}
     fx_by_symbol: dict[str, float] = {}
+    cost_by_symbol: dict[str, CostModel] = {}
     for symbol in symbols:
         rows = sorted(bars_by_symbol[symbol], key=lambda bar: bar.ts)
         if any(rows[i].ts >= rows[i + 1].ts for i in range(len(rows) - 1)):
             raise ValueError(f"bars for {symbol} must have unique, increasing timestamps")
         normalized[symbol] = rows
-        if isinstance(fx_rate, dict):
+        cost_by_symbol[symbol] = market_context.cost_for(symbol) if market_context else cost_model
+        if market_context is not None:
+            rate = market_context.fx_rate_for(symbol, as_of=rows[0].ts)
+        elif isinstance(fx_rate, dict):
             if symbol not in fx_rate:
                 raise ValueError(f"missing quote-to-account FX rate for {symbol}")
             rate = float(fx_rate[symbol])
@@ -62,11 +68,8 @@ def run_portfolio_backtest(
             raise ValueError(f"FX conversion rate for {symbol} must be finite and positive")
         fx_by_symbol[symbol] = rate
 
-    cost_rate = cost_model.one_way_bps() / 10000.0
-    contract_size = float(cost_model.contract_size)
-    lot_step = float(cost_model.lot_step)
-    min_volume = float(cost_model.min_volume)
-    max_volume = float(cost_model.max_volume)
+    def cost_rate_for(symbol: str) -> float:
+        return cost_by_symbol[symbol].one_way_bps() / 10000.0
     kill_switch = bool(params.get("kill_switch", False))
 
     runtime: dict[str, dict[str, Any]] = {}
@@ -124,7 +127,8 @@ def run_portfolio_backtest(
             )
             elapsed = max((ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
             financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
-            value += (quote_pnl - financing) * position.fx_rate
+            mark_fx = market_context.fx_rate_for(symbol, as_of=ts) if market_context else position.fx_rate
+            value += (quote_pnl - financing) * mark_fx
         return value
 
     def gross_exposure(ts: datetime) -> float:
@@ -135,7 +139,8 @@ def run_portfolio_backtest(
                 continue
             mark = mark_price(symbol, ts, at_open=True)
             if mark is not None:
-                total += abs(position.qty * mark * contract_size * position.fx_rate)
+                mark_fx = market_context.fx_rate_for(symbol, as_of=ts) if market_context else position.fx_rate
+                total += abs(position.qty * mark * float(cost_by_symbol[symbol].contract_size) * mark_fx)
         return total
 
     def open_risk() -> float:
@@ -149,6 +154,7 @@ def run_portfolio_backtest(
         position = state["position"]
         if position is None:
             return
+        cost_rate = cost_rate_for(symbol)
         if position.side == "long":
             exit_price = raw_price * (1.0 - cost_rate)
             pnl_quote = position.qty * (exit_price - position.entry_price)
@@ -157,7 +163,8 @@ def run_portfolio_backtest(
             pnl_quote = position.qty * (position.entry_price - exit_price)
         elapsed = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
         financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
-        pnl = (pnl_quote - financing) * position.fx_rate
+        close_fx = market_context.fx_rate_for(symbol, as_of=bar.ts) if market_context else position.fx_rate
+        pnl = (pnl_quote - financing) * close_fx
         cash_equity += pnl
         day = bar.ts.date()
         daily_realized[day] = daily_realized.get(day, 0.0) + pnl
@@ -227,13 +234,19 @@ def run_portfolio_backtest(
             if entry_raw <= 0:
                 state["pending_entry"] = None
                 continue
+            cost = cost_by_symbol[symbol]
+            cost_rate = cost_rate_for(symbol)
+            contract_size = float(cost.contract_size)
+            lot_step = float(cost.lot_step)
+            min_volume = float(cost.min_volume)
+            max_volume = float(cost.max_volume)
             if signal["direction"] == "long":
                 entry_price = entry_raw * (1.0 + cost_rate)
             else:
                 entry_price = entry_raw * (1.0 - cost_rate)
             account_equity = marked_equity(ts, at_open=True)
             day_start = daily_start_equity[ts.date()]
-            rate = fx_by_symbol[symbol]
+            rate = market_context.fx_rate_for(symbol, as_of=ts) if market_context else fx_by_symbol[symbol]
             from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
 
             signal_ts = signal.get("_signal_bar_ts", ts)
@@ -253,6 +266,7 @@ def run_portfolio_backtest(
                 if open_position is None:
                     continue
                 mark_price_value = mark_price(open_symbol, ts, at_open=True) or open_position.entry_price
+                open_fx = market_context.fx_rate_for(open_symbol, as_of=ts) if market_context else open_position.fx_rate
                 open_positions.append(
                     {
                         "symbol": open_symbol,
@@ -261,7 +275,7 @@ def run_portfolio_backtest(
                         "side": open_position.side,
                         "quantity": open_position.qty,
                         "notional": abs(
-                            open_position.qty * mark_price_value * contract_size * open_position.fx_rate
+                            open_position.qty * mark_price_value * float(cost_by_symbol[open_symbol].contract_size) * open_fx
                         ),
                         "open_risk": open_position.open_risk,
                     }
@@ -291,7 +305,7 @@ def run_portfolio_backtest(
                 peak_equity=peak_equity,
                 strategy_id=strategy_id,
                 strategy_version=version,
-                cost_model=cost_model,
+                cost_model=cost,
                 params=params,
                 fx_rate=rate,
                 open_positions=open_positions,
@@ -334,7 +348,7 @@ def run_portfolio_backtest(
                     entry_ts=ts,
                     entry_equity=account_equity,
                     regime=classify_regime(state["closes"], len(state["closes"]) - 1),
-                    daily_financing_bps=cost_model.daily_financing_bps,
+                    daily_financing_bps=cost.daily_financing_bps,
                     fx_rate=rate,
                     open_risk=risk_value,
                 )
@@ -432,7 +446,10 @@ def run_portfolio_backtest(
         symbols=symbols,
         start=equity_curve[0][0],
         end=equity_curve[-1][0],
-        cost_model=cost_model.as_dict(),
+        cost_model={
+            **cost_model.as_dict(),
+            "per_symbol": {symbol: model.as_dict() for symbol, model in cost_by_symbol.items()},
+        },
         params=dict(params),
         halted=halted,
         initial_equity=initial_equity,
