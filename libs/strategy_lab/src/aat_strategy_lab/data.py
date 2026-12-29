@@ -67,9 +67,37 @@ def load_dataset(
     timeframe: str,
     as_of: datetime,
     start: datetime | None = None,
+    venues_by_symbol: dict[str, str] | None = None,
 ) -> Dataset:
     gateway = DataGateway(engine)
-    instruments = {inst.symbol: inst for inst in gateway.list_instruments()}
+    matches: dict[str, list[Any]] = {}
+    for instrument in gateway.list_instruments():
+        matches.setdefault(instrument.symbol.strip().upper(), []).append(instrument)
+    selectors = {
+        symbol.strip().upper(): venue.strip().lower()
+        for symbol, venue in (venues_by_symbol or {}).items()
+    }
+    requested = {symbol.strip().upper() for symbol in symbols}
+    unknown_selectors = sorted(set(selectors) - requested)
+    if unknown_selectors:
+        raise ValueError(f"data_venues contains symbols not requested: {unknown_selectors}")
+    instruments: dict[str, Any] = {}
+    for symbol in symbols:
+        key = symbol.strip().upper()
+        candidates = matches.get(key, [])
+        if not candidates:
+            raise ValueError(f"instrument not seeded: {symbol}")
+        selected_venue = selectors.get(key)
+        if selected_venue is not None:
+            candidates = [item for item in candidates if item.venue.strip().lower() == selected_venue]
+            if not candidates:
+                raise ValueError(f"data venue {selected_venue!r} has no instrument for {symbol}")
+        if len(candidates) != 1:
+            venues = sorted(item.venue for item in candidates)
+            raise ValueError(
+                f"instrument {symbol} is ambiguous across venues {venues}; configure data_venues"
+            )
+        instruments[key] = candidates[0]
     as_of_utc = to_utc(as_of)
     bars_by_symbol: dict[str, list[Bar]] = {}
     asset_class = ""
@@ -83,9 +111,7 @@ def load_dataset(
         "incomplete_bars": 0,
     }
     for symbol in symbols:
-        inst = instruments.get(symbol)
-        if inst is None:
-            raise ValueError(f"instrument not seeded: {symbol}")
+        inst = instruments[symbol.strip().upper()]
         if asset_class and inst.asset_class != asset_class:
             raise ValueError("all symbols in one lab run must share asset_class")
         asset_class = inst.asset_class
