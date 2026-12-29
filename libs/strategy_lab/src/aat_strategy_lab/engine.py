@@ -371,10 +371,9 @@ def run_backtest(
     if market_context is not None and set(symbols) - set(market_context.instruments):
         missing = sorted(set(symbols) - set(market_context.instruments))
         raise ValueError(f"market context is missing instruments: {missing}")
-    if cost_model.asset_class.lower() == "forex" and fx_rate is None and market_context is None:
+    if cost_model.asset_class.lower() == "forex" and market_context is None:
         raise ValueError(
-            "forex backtests require an explicit quote-to-account FX conversion rate; "
-            "implicit fx_rate=1.0 is unsafe"
+            "forex backtests require a point-in-time BacktestMarketContext; static fx_rate is unsafe"
         )
     if len(symbols) > 1:
         from aat_strategy_lab.portfolio_engine import run_portfolio_backtest
