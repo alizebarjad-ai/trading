@@ -67,18 +67,16 @@ The units expect the checkout at `/opt/aat`, a working `uv` installation,
 and `DATABASE_URL` in `/opt/aat/.env`. These unit files are deployment
 artifacts; adding them to Git does not install or activate them on a server.
 
-Install as root on the target Linux host:
+Install from the checkout at /opt/aat as root on the target Linux host:
 
 ```bash
 cd /opt/aat
-install -m 0644 infra/cron/aat-market-news-sync.service /etc/systemd/system/
-install -m 0644 infra/cron/aat-market-news-sync.timer /etc/systemd/system/
-install -m 0644 infra/cron/aat-market-macro-sync.service /etc/systemd/system/
-install -m 0644 infra/cron/aat-market-macro-sync.timer /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now aat-market-news-sync.timer aat-market-macro-sync.timer
-systemctl start aat-market-news-sync.service aat-market-macro-sync.service
+sudo bash scripts/install_market_intel_timers.sh
 ```
+
+The required environment variable is DATABASE_URL in /opt/aat/.env.
+FRED_API_KEY is optional and enables ALFRED vintage-aware history. CFTC_APP_TOKEN
+is optional; the public CFTC endpoint works without it.
 
 Check operation with:
 
