@@ -836,7 +836,8 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
     )
 
     class FakeGateway:
-        requested_venues: list[str] = []
+        def __init__(self) -> None:
+            self.requested_venues: list[str] = []
 
         def list_instruments(self) -> list[Instrument]:
             return [instrument]
