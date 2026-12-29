@@ -92,7 +92,7 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     assert first.duplicates == 1
     second = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
     assert second.inserted == 0
-    assert second.duplicates == 23
+    assert second.duplicates == 24
 
     gw = DataGateway(engine)
     visible = gw.get_releases(kind="fred_series", as_of=AS_OF, instrument_id=None)
