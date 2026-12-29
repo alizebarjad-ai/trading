@@ -55,6 +55,7 @@ class ResearchConfig:
     llm: ChatGateway | None = None
     use_llm: bool = True
     market_context: BacktestMarketContext | None = None
+    data_venues: dict[str, str] | None = None
 
 
 def hypothesize(dataset: Dataset) -> tuple[str, dict[str, Any]]:
@@ -222,6 +223,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         symbols=list(config.symbols),
         timeframe=config.timeframe,
         as_of=as_of,
+        venues_by_symbol=config.data_venues,
     )
     asset_class = dataset.asset_class
     if asset_class.lower() == "forex":
