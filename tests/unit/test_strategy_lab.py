@@ -586,25 +586,33 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
 
 
 
-def _fx_point(base: str, quote: str, rate: float, *, minutes_ago: int = 0, received_delay: int = 0):
+def _fx_point(
+    base: str, quote: str, rate: float, *, minutes_ago: int = 0, received_delay: int = 0
+):
     ts = datetime(2026, 1, 2, 12, 0, tzinfo=UTC) - timedelta(minutes=minutes_ago)
     return FXRatePoint(base, quote, rate, ts, ts + timedelta(minutes=received_delay))
 
 
 def test_historical_fx_direct_inverse_and_cross_paths() -> None:
-    book = HistoricalFXBook([
-        _fx_point("USD", "JPY", 150.0),
-        _fx_point("EUR", "USD", 1.1),
-    ])
+    book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0),
+            _fx_point("EUR", "USD", 1.1),
+        ]
+    )
     converted, detail = book.convert(
-        10.0, "JPY", "USD",
+        10.0,
+        "JPY",
+        "USD",
         as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
         max_age=timedelta(minutes=5),
     )
     assert converted == pytest.approx(10.0 / 150.0)
     assert detail.path == ("JPY", "USD")
     cross, cross_detail = book.convert(
-        2.0, "EUR", "JPY",
+        2.0,
+        "EUR",
+        "JPY",
         as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
         max_age=timedelta(minutes=5),
     )
@@ -614,10 +622,12 @@ def test_historical_fx_direct_inverse_and_cross_paths() -> None:
 
 def test_historical_fx_rejects_future_unreceived_and_stale_rates() -> None:
     instant = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
-    future_book = HistoricalFXBook([
-        _fx_point("USD", "JPY", 150.0, received_delay=1),
-        FXRatePoint("USD", "JPY", 155.0, instant + timedelta(minutes=1), instant + timedelta(minutes=1)),
-    ])
+    future_book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0, received_delay=1),
+            FXRatePoint("USD", "JPY", 155.0, instant + timedelta(minutes=1), instant + timedelta(minutes=1)),
+        ]
+    )
     with pytest.raises(FXConversionError):
         future_book.convert(100.0, "JPY", "USD", as_of=instant, max_age=timedelta(minutes=5))
     stale_book = HistoricalFXBook([_fx_point("USD", "JPY", 150.0, minutes_ago=30)])
@@ -627,7 +637,9 @@ def test_historical_fx_rejects_future_unreceived_and_stale_rates() -> None:
 
 def test_historical_fx_same_currency_is_identity() -> None:
     amount, detail = HistoricalFXBook([]).convert(
-        12.5, "USD", "USD",
+        12.5,
+        "USD",
+        "USD",
         as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
         max_age=timedelta(minutes=1),
     )
