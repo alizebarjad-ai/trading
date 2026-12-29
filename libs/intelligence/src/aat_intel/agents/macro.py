@@ -16,8 +16,8 @@ Model (`macro_fred:v1`):
 
 from __future__ import annotations
 
-from datetime import date, timedelta
 import math
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -27,8 +27,8 @@ from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.0.0"
-MODEL_REF = "macro_fred:v1"
+AGENT_VERSION = "1.1.0"
+MODEL_REF = "macro_fred_asset_context:v2"
 RELEASE_KIND = "fred_series"
 REQUIRED_SERIES = ("FEDFUNDS", "CPIAUCSL", "UNRATE")
 REQUIRED_CURVE = ("T10Y2Y", "DGS10")
@@ -145,12 +145,17 @@ def compute_asset_context(
                 coverage += 1
                 scale = 0.5 if name == "real_yield_20d_change" else max(abs(delta), 1.0)
                 score += weight * math.tanh(delta / scale)
-        bias = "bullish" if score >= 0.15 else "bearish" if score <= -0.15 else "neutral"
+        bias = (
+            "insufficient_data" if coverage < 3
+            else "bullish" if score >= 0.15
+            else "bearish" if score <= -0.15
+            else "neutral"
+        )
         context = {
             "symbol": symbol,
             "method": "gold_macro_drivers:v1",
             "bias": bias,
-            "context_score": round(max(-1.0, min(1.0, score)), 4) if coverage else None,
+            "context_score": round(max(-1.0, min(1.0, score)), 4) if coverage == 3 else None,
             "coverage": coverage,
             "coverage_required": 3,
             "drivers": drivers,
