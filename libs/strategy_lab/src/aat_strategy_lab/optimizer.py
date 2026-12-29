@@ -12,6 +12,7 @@ from aat_strategy_lab.blocks import PARAM_RANGES
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.engine import run_backtest
 from aat_strategy_lab.generator import validate_params
+from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ def optimize_params(
     seed: int = 42,
     initial_equity: float = 10000.0,
     strategy_family: str | None = None,
+    market_context: BacktestMarketContext | None = None,
 ) -> OptimizeResult:
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(
@@ -65,7 +67,9 @@ def optimize_params(
         params = suggest_params(trial, template)
         if strategy_family is not None:
             params["strategy_family"] = strategy_family
-        result = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
+        result = run_backtest(
+            bars_by_symbol, source, params, cost_model, initial_equity=initial_equity, market_context=market_context
+        )
         m = result.metrics
         sharpe = float(m.get("sharpe", 0.0))
         max_dd = float(m.get("max_drawdown", 0.0))
