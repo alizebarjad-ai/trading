@@ -68,7 +68,6 @@ class ScriptedAdapter:
         self.venue_positions: tuple[VenuePositionView, ...] = ()
         self.venue_history: dict[str, VenueOrderView] = {}
         self.execution_history: dict[str, tuple[VenueFill, ...]] = {}
-        self._sequence = 0
 
     def submit(self, request: OrderRequest, *, now: datetime) -> VenueAck:
         del now
