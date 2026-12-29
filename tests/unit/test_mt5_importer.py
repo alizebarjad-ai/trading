@@ -76,6 +76,7 @@ def make_report() -> dict[str, Any]:
             "company": "Forexer Limited",
             "server": "FOREXer-Server",
             "trade_mode_name": "ACCOUNT_TRADE_MODE_REAL",
+            "trade_allowed": True,
             "trade_expert": False,
         },
         "symbols": symbols,
