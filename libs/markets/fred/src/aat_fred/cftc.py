@@ -1,4 +1,4 @@
-"""CFTC Disaggregated Futures-Only gold COT ingestion.
+"""CFTC Disaggregated Combined gold COT ingestion (futures and options).
 
 The public Socrata dataset reports positions as of Tuesday and is normally
 published Friday. The published timestamp is conservatively estimated as
@@ -22,7 +22,7 @@ import httpx
 from aat_data.canonical import to_utc
 from sqlalchemy import Engine, text
 
-DATASET_ID = "72hh-3qpy"
+DATASET_ID = "kh3c-gbw2"
 GOLD_CONTRACT_CODE = "088691"
 BASE_URL = f"https://publicreporting.cftc.gov/resource/{DATASET_ID}.json"
 RELEASE_KIND = "cftc_gold_cot"
