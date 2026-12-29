@@ -106,11 +106,23 @@ STATEMENTS: list[str] = [
     CREATE INDEX ix_instrument_costs_asof
       ON market_data.instrument_costs (instrument_id, source, effective_from DESC, received_at DESC)
     """,
+    """
+    ALTER TABLE market_data.instruments
+      DROP CONSTRAINT instruments_asset_class_check,
+      ADD CONSTRAINT instruments_asset_class_check
+        CHECK (asset_class IN ('forex', 'equity', 'etf', 'crypto', 'gold'))
+    """,
 ]
 
 DOWNGRADE: list[str] = [
     "DROP TABLE IF EXISTS market_data.instrument_costs",
     "DROP TABLE IF EXISTS market_data.instrument_specs",
+    """
+    ALTER TABLE market_data.instruments
+      DROP CONSTRAINT instruments_asset_class_check,
+      ADD CONSTRAINT instruments_asset_class_check
+        CHECK (asset_class IN ('forex', 'equity', 'etf', 'crypto'))
+    """,
 ]
 
 
