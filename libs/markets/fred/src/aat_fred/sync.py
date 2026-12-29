@@ -93,7 +93,6 @@ def sync_series(
             ).all()
         }
         rows: list[dict[str, Any]] = []
-        eligible_observations = 0
         duplicates = 0
         for obs in observations:
             if vintage_mode:
@@ -109,7 +108,6 @@ def sync_series(
                 vintage = None
             if published_at > now_utc:
                 continue  # not yet published / observation day not over
-            eligible_observations += 1
             chash = _content_hash(series_id, day.isoformat(), value, vintage)
             if chash in existing:
                 duplicates += 1
