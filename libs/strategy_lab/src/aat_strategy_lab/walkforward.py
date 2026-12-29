@@ -139,7 +139,12 @@ def run_walk_forward(
         )
         # Validation: parameter selection / overfit prevention (no optimization on test).
         val_result = run_backtest(
-            validation.bars_by_symbol, source, opt.best_params, cost_model, initial_equity=initial_equity, market_context=market_context
+            validation.bars_by_symbol,
+            source,
+            opt.best_params,
+            cost_model,
+            initial_equity=initial_equity,
+            market_context=market_context,
         )
         train_result = run_backtest(
             train.bars_by_symbol,
