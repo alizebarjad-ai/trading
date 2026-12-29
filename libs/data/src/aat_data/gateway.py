@@ -102,6 +102,57 @@ class Spread:
     version: int | None = None
 
 
+@dataclass(frozen=True)
+class InstrumentSpecification:
+    """Versioned broker contract specification visible at a point in time."""
+    spec_id: str
+    instrument_id: str
+    source: str
+    effective_from: datetime
+    effective_to: datetime | None
+    observed_at: datetime
+    received_at: datetime
+    digits: int | None
+    point: Decimal | None
+    tick_size: Decimal
+    tick_value_profit: Decimal | None
+    tick_value_loss: Decimal | None
+    volume_min: Decimal | None
+    volume_max: Decimal | None
+    volume_step: Decimal
+    stops_level: int | None
+    freeze_level: int | None
+    trade_calc_mode: str | None
+    base_currency: str | None
+    profit_currency: str | None
+    margin_currency: str | None
+    contract_size: Decimal
+    verified: bool
+    raw_spec: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class InstrumentTradingCosts:
+    """Versioned broker commissions and financing; unknown values stay None."""
+    cost_id: str
+    instrument_id: str
+    source: str
+    effective_from: datetime
+    effective_to: datetime | None
+    observed_at: datetime
+    received_at: datetime
+    commission_value: Decimal | None
+    commission_currency: str | None
+    commission_basis: str | None
+    commission_side: str | None
+    swap_long: Decimal | None
+    swap_short: Decimal | None
+    swap_mode: str | None
+    triple_swap_day: int | None
+    verified: bool
+    raw_costs: dict[str, Any]
+
+
 class DataGateway:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
@@ -305,6 +356,80 @@ class DataGateway:
                 .all()
             )
         return [self._to_instrument(r) for r in rows]
+
+    def get_instrument_specification(
+        self, *, instrument_id: str, source: str, as_of: datetime
+    ) -> InstrumentSpecification | None:
+        """Return the newest effective broker specification known by as_of."""
+        as_of_utc = to_utc(as_of)
+        sql = (
+            "SELECT * FROM market_data.instrument_specs "
+            "WHERE instrument_id = :i AND lower(source) = :source "
+            "AND effective_from <= :as_of AND (effective_to IS NULL OR effective_to > :as_of) "
+            "AND received_at <= :as_of "
+            "ORDER BY effective_from DESC, received_at DESC LIMIT 1"
+        )
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(sql),
+                {"i": instrument_id, "source": source.strip().lower(), "as_of": as_of_utc},
+            ).mappings().first()
+        if row is None:
+            return None
+        return InstrumentSpecification(
+            spec_id=str(row["spec_id"]), instrument_id=str(row["instrument_id"]),
+            source=str(row["source"]), effective_from=to_utc(row["effective_from"]),
+            effective_to=to_utc(row["effective_to"]) if row["effective_to"] is not None else None,
+            observed_at=to_utc(row["observed_at"]), received_at=to_utc(row["received_at"]),
+            digits=int(row["digits"]) if row["digits"] is not None else None,
+            point=Decimal(str(row["point"])) if row["point"] is not None else None,
+            tick_size=Decimal(str(row["tick_size"])),
+            tick_value_profit=Decimal(str(row["tick_value_profit"])) if row["tick_value_profit"] is not None else None,
+            tick_value_loss=Decimal(str(row["tick_value_loss"])) if row["tick_value_loss"] is not None else None,
+            volume_min=Decimal(str(row["volume_min"])) if row["volume_min"] is not None else None,
+            volume_max=Decimal(str(row["volume_max"])) if row["volume_max"] is not None else None,
+            volume_step=Decimal(str(row["volume_step"])), 
+            stops_level=int(row["stops_level"]) if row["stops_level"] is not None else None,
+            freeze_level=int(row["freeze_level"]) if row["freeze_level"] is not None else None,
+            trade_calc_mode=row["trade_calc_mode"], base_currency=row["base_currency"],
+            profit_currency=row["profit_currency"], margin_currency=row["margin_currency"],
+            contract_size=Decimal(str(row["contract_size"])), verified=bool(row["verified"]),
+            raw_spec=dict(row["raw_spec"] or {}),
+        )
+
+    def get_instrument_trading_costs(
+        self, *, instrument_id: str, source: str, as_of: datetime
+    ) -> InstrumentTradingCosts | None:
+        """Return effective broker costs known by as_of; NULL means unknown."""
+        as_of_utc = to_utc(as_of)
+        sql = (
+            "SELECT * FROM market_data.instrument_costs "
+            "WHERE instrument_id = :i AND lower(source) = :source "
+            "AND effective_from <= :as_of AND (effective_to IS NULL OR effective_to > :as_of) "
+            "AND received_at <= :as_of "
+            "ORDER BY effective_from DESC, received_at DESC LIMIT 1"
+        )
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(sql),
+                {"i": instrument_id, "source": source.strip().lower(), "as_of": as_of_utc},
+            ).mappings().first()
+        if row is None:
+            return None
+        return InstrumentTradingCosts(
+            cost_id=str(row["cost_id"]), instrument_id=str(row["instrument_id"]),
+            source=str(row["source"]), effective_from=to_utc(row["effective_from"]),
+            effective_to=to_utc(row["effective_to"]) if row["effective_to"] is not None else None,
+            observed_at=to_utc(row["observed_at"]), received_at=to_utc(row["received_at"]),
+            commission_value=Decimal(str(row["commission_value"])) if row["commission_value"] is not None else None,
+            commission_currency=row["commission_currency"], commission_basis=row["commission_basis"],
+            commission_side=row["commission_side"],
+            swap_long=Decimal(str(row["swap_long"])) if row["swap_long"] is not None else None,
+            swap_short=Decimal(str(row["swap_short"])) if row["swap_short"] is not None else None,
+            swap_mode=row["swap_mode"],
+            triple_swap_day=int(row["triple_swap_day"]) if row["triple_swap_day"] is not None else None,
+            verified=bool(row["verified"]), raw_costs=dict(row["raw_costs"] or {}),
+        )
 
     def get_fx_rate_observations(
         self,
