@@ -310,15 +310,15 @@ def build_market_context_from_gateway(
                     else float(raw_model.get("max_volume", model.max_volume))
                 )
                 if broker_spec is not None:
-                    for field, configured, expected in (
+                    for volume_field, configured_volume, expected_volume in (
                         ("min_volume", raw_model.get("min_volume"), model_min_volume),
                         ("max_volume", raw_model.get("max_volume"), model_max_volume),
                     ):
-                        if configured is not None and not math.isclose(
-                            float(configured), expected, rel_tol=1e-9
+                        if configured_volume is not None and not math.isclose(
+                            float(configured_volume), expected_volume, rel_tol=1e-9
                         ):
                             raise MarketContextConfigError(
-                                f"cost model {field} conflicts with broker specification for {symbol}"
+                                f"cost model {volume_field} conflicts with broker specification for {symbol}"
                             )
                 model = replace(
                     model,
@@ -337,7 +337,7 @@ def build_market_context_from_gateway(
                     raise MarketContextConfigError(f"invalid broker contract_size for {venue}/{symbol}")
                 if not math.isfinite(spec_volume_step) or spec_volume_step <= 0:
                     raise MarketContextConfigError(f"invalid broker volume_step for {venue}/{symbol}")
-                for field, configured, expected in (
+                for spec_field, configured_value, expected_value in (
                     ("contract_size", raw_model.get("contract_size"), spec_contract_size),
                     ("lot_step", raw_model.get("lot_step"), spec_volume_step),
                     (
@@ -352,12 +352,12 @@ def build_market_context_from_gateway(
                     ),
                 ):
                     if (
-                        configured is not None
-                        and expected is not None
-                        and not math.isclose(float(configured), expected, rel_tol=1e-9)
+                        configured_value is not None
+                        and expected_value is not None
+                        and not math.isclose(float(configured_value), expected_value, rel_tol=1e-9)
                     ):
                         raise MarketContextConfigError(
-                            f"cost model {field} conflicts with broker specification for {symbol}"
+                            f"cost model {spec_field} conflicts with broker specification for {symbol}"
                         )
                 model = replace(
                     model,
