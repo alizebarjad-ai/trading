@@ -67,6 +67,18 @@ def _report_date(raw: str) -> date:
         raise CFTCError(f"invalid CFTC report date: {raw!r}") from exc
 
 
+def _conservative_publication_time(report_day: date) -> datetime:
+    """Use the first Saturday 00:00 UTC after the report date as a safe proxy."""
+    days_until_saturday = (5 - report_day.weekday()) % 7
+    if days_until_saturday == 0:
+        days_until_saturday = 7
+    return datetime.combine(
+        report_day + timedelta(days=days_until_saturday),
+        time.min,
+        tzinfo=UTC,
+    )
+
+
 def parse_gold_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Validate CFTC gold rows and normalize the fields used by the agent."""
     parsed: list[dict[str, Any]] = []
@@ -149,9 +161,10 @@ def sync_gold_cot(
     with engine.begin() as conn:
         for row in rows:
             report_day = date.fromisoformat(row["report_date"])
-            # Tuesday position date + 4 days = Saturday 00:00 UTC, safely after
-            # the standard Friday CFTC publication window.
-            published_at = datetime.combine(report_day + timedelta(days=4), time.min, tzinfo=UTC)
+            # The report date can shift around US holidays. The next Saturday
+            # 00:00 UTC is a conservative availability proxy after the normal
+            # Friday publication window.
+            published_at = _conservative_publication_time(report_day)
             if published_at > now_utc:
                 continue
             digest = hashlib.sha256(
