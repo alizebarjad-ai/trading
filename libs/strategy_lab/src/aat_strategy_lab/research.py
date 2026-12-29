@@ -318,6 +318,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         data_version=oos_ds.data_version,
         strategy_id=strategy_id,
         version=version,
+        market_context=config.market_context,
     )
     if config.persist:
         transition(
