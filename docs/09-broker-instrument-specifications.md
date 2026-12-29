@@ -98,10 +98,14 @@ Backtests using static spread assumptions must identify that limitation.
 
 1. Back up the local database.
 2. Apply Alembic migration `0019_broker_instrument_specs`.
-3. Import the MT5 export as a versioned observation, preserving raw source
-   fields and its observation/receipt timestamps.
-4. Keep commission and swap unknown until broker documentation or actual
-   demo execution evidence resolves them.
+3. Import the MT5 export after the migration:
+   `py -m uv run --python 3.13 python tools/mt5/import_specs.py --input <path-to-forexer-mt5-specs.json>`
+   The importer reads `DATABASE_URL`, uses the explicit symbol mapping in
+   `tools/mt5/forexer-instrument-map.json`, and writes all four symbols in one
+   transaction. It creates Forexer instrument identities without overwriting
+   Yahoo rows or importing the live quote as historical spread.
+4. Keep commission unknown and financing unverified until broker documentation
+   or actual demo execution evidence resolves the terms.
 5. Collect timestamped bid/ask observations into `market_data.spreads`.
 6. Enable broker-specific research only after exact venue selection, effective
    specification coverage, historical FX coverage, and explicit cost coverage
