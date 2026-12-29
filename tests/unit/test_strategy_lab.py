@@ -669,7 +669,6 @@ def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
         resolve_instrument_cost_model(models, venue="forexer", symbol="GBPUSD")
 
 
-
 def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() -> None:
     first = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
     second = first + timedelta(hours=1)
@@ -682,11 +681,7 @@ def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() ->
         slippage_k_sqrt=0.0,
     )
     context = BacktestMarketContext(
-        instruments={
-            "EURJPY": InstrumentMarketSpec(
-                symbol="EURJPY", venue="Forexer", quote_currency="JPY"
-            )
-        },
+        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="Forexer", quote_currency="JPY")},
         cost_models={("forexer", "eurjpy"): model},
         fx_book=HistoricalFXBook(
             [
@@ -720,9 +715,7 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
             )
         },
         cost_models={("forexer", "eurjpy"): model},
-        fx_book=HistoricalFXBook(
-            [FXRatePoint("USD", "JPY", 150.0, instant - timedelta(hours=3), instant)]
-        ),
+        fx_book=HistoricalFXBook([FXRatePoint("USD", "JPY", 150.0, instant - timedelta(hours=3), instant)]),
         account_currency="USD",
         max_fx_age=timedelta(minutes=30),
     )
@@ -763,12 +756,8 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
     )
     context = BacktestMarketContext(
         instruments={
-            "EURJPY": InstrumentMarketSpec(
-                symbol="EURJPY", venue="test", quote_currency="JPY"
-            ),
-            "GBPJPY": InstrumentMarketSpec(
-                symbol="GBPJPY", venue="test", quote_currency="JPY"
-            ),
+            "EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="test", quote_currency="JPY"),
+            "GBPJPY": InstrumentMarketSpec(symbol="GBPJPY", venue="test", quote_currency="JPY"),
         },
         cost_models={("test", "EURJPY"): model, ("test", "GBPJPY"): second_model},
         fx_book=HistoricalFXBook(
