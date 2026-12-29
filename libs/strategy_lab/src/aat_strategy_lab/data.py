@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from aat_data.canonical import Bar, bars_data_version, to_utc
-from aat_data.gateway import DataGateway
+from aat_data.gateway import DataGateway, Instrument
 from sqlalchemy import Engine
 
 
@@ -78,7 +78,7 @@ def load_dataset(
     Yahoo reference candles can never be selected for a Forexer execution model.
     """
     gateway = DataGateway(engine)
-    instruments_by_symbol: dict[str, list[object]] = defaultdict(list)
+    instruments_by_symbol: dict[str, list[Instrument]] = defaultdict(list)
     for instrument in gateway.list_instruments():
         instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
     venue_overrides = {
