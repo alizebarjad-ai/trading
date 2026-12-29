@@ -71,8 +71,7 @@ def resolve_dataset_instruments(
     for instrument in available:
         matches.setdefault(instrument.symbol.strip().upper(), []).append(instrument)
     selectors = {
-        symbol.strip().upper(): venue.strip().lower()
-        for symbol, venue in (venues_by_symbol or {}).items()
+        symbol.strip().upper(): venue.strip().lower() for symbol, venue in (venues_by_symbol or {}).items()
     }
     requested = {symbol.strip().upper() for symbol in symbols}
     unknown_selectors = sorted(set(selectors) - requested)
@@ -86,13 +85,9 @@ def resolve_dataset_instruments(
             raise ValueError(f"instrument not seeded: {symbol}")
         selected_venue = selectors.get(key)
         if selected_venue is not None:
-            candidates = [
-                item for item in candidates if item.venue.strip().lower() == selected_venue
-            ]
+            candidates = [item for item in candidates if item.venue.strip().lower() == selected_venue]
             if not candidates:
-                raise ValueError(
-                    f"data venue {selected_venue!r} has no instrument for {symbol}"
-                )
+                raise ValueError(f"data venue {selected_venue!r} has no instrument for {symbol}")
         if len(candidates) != 1:
             venues = sorted(item.venue for item in candidates)
             raise ValueError(
