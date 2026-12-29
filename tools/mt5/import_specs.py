@@ -116,8 +116,10 @@ def prepare_report(report: dict[str, Any]) -> list[PreparedInstrument]:
     generated_at = _timestamp(report.get("generated_at"), "generated_at")
     symbols = report.get("symbols")
     unresolved = report.get("unresolved_symbols")
-    if not isinstance(symbols, dict) or unresolved != []:
-        raise ImportValidationError("all requested symbols must resolve without ambiguity")
+    if not isinstance(symbols, dict) or set(symbols) != set(SYMBOL_MAP) or unresolved != []:
+        raise ImportValidationError("all four required symbols must resolve without ambiguity")
+    if account.get("trade_allowed") is not True:
+        raise ImportValidationError("broker account does not report trading permission; refusing unexpected account state")
     prepared: list[PreparedInstrument] = []
     for requested, (symbol, asset_class, base_ccy, quote_ccy) in SYMBOL_MAP.items():
         raw = symbols.get(requested)
@@ -137,7 +139,13 @@ def prepare_report(report: dict[str, Any]) -> list[PreparedInstrument]:
         assert bid is not None and ask is not None
         if ask < bid:
             raise ImportValidationError(f"{requested}: ask is below bid")
-        tick_at = _epoch_timestamp(tick.get("time_msc", tick.get("time")), f"{requested}.tick time") if tick.get("time_msc") is None else datetime.fromtimestamp(float(tick["time_msc"]) / 1000, tz=UTC)
+        time_msc = tick.get("time_msc")
+        if time_msc is not None:
+            if isinstance(time_msc, bool) or not isinstance(time_msc, int | float) or not math.isfinite(float(time_msc)):
+                raise ImportValidationError(f"{requested}.tick time_msc must be a finite Unix timestamp")
+            tick_at = datetime.fromtimestamp(float(time_msc) / 1000, tz=UTC)
+        else:
+            tick_at = _epoch_timestamp(tick.get("time"), f"{requested}.tick time")
         if tick_at > generated_at:
             raise ImportValidationError(f"{requested}: tick timestamp is later than report generation")
         point = _decimal(raw.get("point"), f"{requested}.point", positive=True)
@@ -157,6 +165,10 @@ def prepare_report(report: dict[str, Any]) -> list[PreparedInstrument]:
         digits = raw.get("digits")
         if isinstance(digits, bool) or not isinstance(digits, int) or digits < 0:
             raise ImportValidationError(f"{requested}: digits must be a non-negative integer")
+        tick_profit = _decimal(raw.get("trade_tick_value_profit"), f"{requested}.tick_value_profit", nullable=True)
+        tick_loss = _decimal(raw.get("trade_tick_value_loss"), f"{requested}.tick_value_loss", nullable=True)
+        if (tick_profit is not None and tick_profit < 0) or (tick_loss is not None and tick_loss < 0):
+            raise ImportValidationError(f"{requested}: tick values cannot be negative")
         if raw.get("swap_mode_name") != "SYMBOL_SWAP_MODE_DISABLED":
             raise ImportValidationError(
                 f"{requested}: swap mode is not disabled; cost treatment requires explicit review"
@@ -176,8 +188,8 @@ def prepare_report(report: dict[str, Any]) -> list[PreparedInstrument]:
                 max_volume=max_volume,
                 digits=digits,
                 point=point,
-                tick_value_profit=_decimal(raw.get("trade_tick_value_profit"), f"{requested}.tick_value_profit", nullable=True),
-                tick_value_loss=_decimal(raw.get("trade_tick_value_loss"), f"{requested}.tick_value_loss", nullable=True),
+                tick_value_profit=tick_profit,
+                tick_value_loss=tick_loss,
                 stops_level=int(raw["trade_stops_level"]) if raw.get("trade_stops_level") is not None else None,
                 freeze_level=int(raw["trade_freeze_level"]) if raw.get("trade_freeze_level") is not None else None,
                 trade_calc_mode=raw.get("trade_calc_mode_name"),
