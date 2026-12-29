@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
-from dataclasses import replace
 import os
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
