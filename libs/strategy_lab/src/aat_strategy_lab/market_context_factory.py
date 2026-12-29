@@ -50,24 +50,48 @@ def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) 
     return int(timestamp) % interval == 0 and timestamp + interval <= as_of_timestamp
 
 
-def _instrument_map(gateway: DataGateway, symbols: tuple[str, ...]) -> dict[str, Instrument]:
+def _instrument_map(
+    gateway: DataGateway,
+    symbols: tuple[str, ...],
+    venue_by_symbol: dict[str, str] | None = None,
+) -> dict[str, Instrument]:
     all_instruments = gateway.list_instruments()
     matches: dict[str, list[Instrument]] = {}
     for item in all_instruments:
-        matches.setdefault(item.symbol, []).append(item)
-    missing = sorted(set(symbols) - set(matches))
+        matches.setdefault(item.symbol.strip().upper(), []).append(item)
+    requested = {symbol.strip().upper() for symbol in symbols}
+    missing = sorted(requested - set(matches))
     if missing:
         raise MarketContextConfigError(f"requested instruments are not seeded: {missing}")
-    ambiguous = {
-        symbol: [item.venue for item in matches[symbol]]
-        for symbol in symbols
-        if len(matches[symbol]) != 1
-    }
-    if ambiguous:
+
+    selectors = {key.strip().upper(): value.strip().lower() for key, value in (venue_by_symbol or {}).items()}
+    unknown_selectors = sorted(set(selectors) - requested)
+    if unknown_selectors:
         raise MarketContextConfigError(
-            f"requested symbols map to multiple venues; specify a unique symbol: {ambiguous}"
+            f"instrument_venues contains symbols not requested in this run: {unknown_selectors}"
         )
-    return {symbol: matches[symbol][0] for symbol in symbols}
+
+    selected: dict[str, Instrument] = {}
+    unresolved: dict[str, list[str]] = {}
+    for symbol in requested:
+        candidates = matches[symbol]
+        requested_venue = selectors.get(symbol)
+        if requested_venue:
+            candidates = [item for item in candidates if item.venue.strip().lower() == requested_venue]
+            if not candidates:
+                raise MarketContextConfigError(
+                    f"instrument_venues selects missing venue={requested_venue} for symbol={symbol}"
+                )
+        if len(candidates) != 1:
+            unresolved[symbol] = sorted(item.venue for item in candidates)
+            continue
+        selected[symbol] = candidates[0]
+    if unresolved:
+        raise MarketContextConfigError(
+            "requested symbols resolve to multiple venues; add explicit instrument_venues selectors: "
+            f"{unresolved}"
+        )
+    return {symbol: selected[symbol] for symbol in requested}
 
 
 def build_market_context_from_gateway(
@@ -110,7 +134,13 @@ def build_market_context_from_gateway(
     if any(not venue for venue in fx_venues) or len(set(fx_venues)) != len(fx_venues):
         raise MarketContextConfigError("fx_venues must contain unique, non-empty venue names")
 
-    instruments = _instrument_map(gateway, symbols)
+    raw_instrument_venues = config.get("instrument_venues", {})
+    if not isinstance(raw_instrument_venues, dict) or any(
+        not isinstance(key, str) or not isinstance(value, str) or not key.strip() or not value.strip()
+        for key, value in raw_instrument_venues.items()
+    ):
+        raise MarketContextConfigError("instrument_venues must map requested symbols to non-empty venue names")
+    instruments = _instrument_map(gateway, symbols, raw_instrument_venues)
     specs: dict[str, InstrumentMarketSpec] = {}
     for symbol, instrument in instruments.items():
         base = (instrument.base_ccy or "").strip().upper()
