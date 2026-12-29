@@ -90,7 +90,9 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
         symbol_select=select_symbol,
         symbol_info=lambda name: symbol._replace(select=selection[name]),
         symbol_info_tick=lambda _name: tick,
-        account_info=lambda: Account(12345678, "Forexer-Server", "Forexer", "USD", 100, 0, 2, True, True, 200),
+        account_info=lambda: Account(
+            12345678, "Forexer-Server", "Forexer", "USD", 100, 0, 2, True, True, 200
+        ),
         terminal_info=lambda: Terminal("MetaTrader 5", "MetaQuotes", 5000, True, True, False),
         version=lambda: (5, 0, 5000),
         last_error=lambda: (0, "ok"),
