@@ -366,6 +366,11 @@ def run_backtest(
     symbols = sorted(symbol for symbol, bars in bars_by_symbol.items() if bars)
     if not symbols:
         raise ValueError("no bars in dataset")
+    if market_context is not None and fx_rate is not None:
+        raise ValueError("provide either market_context or fx_rate, not both")
+    if market_context is not None and set(symbols) - set(market_context.instruments):
+        missing = sorted(set(symbols) - set(market_context.instruments))
+        raise ValueError(f"market context is missing instruments: {missing}")
     if cost_model.asset_class.lower() == "forex" and fx_rate is None and market_context is None:
         raise ValueError(
             "forex backtests require an explicit quote-to-account FX conversion rate; "
@@ -396,6 +401,8 @@ def run_backtest(
     for symbol in symbols:
         strategy = instantiate_strategy(strategy_code, params)
         sym_cost = market_context.cost_for(symbol) if market_context else cost_model
+        if sym_cost.asset_class.lower() != cost_model.asset_class.lower():
+            raise ValueError(f"cost model asset class mismatch for {symbol}")
         if market_context is not None:
             sym_fx = market_context.fx_rate_for(symbol, as_of=bars_by_symbol[symbol][0].ts)
         elif isinstance(fx_rate, dict):
