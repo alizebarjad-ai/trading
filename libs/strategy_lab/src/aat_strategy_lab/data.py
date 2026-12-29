@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -67,9 +69,22 @@ def load_dataset(
     timeframe: str,
     as_of: datetime,
     start: datetime | None = None,
+    venue_by_symbol: Mapping[str, str] | None = None,
 ) -> Dataset:
+    """Load one venue-specific instrument per symbol without ambiguous fallback.
+
+    When a symbol exists at multiple venues, callers must supply its exact venue.
+    Forex research passes the venue already bound into BacktestMarketContext so
+    Yahoo reference candles can never be selected for a Forexer execution model.
+    """
     gateway = DataGateway(engine)
-    instruments = {inst.symbol: inst for inst in gateway.list_instruments()}
+    instruments_by_symbol: dict[str, list[object]] = defaultdict(list)
+    for instrument in gateway.list_instruments():
+        instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
+    venue_overrides = {
+        symbol.strip().upper(): venue.strip().lower()
+        for symbol, venue in (venue_by_symbol or {}).items()
+    }
     as_of_utc = to_utc(as_of)
     bars_by_symbol: dict[str, list[Bar]] = {}
     asset_class = ""
@@ -83,9 +98,30 @@ def load_dataset(
         "incomplete_bars": 0,
     }
     for symbol in symbols:
-        inst = instruments.get(symbol)
-        if inst is None:
+        candidates = instruments_by_symbol.get(symbol.strip().upper(), [])
+        if not candidates:
             raise ValueError(f"instrument not seeded: {symbol}")
+        requested_venue = venue_overrides.get(symbol.strip().upper())
+        if requested_venue is not None:
+            matches = [
+                candidate
+                for candidate in candidates
+                if candidate.venue.strip().lower() == requested_venue
+            ]
+            if len(matches) != 1:
+                raise ValueError(
+                    f"expected one instrument for {symbol} at venue={requested_venue!r}; "
+                    f"found {len(matches)}"
+                )
+            inst = matches[0]
+        elif len(candidates) != 1:
+            venues = sorted(candidate.venue for candidate in candidates)
+            raise ValueError(
+                f"instrument {symbol} is ambiguous across venues {venues}; "
+                "supply venue_by_symbol explicitly"
+            )
+        else:
+            inst = candidates[0]
         if asset_class and inst.asset_class != asset_class:
             raise ValueError("all symbols in one lab run must share asset_class")
         asset_class = inst.asset_class
