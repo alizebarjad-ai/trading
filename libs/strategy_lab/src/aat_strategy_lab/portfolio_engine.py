@@ -277,7 +277,7 @@ def run_portfolio_backtest(
                         "notional": abs(
                             open_position.qty * mark_price_value * float(cost_by_symbol[open_symbol].contract_size) * open_fx
                         ),
-                        "open_risk": open_position.open_risk,
+                        "open_risk": open_position.open_risk * open_fx / open_position.fx_rate,
                     }
                 )
             evaluation = evaluate_backtest_entry(
