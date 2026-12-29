@@ -18,9 +18,7 @@ expected_host = os.environ.get("AAT_MIGRATION_EXPECTED_HOST", "").strip()
 expected_database = os.environ.get("AAT_MIGRATION_EXPECTED_DATABASE", "").strip()
 
 if not env_url:
-    raise RuntimeError(
-        "AAT_MIGRATION_DATABASE_URL is required; refusing to use an implicit alembic.ini URL."
-    )
+    raise RuntimeError("AAT_MIGRATION_DATABASE_URL is required; refusing to use an implicit alembic.ini URL.")
 if not expected_host or not expected_database:
     raise RuntimeError(
         "AAT_MIGRATION_EXPECTED_HOST and AAT_MIGRATION_EXPECTED_DATABASE are required "
