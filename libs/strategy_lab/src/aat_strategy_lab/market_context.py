@@ -3,6 +3,7 @@
 The context binds per-instrument costs and broker contract metadata to one
 historical FX book. It deliberately has no generic cost or FX fallback.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -40,8 +41,16 @@ class InstrumentMarketSpec:
     def __post_init__(self) -> None:
         if not self.symbol.strip() or not self.venue.strip() or not self.quote_currency.strip():
             raise ValueError("instrument symbol, venue and quote_currency are required")
-        for name in ("contract_size", "tick_size", "point", "tick_value_profit", "tick_value_loss",
-                     "min_volume", "max_volume", "volume_step"):
+        for name in (
+            "contract_size",
+            "tick_size",
+            "point",
+            "tick_value_profit",
+            "tick_value_loss",
+            "min_volume",
+            "max_volume",
+            "volume_step",
+        ):
             value = getattr(self, name)
             if value is not None and value <= 0:
                 raise ValueError(f"{name} must be positive when supplied")
