@@ -106,7 +106,9 @@ class HistoricalFXBook:
         for edges in graph.values():
             edges.sort(key=lambda item: item[0])
 
-        queue = deque([(source, 1.0, (source,), ())])
+        queue: deque[tuple[str, float, tuple[str, ...], tuple[datetime, ...]]] = deque(
+            [(source, 1.0, (source,), ())]
+        )
         visited = {source}
         while queue:
             currency, accumulated, path, stamps = queue.popleft()
