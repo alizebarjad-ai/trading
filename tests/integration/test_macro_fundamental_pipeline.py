@@ -103,12 +103,12 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     assert len(visible) == 23
     assert all(r.instrument_id is None and r.source == "fred" for r in visible)
     assert all(r.published_at <= AS_OF for r in visible)
-    # an observation is not visible before the day after its observation date
+    # monthly FEDFUNDS observations use the conservative 45-day fallback publication lag
     from datetime import date
 
     oldest = visible[0]
     obs_day = date.fromisoformat(str(oldest.payload["observation_date"]))
-    assert oldest.published_at.date() == obs_day + timedelta(days=1)
+    assert oldest.published_at.date() == obs_day + timedelta(days=45)
     # Simulate real-time arrival (received_at = published_at) and check the
     # publication-time filter: the newest observation is not visible 1 minute early.
     with engine.begin() as conn:
