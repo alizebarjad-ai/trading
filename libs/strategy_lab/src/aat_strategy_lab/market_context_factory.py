@@ -36,9 +36,9 @@ def _load_config(value: Path | str | dict[str, Any]) -> dict[str, Any]:
 
 def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) -> bool:
     unit = timeframe[-1:].lower()
-    if unit not in {"m", "h"} or not timeframe[:-1].isdigit():
+    if unit not in {"m", "h", "d"} or not timeframe[:-1].isdigit():
         return True
-    interval = int(timeframe[:-1]) * (60 if unit == "m" else 3600)
+    interval = int(timeframe[:-1]) * ({"m": 60, "h": 3600, "d": 86400}[unit])
     if interval <= 0:
         raise MarketContextConfigError(f"invalid FX timeframe: {timeframe}")
     if as_of.tzinfo is None or observation.timestamp.tzinfo is None:
@@ -189,6 +189,25 @@ def build_market_context_from_gateway(
         account_currency=account_currency,
         max_fx_age=timedelta(seconds=float(max_age_seconds)),
     )
+    for symbol, instrument in instruments.items():
+        quote = specs[symbol].quote_currency
+        if quote == account_currency:
+            continue
+        bars = gateway.get_bars(
+            instrument_id=instrument.instrument_id,
+            timeframe=timeframe,
+            as_of=as_of,
+        )
+        if not bars:
+            raise MarketContextConfigError(f"no historical bars available to validate FX coverage for {symbol}")
+        first_event = min(bar.ts for bar in bars)
+        try:
+            context.fx_rate_for(symbol, as_of=first_event)
+        except ValueError as exc:
+            raise MarketContextConfigError(
+                f"no fresh point-in-time FX conversion for {symbol} at first market event "
+                f"{first_event.isoformat()}: {exc}"
+            ) from exc
     return context
 
 
