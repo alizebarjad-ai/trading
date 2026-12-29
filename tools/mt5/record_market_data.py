@@ -52,7 +52,6 @@ def normalize_tick(tick: Any, *, received_at: datetime) -> dict[str, Any] | None
         "ask": Decimal(str(ask)),
         "spread_bps": Decimal(str((ask - bid) / midpoint * 10000.0)),
         "received_at": received_at,
-        "time_msc": time_msc,
     }
 
 
@@ -79,6 +78,9 @@ def persist_ticks(engine: Any, instrument_id: str, observations: list[dict[str, 
         return 0
     inserted = 0
     with engine.begin() as conn:
+        # Serialize recorder batches so simultaneous processes cannot race the
+        # NOT EXISTS check and insert duplicate observations.
+        conn.execute(text("SELECT pg_advisory_xact_lock(724190261, 2)"))
         for item in observations:
             result = conn.execute(
                 text(
