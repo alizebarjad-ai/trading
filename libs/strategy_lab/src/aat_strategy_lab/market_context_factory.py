@@ -297,6 +297,17 @@ def build_market_context_from_gateway(
                     if broker_spec is not None and broker_spec.volume_max is not None
                     else float(raw_model.get("max_volume", model.max_volume))
                 )
+                if broker_spec is not None:
+                    for field, configured, expected in (
+                        ("min_volume", raw_model.get("min_volume"), model_min_volume),
+                        ("max_volume", raw_model.get("max_volume"), model_max_volume),
+                    ):
+                        if configured is not None and not math.isclose(
+                            float(configured), expected, rel_tol=1e-9
+                        ):
+                            raise MarketContextConfigError(
+                                f"cost model {field} conflicts with broker specification for {symbol}"
+                            )
                 model = replace(
                     model,
                     contract_size=db_contract,
