@@ -18,6 +18,7 @@ from pathlib import Path
 from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
+from aat_strategy_lab.market_context_factory import build_market_context
 from aat_strategy_lab.research import ResearchConfig, run_research_cycle
 from aat_strategy_lab.store import (
     LifecycleError,
@@ -71,10 +72,25 @@ def cmd_research(args: argparse.Namespace) -> int:
     )
     engine = _engine()
     try:
+        if args.market_config:
+            config = ResearchConfig(
+                **{
+                    **config.__dict__,
+                    "market_context": build_market_context(
+                        engine,
+                        symbols=symbols,
+                        timeframe=args.timeframe,
+                        as_of=config.as_of,
+                        config=Path(args.market_config),
+                    ),
+                }
+            )
         summary = run_research_cycle(engine, config)
     except Exception as exc:
         print(f"[FAIL] research: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
+    finally:
+        engine.dispose()
     print(json.dumps(summary, ensure_ascii=False), flush=True)
     return 0
 
@@ -119,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
     research.add_argument("--seed", type=int, default=42)
     research.add_argument("--root", default="strategies")
     research.add_argument("--reports-root", default="reports/strategy_runs")
+    research.add_argument(
+        "--market-config",
+        default=None,
+        help="JSON file with account currency, FX venue allowlist, FX timeframe and explicit per-symbol costs",
+    )
     research.add_argument(
         "--no-llm", action="store_true", help="skip the LLM Gateway and use the deterministic hypothesis"
     )
