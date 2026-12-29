@@ -79,7 +79,6 @@ def test_fx_relative_rate_context_is_explicitly_not_a_trade_signal() -> None:
     assert len(used) == 2
 
 
-
 def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
     report = Release(
         release_id=str(uuid4()),
@@ -105,7 +104,6 @@ def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
     assert context["positioning"]["managed_money_net_contracts"] == 105651
     assert context["positioning"]["is_directional_signal"] is False
     assert report in used
-
 
 
 def test_official_central_bank_feeds_are_configured_with_higher_trust() -> None:
