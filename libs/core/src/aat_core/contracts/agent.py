@@ -24,7 +24,7 @@ class InputRefs(Contract):
 
 
 class EvidenceRef(Contract):
-    kind: str  # bar, news, filing, macro_release, model
+    kind: str  # bar, news, filing, macro_release, market_positioning, model
     ref: str
     published_at: datetime | None = None
     note: str | None = Field(default=None, max_length=200)
