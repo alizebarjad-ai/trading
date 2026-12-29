@@ -105,10 +105,10 @@ def normalize(text: str) -> str:
 
 
 NEWS_QUERIES: dict[str, str] = {
-    "EUR-USD": '"EUR/USD" OR euro OR eurozone OR ECB OR "European Central Bank"',
-    "GBP-USD": '"GBP/USD" OR pound OR sterling OR "Bank of England" OR UK inflation',
-    "USD-JPY": '"USD/JPY" OR yen OR "Bank of Japan" OR BOJ OR Japan inflation',
-    "XAU-USD": 'gold OR bullion OR "XAU/USD" OR "gold price" OR "real yields" OR "central bank gold"',
+    "EUR-USD": '"EUR/USD" OR euro OR eurozone OR ECB OR "European Central Bank" OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "GBP-USD": '"GBP/USD" OR pound OR sterling OR "Bank of England" OR UK inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "USD-JPY": '"USD/JPY" OR yen OR "Bank of Japan" OR BOJ OR Japan inflation OR FOMC OR "US CPI" OR "nonfarm payrolls"',
+    "XAU-USD": 'gold OR bullion OR "XAU/USD" OR "gold price" OR "real yields" OR "central bank gold" OR "US dollar index" OR FOMC OR geopolitical',
     "BTC-USD": 'bitcoin OR BTC OR cryptocurrency',
     "ETH-USD": 'ethereum OR ETH OR cryptocurrency',
 }
