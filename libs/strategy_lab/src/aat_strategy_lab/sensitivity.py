@@ -50,7 +50,12 @@ def run_sensitivity(
     market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
     base = run_backtest(
-        bars_by_symbol, source, base_params, cost_model, initial_equity=initial_equity, market_context=market_context
+        bars_by_symbol,
+        source,
+        base_params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
     )
     base_exp = float(base.metrics["expectancy"]) if base_expectancy == 0.0 else base_expectancy
     variations: list[dict[str, Any]] = []
@@ -63,7 +68,12 @@ def run_sensitivity(
             if trial_params is None:
                 continue
             result = run_backtest(
-                bars_by_symbol, source, trial_params, cost_model, initial_equity=initial_equity, market_context=market_context
+                bars_by_symbol,
+                source,
+                trial_params,
+                cost_model,
+                initial_equity=initial_equity,
+                market_context=market_context,
             )
             exp = float(result.metrics["expectancy"])
             positive = exp > 0
