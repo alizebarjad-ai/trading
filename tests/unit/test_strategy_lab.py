@@ -748,7 +748,6 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
         missing_cost.cost_for("EURJPY")
 
 
-
 def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol_costs() -> None:
     bars = make_bars(350)
     source, params, _ = breakout_source()
