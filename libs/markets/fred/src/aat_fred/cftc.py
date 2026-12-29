@@ -35,7 +35,7 @@ FIELDS = (
     "pct_of_oi_m_money_short_all,change_in_m_money_long_all,"
     "change_in_m_money_short_all"
 )
-USER_AGENT = "AAT market research data contact@aat.local"
+USER_AGENT = "AAT trading market data research client"
 
 
 class CFTCError(RuntimeError):
@@ -88,7 +88,10 @@ def parse_gold_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         raw_date = str(row.get("report_date_as_yyyy_mm_dd") or "")
         if not raw_date:
             continue
-        report_day = _report_date(raw_date)
+        try:
+            report_day = _report_date(raw_date)
+        except CFTCError:
+            continue
         long = _number(row, "m_money_positions_long_all")
         short = _number(row, "m_money_positions_short_all")
         open_interest = _number(row, "open_interest_all")
