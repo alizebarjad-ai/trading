@@ -229,7 +229,7 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
         return 200, body
 
     res = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
-    assert res.feeds == 2
+    assert res.feeds == 5
     assert res.inserted == 1
     # Punctuation is normalized, so the second title is an exact duplicate.
     assert res.duplicates_exact == 1
