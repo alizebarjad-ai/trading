@@ -74,7 +74,7 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
         15,
         0,
         True,
-        True,
+        False,
         False,
     )
     tick = Tick(1_800_000_000, 1_800_000_000_000, 1.10000, 1.10012, 1.10010, 0, 3)
@@ -88,7 +88,7 @@ def test_export_specs_masks_account_and_marks_commission_unknown() -> None:
     fake = SimpleNamespace(
         symbols_get=lambda: [SimpleNamespace(name="EURUSD.a")],
         symbol_select=select_symbol,
-        symbol_info=lambda _name: symbol,
+        symbol_info=lambda name: symbol._replace(select=selection[name]),
         symbol_info_tick=lambda _name: tick,
         account_info=lambda: Account(12345678, "Forexer-Server", "Forexer", "USD", 100, 0, 2, True, True, 200),
         terminal_info=lambda: Terminal("MetaTrader 5", "MetaQuotes", 5000, True, True, False),
