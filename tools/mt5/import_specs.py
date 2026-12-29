@@ -182,6 +182,36 @@ def import_report(
         instrument_id = _instrument_id(
             conn, venue=venue, broker_symbol=broker_symbol, mapping=symbol_mapping, spec=raw_spec
         )
+        conn.execute(
+            text(
+                """
+                UPDATE market_data.instrument_specs
+                SET effective_to = :effective_from
+                WHERE instrument_id = :instrument_id AND source = :source
+                  AND effective_to IS NULL AND effective_from < :effective_from
+                """
+            ),
+            {
+                "instrument_id": instrument_id,
+                "source": venue,
+                "effective_from": observed_at,
+            },
+        )
+        conn.execute(
+            text(
+                """
+                UPDATE market_data.instrument_costs
+                SET effective_to = :effective_from
+                WHERE instrument_id = :instrument_id AND source = :source
+                  AND effective_to IS NULL AND effective_from < :effective_from
+                """
+            ),
+            {
+                "instrument_id": instrument_id,
+                "source": venue,
+                "effective_from": observed_at,
+            },
+        )
         spec_values = {
             "instrument_id": instrument_id,
             "source": venue,
