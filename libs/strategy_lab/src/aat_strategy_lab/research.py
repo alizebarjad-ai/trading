@@ -224,7 +224,15 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         as_of=as_of,
     )
     asset_class = dataset.asset_class
-    cost_model = load_cost_model(asset_class)
+    if asset_class.lower() == "forex":
+        if config.market_context is None:
+            raise ValueError(
+                "Forex research requires --market-config with explicit account currency, "
+                "FX venue allowlist and per-symbol cost models"
+            )
+        cost_model = config.market_context.cost_for(config.symbols[0])
+    else:
+        cost_model = load_cost_model(asset_class)
     train_ds, oos_ds = _split_is_oos(dataset)
     det_family, stats = hypothesize(train_ds)
     if config.family is not None:
