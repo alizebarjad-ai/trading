@@ -43,7 +43,6 @@ def test_parse_gold_rows_skips_incomplete_records() -> None:
     ) == []
 
 
-
 def test_cftc_publication_proxy_handles_holiday_shifted_report_day() -> None:
     assert _conservative_publication_time(date(2026, 12, 21)) == datetime(
         2026, 12, 26, 0, 0, tzinfo=UTC
