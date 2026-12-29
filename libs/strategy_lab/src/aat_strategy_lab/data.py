@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from aat_data.canonical import Bar, bars_data_version, to_utc
-from aat_data.gateway import DataGateway
+from aat_data.gateway import DataGateway, Instrument
 from sqlalchemy import Engine
 
 
@@ -70,7 +70,7 @@ def load_dataset(
     venues_by_symbol: dict[str, str] | None = None,
 ) -> Dataset:
     gateway = DataGateway(engine)
-    matches: dict[str, list[Any]] = {}
+    matches: dict[str, list[Instrument]] = {}
     for instrument in gateway.list_instruments():
         matches.setdefault(instrument.symbol.strip().upper(), []).append(instrument)
     selectors = {
@@ -81,7 +81,7 @@ def load_dataset(
     unknown_selectors = sorted(set(selectors) - requested)
     if unknown_selectors:
         raise ValueError(f"data_venues contains symbols not requested: {unknown_selectors}")
-    instruments: dict[str, Any] = {}
+    instruments: dict[str, Instrument] = {}
     for symbol in symbols:
         key = symbol.strip().upper()
         candidates = matches.get(key, [])
