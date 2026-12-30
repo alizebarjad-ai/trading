@@ -24,6 +24,7 @@ from aat_core.contracts.agent import (
     EvidenceRef,
     TopPair,
 )
+from aat_data.cross_market import cross_market_summary
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
 
@@ -84,6 +85,8 @@ class CorrelationAgent:
         matrix: dict[str, dict[str, float]] = {
             a: {b: 1.0 if a == b else _corr(returns[a], returns[b]) for b in symbols} for a in symbols
         }
+        aligned_closes = {symbol: [closes[symbol][ts] for ts in common] for symbol in symbols}
+        cross_market = cross_market_summary(aligned_closes)
 
         pairs: list[tuple[float, str, str]] = [(matrix[a][b], a, b) for a, b in combinations(symbols, 2)]
         pairs.sort(key=lambda p: (-abs(p[0]), p[1], p[2]))
@@ -116,6 +119,7 @@ class CorrelationAgent:
             top_pairs=top_pairs,
             regime_conditioned=regime_name,
             change_alerts=alerts,
+            cross_market=cross_market,
         ).model_dump(mode="json")
         return agent_message(
             agent=AgentName.CORRELATION,

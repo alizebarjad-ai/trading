@@ -230,6 +230,7 @@ def _chief_message(
                 "regime_conditioned": corr.payload.get("regime_conditioned"),
                 "top_pairs": corr.payload.get("top_pairs", [])[:1],
                 "change_alerts": corr.payload.get("change_alerts", []),
+                "cross_market": corr.payload.get("cross_market", {}),
             }
         # Macro and fundamental agents add context to the chief summary.
         macro = results.get(AgentName.MACRO.value)

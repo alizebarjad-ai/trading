@@ -101,6 +101,7 @@ class CorrelationPayload(Contract):
     top_pairs: list[TopPair] = Field(default_factory=list)
     regime_conditioned: str | None = None
     change_alerts: list[ChangeAlert] = Field(default_factory=list)
+    cross_market: dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("matrix")
     @classmethod
