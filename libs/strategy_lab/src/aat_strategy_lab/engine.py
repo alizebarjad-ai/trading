@@ -142,14 +142,14 @@ def _run_symbol(
         assert position is not None
         if position.side == "long":
             exit_price = raw_price * (1.0 - cost_rate)
-            pnl_quote = position.qty * (exit_price - position.entry_price)
+            pnl_quote = position.qty * contract_size * (exit_price - position.entry_price)
         else:
             exit_price = raw_price * (1.0 + cost_rate)
-            pnl_quote = position.qty * (position.entry_price - exit_price)
+            pnl_quote = position.qty * contract_size * (position.entry_price - exit_price)
         held = index - position.entry_index
         elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
         financing = (
-            position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+            position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
         )
         # Positive rates are charges; negative swap rates are credits.
         pnl_quote -= financing
@@ -297,12 +297,12 @@ def _run_symbol(
         mark = equity
         if position is not None:
             if position.side == "long":
-                unrealized_quote = position.qty * (c - position.entry_price)
+                unrealized_quote = position.qty * contract_size * (c - position.entry_price)
             else:
-                unrealized_quote = position.qty * (position.entry_price - c)
+                unrealized_quote = position.qty * contract_size * (position.entry_price - c)
             elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
             accrued_financing_quote = (
-                position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+                position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
             )
             mark += (unrealized_quote - accrued_financing_quote) * bar_fx
 

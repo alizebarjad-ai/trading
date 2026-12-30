@@ -1002,7 +1002,7 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
             else trade.qty * (trade.entry_price - trade.exit_price)
         )
         assert trade.fx_rate == pytest.approx(entry_fx)
-        assert trade.pnl == pytest.approx(quote_pnl * exit_fx)
+        assert trade.pnl == pytest.approx(quote_pnl * 100000.0 * exit_fx)
 
 
 def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history() -> None:

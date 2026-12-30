@@ -134,13 +134,16 @@ def run_portfolio_backtest(
             mark = mark_price(symbol, ts, at_open=at_open)
             if mark is None:
                 continue
+            contract_size = float(cost_by_symbol[symbol].contract_size)
             quote_pnl = (
-                position.qty * (mark - position.entry_price)
+                position.qty * contract_size * (mark - position.entry_price)
                 if position.side == "long"
-                else position.qty * (position.entry_price - mark)
+                else position.qty * contract_size * (position.entry_price - mark)
             )
             elapsed = max((ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
-            financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
+            financing = (
+                position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
+            )
             mark_fx = market_context.fx_rate_for(symbol, as_of=ts) if market_context else position.fx_rate
             value += (quote_pnl - financing) * mark_fx
         return value
@@ -171,12 +174,16 @@ def run_portfolio_backtest(
         cost_rate = cost_rate_for(symbol)
         if position.side == "long":
             exit_price = raw_price * (1.0 - cost_rate)
-            pnl_quote = position.qty * (exit_price - position.entry_price)
+            contract_size = float(cost_by_symbol[symbol].contract_size)
+            pnl_quote = position.qty * contract_size * (exit_price - position.entry_price)
         else:
             exit_price = raw_price * (1.0 + cost_rate)
-            pnl_quote = position.qty * (position.entry_price - exit_price)
+            contract_size = float(cost_by_symbol[symbol].contract_size)
+            pnl_quote = position.qty * contract_size * (position.entry_price - exit_price)
         elapsed = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
-        financing = position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
+        financing = (
+            position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed
+        )
         close_fx = market_context.fx_rate_for(symbol, as_of=bar.ts) if market_context else position.fx_rate
         pnl = (pnl_quote - financing) * close_fx
         cash_equity += pnl
@@ -327,11 +334,7 @@ def run_portfolio_backtest(
                 strategy_id=strategy_id,
                 strategy_version=version,
                 cost_model=cost,
-                instrument_spec=(
-                    market_context.instrument_for(symbol)
-                    if market_context and cost.asset_class.strip().lower() in {"forex", "gold"}
-                    else None
-                ),
+                instrument_spec=market_context.instrument_for(symbol) if market_context else None,
                 params=params,
                 fx_rate=rate,
                 open_positions=open_positions,
