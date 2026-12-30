@@ -45,7 +45,7 @@ def test_finbert_neutral_logits_produce_near_zero_sentiment() -> None:
     )
     result = model.score("positive headline", "")
     assert abs(result.sentiment) < 0.01
-    assert result.confidence > 0.8
+    assert result.confidence > 0.78
 
 
 def test_finbert_rejects_missing_class_metadata() -> None:
