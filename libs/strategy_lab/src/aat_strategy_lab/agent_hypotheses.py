@@ -1,6 +1,6 @@
 """Point-in-time bridge from specialist agent messages to strategy hypotheses.
 
-This module only creates immutable, traceable hypotheses. It does not generate
+This module only creates deterministic, traceable hypotheses. It does not generate
 strategy code, run experiments, access market data, or invoke the backtest engine.
 """
 
