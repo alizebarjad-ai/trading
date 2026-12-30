@@ -156,9 +156,7 @@ def run_recorder(
             cycle_received_at = datetime.now(UTC)
             for broker_symbol, canonical in SYMBOLS.items():
                 start = cursors[broker_symbol] - timedelta(milliseconds=1)
-                ticks = mt5.copy_ticks_range(
-                    broker_symbol, start, cycle_received_at, mt5.COPY_TICKS_INFO
-                )
+                ticks = mt5.copy_ticks_range(broker_symbol, start, cycle_received_at, mt5.COPY_TICKS_INFO)
                 if ticks is None:
                     raise RecorderError(f"copy_ticks_range({broker_symbol}) failed: {mt5.last_error()}")
                 normalized: list[dict[str, Any]] = []
@@ -188,7 +186,9 @@ def run_recorder(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Record read-only Forexer MT5 bid/ask ticks.")
-    parser.add_argument("--poll-interval", type=float, default=1.0, help="Polling interval in seconds (default: 1).")
+    parser.add_argument(
+        "--poll-interval", type=float, default=1.0, help="Polling interval in seconds (default: 1)."
+    )
     parser.add_argument("--once", action="store_true", help="Run one capture cycle and exit.")
     parser.add_argument(
         "--lookback-seconds",
