@@ -366,7 +366,7 @@ def sync_news(
         _fetch("google_news", _google)
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
-    for feed_name in ("fed_press", "ecb_press", "boe_news"):
+    for feed_name in ("fed_press", "ecb_press", "boe_news", "boj_press"):
 
         def _central_bank(name: str = feed_name) -> tuple[str, str]:
             return fetch_central_bank_feed(name, get=get)

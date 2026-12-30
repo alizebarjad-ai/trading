@@ -107,6 +107,7 @@ def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
 
 
 def test_official_central_bank_feeds_are_configured_with_higher_trust() -> None:
+    assert CENTRAL_BANK_FEEDS["boj_press"] == "https://www.boj.or.jp/en/rss/whatsnew.xml"
     for source, expected_url in CENTRAL_BANK_FEEDS.items():
         url, body = fetch_central_bank_feed(
             source,
