@@ -41,11 +41,11 @@ a persisted broker specification:
   "account_currency": "USD",
   "max_fx_age_seconds": 7200,
   "fx_timeframe": "1h",
-  "fx_venues": ["yahoo"],
+  "fx_venues": ["forexer"],
   "data_venues": {
-    "EUR-USD": "yahoo",
-    "GBP-USD": "yahoo",
-    "USD-JPY": "yahoo"
+    "EUR-USD": "forexer",
+    "GBP-USD": "forexer",
+    "USD-JPY": "forexer"
   },
   "instrument_venues": {
     "EUR-USD": "forexer",
@@ -58,8 +58,9 @@ a persisted broker specification:
 
 The `data_venues` mapping chooses the historical OHLC source, while
 `instrument_venues` chooses the broker whose contract specification and costs
-apply to the backtest. These are deliberately independent: the current local
-history is Yahoo data, not Forexer execution history.
+apply to the backtest. These are deliberately independent even when both
+currently select `forexer`; Yahoo data remains a separate venue and is never
+silently substituted.
 
 This is the venue/specification portion of the configuration only. A complete
 research run must additionally provide an explicit per-symbol cost model.
