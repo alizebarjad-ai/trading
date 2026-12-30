@@ -313,6 +313,7 @@ class DataGateway:
         quote_currency: str,
         timeframe: str,
         as_of: datetime,
+        venue: str | None = None,
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> list[FXRateObservation]:
@@ -339,6 +340,9 @@ class DataGateway:
             "tf": timeframe,
             "as_of": as_of_utc,
         }
+        if venue is not None:
+            clauses.append("lower(i.venue) = :venue")
+            params["venue"] = venue.strip().lower()
         if start is not None:
             clauses.append("b.ts >= :start")
             params["start"] = to_utc(start)

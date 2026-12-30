@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -10,6 +11,7 @@ from aat_data.canonical import Bar
 
 from aat_strategy_lab.costs import CostModel, stress_cost_model
 from aat_strategy_lab.engine import run_backtest
+from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) -> dict[str, list[Bar]]:
@@ -94,13 +96,33 @@ def run_stress(
     cost_model: CostModel,
     tolerance: float = 0.15,
     initial_equity: float = 10000.0,
+    market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
-    baseline = run_backtest(bars_by_symbol, source, params, cost_model, initial_equity=initial_equity)
+    baseline = run_backtest(
+        bars_by_symbol,
+        source,
+        params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
+    )
     baseline_trades = int(baseline.metrics["num_trades"])
 
-    def _eval(name: str, bars: dict[str, list[Bar]], cost: CostModel) -> None:
-        result = run_backtest(bars, source, params, cost, initial_equity=initial_equity)
+    def _eval(
+        name: str,
+        bars: dict[str, list[Bar]],
+        cost: CostModel,
+        context: BacktestMarketContext | None = None,
+    ) -> None:
+        result = run_backtest(
+            bars,
+            source,
+            params,
+            cost,
+            initial_equity=initial_equity,
+            market_context=market_context if context is None else context,
+        )
         loss = max(0.0, -float(result.metrics["total_return"]))
         max_dd = float(result.metrics["max_drawdown"])
         safe_mode = result.halted or max_dd <= tolerance
@@ -119,8 +141,22 @@ def run_stress(
             "status": "valid" if exercised else "insufficient_data",
         }
 
+    stressed_context = None
+    if market_context is not None:
+        stressed_context = replace(
+            market_context,
+            cost_models={
+                key: stress_cost_model(model, spread_mult=3.0)
+                for key, model in market_context.cost_models.items()
+            },
+        )
     _eval("volatility_x2", scale_volatility(bars_by_symbol, 2.0), cost_model)
-    _eval("spread_x3", bars_by_symbol, stress_cost_model(cost_model, spread_mult=3.0))
+    _eval(
+        "spread_x3",
+        bars_by_symbol,
+        stress_cost_model(cost_model, spread_mult=3.0),
+        context=stressed_context,
+    )
     _eval("data_gap", drop_data_gap(bars_by_symbol), cost_model)
     _eval("price_gap", inject_price_gap(bars_by_symbol), cost_model)
     max_loss = max(s["loss"] for s in scenarios.values())
