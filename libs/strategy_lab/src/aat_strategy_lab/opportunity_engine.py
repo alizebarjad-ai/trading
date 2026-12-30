@@ -53,6 +53,7 @@ def compute_expected_value(
     values = (probability, payoff, expected_loss, cost)
     if any(value is None or not math.isfinite(float(value)) for value in values):
         raise ValueError("probability, payoff, expected_loss and cost must be finite and explicit")
+    assert expected_loss is not None and cost is not None
     if not 0.0 <= probability <= 1.0:
         raise ValueError("probability must be between 0 and 1")
     if payoff <= 0.0 or expected_loss <= 0.0:
@@ -197,16 +198,19 @@ def build_opportunity(
         raise ValueError("confidence must be finite and between 0 and 1")
     if not math.isfinite(float(model_agreement)) or not 0.0 <= model_agreement <= 1.0:
         raise ValueError("model_agreement must be finite and between 0 and 1")
+    if not math.isfinite(float(stop_loss)) or not math.isfinite(float(take_profit)):
+        raise ValueError("stop_loss and take_profit must be finite")
     ev = compute_expected_value(probability, payoff, expected_loss, cost)
-    risk = float(expected_loss)
+    assert expected_loss is not None and cost is not None
+    risk = expected_loss
     uncertainty = compute_uncertainty([probability, 1.0 - probability], model_agreement)
     identity = {
         "instrument": instrument,
         "direction": direction,
         "probability": round(probability, 6),
         "payoff": round(payoff, 8),
-        "expected_loss": round(float(expected_loss), 8),
-        "cost": round(float(cost), 8),
+        "expected_loss": round(expected_loss, 8),
+        "cost": round(cost, 8),
         "valuation_currency": valuation_currency.strip().upper(),
         "confidence": round(confidence, 6),
         "model_agreement": round(model_agreement, 6),
