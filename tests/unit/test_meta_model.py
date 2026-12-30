@@ -90,6 +90,21 @@ def test_meta_learner_rejects_overlapping_forward_labels_at_split_boundary() -> 
         MetaLearner().train(rows, labels, [True] * len(rows))
 
 
+def test_meta_learner_checks_all_training_label_horizons_at_split_boundary() -> None:
+    rows, labels = _rows()
+    boundary = int(len(rows) * 0.6)
+    row = rows[boundary - 2]
+    rows[boundary - 2] = MetaFeatureRow(
+        base_predictions=row.base_predictions,
+        base_confidences=row.base_confidences,
+        timestamp=row.timestamp,
+        label_end_at=rows[boundary].timestamp + timedelta(minutes=1),
+        volatility=row.volatility,
+    )
+    with pytest.raises(ValueError, match="overlap the calibration"):
+        MetaLearner().train(rows, labels, [True] * len(rows))
+
+
 def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> None:
     rows, labels = _rows()
     bad = list(rows)

@@ -170,17 +170,17 @@ class MetaLearner:
             raise ValueError("insufficient untouched chronological test samples")
 
         # Purge boundary observations whose forward labels overlap the next split.
-        train_last = rows[train_end - 1]
+        train_label_end = max(row.label_end_at for row in rows[:train_end] if row.label_end_at is not None)
         calibration_first = rows[train_end]
-        calibration_last = rows[calibration_end - 1]
+        calibration_label_end = max(
+            row.label_end_at for row in rows[train_end:calibration_end] if row.label_end_at is not None
+        )
         test_first = rows[calibration_end]
-        assert train_last.label_end_at is not None
         assert calibration_first.timestamp is not None
-        assert calibration_last.label_end_at is not None
         assert test_first.timestamp is not None
-        if train_last.label_end_at > calibration_first.timestamp:
+        if train_label_end > calibration_first.timestamp:
             raise ValueError("training labels overlap the calibration window; purge/embargo required")
-        if calibration_last.label_end_at > test_first.timestamp:
+        if calibration_label_end > test_first.timestamp:
             raise ValueError("calibration labels overlap the test window; purge/embargo required")
 
         for row in rows:
@@ -269,7 +269,7 @@ class MetaLearner:
                 )
 
         self._trained = True
-        self._model_ref = "meta:lgbm:v2:" + datetime.now(UTC).strftime("%Y%m%d")
+        self._model_ref = f"meta:{model_backend}:v2:" + datetime.now(UTC).strftime("%Y%m%d")
         self._training_metrics = {
             "n_samples": len(rows),
             "n_train": train_end,
