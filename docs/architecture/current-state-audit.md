@@ -133,8 +133,10 @@ Remaining Phase 1 blockers:
 2. Training previously activated HMM/LightGBM models immediately when a narrow metric gate passed. PR #35 now stores inactive candidates only. The existing registry gate is still not a substitute for the specification's full multi-window, baseline-relative, regime-stability and economic-after-costs acceptance gate. No candidate should be promoted until that gate is implemented and evidenced.
 3. ALFRED actual vintage dates are available only on the API-key path. Estimated fallback observations are now excluded from PIT reads, but historical macro coverage is incomplete without vintage data.
 4. Local Forexer source coverage, timestamps, duplicates, gaps, spread observations and importer/migration state have not been re-queried in this repository audit. No local database changes or data extraction were performed.
-5. The event-driven backtest still has a `contract_size=1.0` fallback in the execution path, while `CostModel` also defaults contract size to 1.0. FX/Gold research must fail closed when broker contract terms are absent or inconsistent; the broker economics helper added in PR #33 is not proof that every backtest path uses those terms.
+5. PRs #36–#38 removed the unsafe contract-size fallback from Forex/Gold backtest paths: single-symbol and portfolio backtests require point-in-time market context, pass effective broker specifications to Risk Kernel, and reject contract-size/volume-step mismatches. The generic `CostModel` dataclass still has a 1.0 default for generic instruments, but it is not an allowed Forex/Gold fallback. Local effective specification coverage remains unverified.
 6. Opportunity economics helper `economics.py` now validates explicit payoff/loss, cost model, contract size, volume step and point-in-time FX conversion. It is not yet connected to the runtime opportunity-generation/ranking path; legacy opportunity scoring must not be treated as economically validated.
+7. PR #38 corrected realized PnL, unrealized PnL and financing calculations to multiply by contract size in both single-symbol and portfolio engines. Forex/Gold profitability reports generated before this correction are invalid and must be regenerated.
+8. PR #40 added explicit Bybit BTC/ETH Spot research configuration and requires a point-in-time Market Context for crypto backtests. Spread, commission and slippage are provisional research assumptions; USD/USDT parity is assumed, and no historical Bybit bid/ask series or account fee tier has been verified.
 
 ### Subsequent phases — source-level status
 
@@ -147,3 +149,10 @@ Remaining Phase 1 blockers:
 ### Execution order now in force
 
 Follow the governing specification's order: complete Phase 0 gap analysis; close Phase 1 point-in-time data, venue selection, purging/embargo, calibration, model acceptance and realistic-cost prerequisites; then proceed to Price Action (Phase 2), Session & ADR (Phase 3), news/economic coverage (Phase 4), derivatives/cross-market data (Phase 5), model expansion (Phase 6), aggregation (Phase 7), independent strategy and portfolio validation/Paper (Phase 8), and final explicit approval (Phase 9). Do not skip ahead because a strategy family or agent stub exists.
+
+
+## Post-merge verification boundary — PRs #36–#40 — 2026-12-30
+
+PRs #36–#40 are merged in main. CI has passed on the PRs, including lint, type-check, architecture contracts, unit/contract/property tests, integration tests and dashboard build. This is repository CI evidence only. No local database migration, broker-spec import, live terminal access, or real-data Forexer/Gold/Bybit walk-forward batch was performed in this session. Existing historical bars must be reused without re-extraction.
+
+Forex/Gold profitability reports created before the contract-size PnL correction must be regenerated before any strategy ranking or promotion. Bybit Spot reports must use the explicit market configuration and stress the provisional cost assumptions; do not treat them as validated broker economics.
