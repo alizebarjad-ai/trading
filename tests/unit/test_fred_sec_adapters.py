@@ -10,7 +10,13 @@ from aat_fred.alfred import (
     is_available_as_of,
     parse_vintage,
 )
-from aat_fred.calendar import parse_bea_calendar, parse_bls_calendar, parse_boj_calendar
+from aat_fred.calendar import (
+    parse_bea_calendar,
+    parse_bls_calendar,
+    parse_boe_calendar,
+    parse_boj_calendar,
+    parse_ecb_calendar,
+)
 from aat_fred.series import Observation, estimated_published_at, parse_csv
 from aat_sec.companyfacts import parse_companyfacts, published_after_filed
 
