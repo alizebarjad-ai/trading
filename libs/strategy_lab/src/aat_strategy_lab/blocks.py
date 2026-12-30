@@ -18,6 +18,9 @@ ALLOWED_FAMILIES = (
     "price_action",
     "price_action_structure",
     "session_adr",
+    "london_momentum",
+    "new_york_continuation",
+    "session_reversal",
     "adx_trend",
 )
 ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto", "gold")
@@ -44,6 +47,22 @@ ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
         "time_stop",
     ),
     "session_adr": ("session_levels", "adr_consumed", "session_overlap", "atr_stop", "time_stop"),
+    "london_momentum": (
+        "asia_range",
+        "london_expansion",
+        "adr_filter",
+        "candle_confirmation",
+        "atr_stop",
+        "time_stop",
+    ),
+    "new_york_continuation": (
+        "london_direction",
+        "london_breakout",
+        "adr_filter",
+        "atr_stop",
+        "time_stop",
+    ),
+    "session_reversal": ("prior_day_sweep", "reclaim", "rejection_candle", "atr_stop", "time_stop"),
     "mean_reversion": ("rsi_reversion", "sma_filter", "atr_stop", "time_stop"),
     "adx_trend": ("adx", "directional_movement", "atr_stop", "time_stop"),
 }
@@ -111,6 +130,33 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
         "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.002},
     },
+    "london_momentum": {
+        "min_body_fraction": {"type": "float", "low": 0.2, "high": 0.9, "default": 0.45, "step": 0.05},
+        "min_range_atr": {"type": "float", "low": 0.1, "high": 2.0, "default": 0.5, "step": 0.1},
+        "max_adr_consumed": {"type": "float", "low": 0.2, "high": 1.0, "default": 0.75, "step": 0.05},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.5, "high": 4.0, "default": 1.25, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 2.5, "step": 0.5},
+        "max_bars": {"type": "int", "low": 3, "high": 30, "default": 12, "step": 1},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.001},
+    },
+    "new_york_continuation": {
+        "breakout_buffer_atr": {"type": "float", "low": 0.0, "high": 0.5, "default": 0.05, "step": 0.05},
+        "max_adr_consumed": {"type": "float", "low": 0.2, "high": 1.0, "default": 0.85, "step": 0.05},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.5, "high": 4.0, "default": 1.25, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 2.5, "step": 0.5},
+        "max_bars": {"type": "int", "low": 3, "high": 30, "default": 12, "step": 1},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.001},
+    },
+    "session_reversal": {
+        "min_wick_fraction": {"type": "float", "low": 0.1, "high": 0.8, "default": 0.25, "step": 0.05},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.5, "high": 4.0, "default": 1.25, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 2.5, "step": 0.5},
+        "max_bars": {"type": "int", "low": 3, "high": 30, "default": 10, "step": 1},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.001},
+    },
     "adx_trend": {
         "adx_period": {"type": "int", "low": 7, "high": 30, "default": 14, "step": 1},
         "adx_threshold": {"type": "float", "low": 15.0, "high": 40.0, "default": 25.0, "step": 1.0},
@@ -142,6 +188,9 @@ FAMILY_TO_TEMPLATE = {
     "price_action": "price_action",
     "price_action_structure": "price_action_structure",
     "session_adr": "session_adr",
+    "london_momentum": "london_momentum",
+    "new_york_continuation": "new_york_continuation",
+    "session_reversal": "session_reversal",
     "adx_trend": "adx_trend",
 }
 
