@@ -211,7 +211,7 @@ class DataGateway:
         sql = (
             "SELECT n.news_id, n.source, n.source_url, n.title, n.body, n.published_at, "
             "n.received_at, n.trust_score, a.importance, a.instruments, a.topics, a.event_class, "
-            "a.sentiment, a.impact_horizon, a.contradictions, a.model_ref "
+            "a.sentiment, a.sentiment_confidence, a.impact_horizon, a.contradictions, a.model_ref "
             "FROM intel.news_items n LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
             f"WHERE {' AND '.join(clauses)} ORDER BY n.published_at DESC LIMIT :limit"
         )
