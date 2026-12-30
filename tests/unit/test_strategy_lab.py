@@ -129,9 +129,33 @@ def test_price_action_structure_uses_confirmed_breaks_and_configurable_scores() 
 
     params = {**spec.params, "score_threshold": 1.5, "atr_period": 7, "liquidity_lookback": 10}
     values = [
-        100, 103, 106, 109, 110, 108, 105, 102, 100,
-        102, 105, 108, 111, 113, 111, 108, 105, 107,
-        110, 113, 115, 113, 110, 108, 111, 114, 117,
+        100,
+        103,
+        106,
+        109,
+        110,
+        108,
+        105,
+        102,
+        100,
+        102,
+        105,
+        108,
+        111,
+        113,
+        111,
+        108,
+        105,
+        107,
+        110,
+        113,
+        115,
+        113,
+        110,
+        108,
+        111,
+        114,
+        117,
     ]
 
     def signals_for(prefix: list[float]) -> dict[int, dict[str, Any]]:

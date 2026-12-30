@@ -73,7 +73,12 @@ def validate_params(template: str, params: dict[str, Any]) -> dict[str, Any]:
     if "fast" in merged and "slow" in merged and merged["fast"] >= merged["slow"]:
         raise ValueError("fast must be smaller than slow")
     if template == "price_action_structure":
-        max_score = merged["structure_weight"] + merged["liquidity_weight"] + merged["fvg_weight"] + merged["candle_weight"]
+        max_score = (
+            merged["structure_weight"]
+            + merged["liquidity_weight"]
+            + merged["fvg_weight"]
+            + merged["candle_weight"]
+        )
         if merged["score_threshold"] > max_score:
             raise ValueError("score_threshold cannot exceed the sum of scoring weights")
     return merged
