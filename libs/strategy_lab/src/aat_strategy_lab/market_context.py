@@ -21,6 +21,7 @@ class InstrumentMarketSpec:
     symbol: str
     venue: str
     quote_currency: str
+    min_notional: float = 0.0
     contract_size: float | None = None
     tick_size: float | None = None
     point: float | None = None

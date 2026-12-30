@@ -205,7 +205,10 @@ def build_market_context_from_gateway(
             venue=instrument.venue,
             quote_currency=quote,
             contract_size=float(broker_spec.contract_size) if broker_spec is not None else None,
-            tick_size=float(broker_spec.tick_size) if broker_spec is not None else None,
+            tick_size=(
+                float(broker_spec.tick_size) if broker_spec is not None else float(instrument.tick_size)
+            ),
+            min_notional=float(instrument.min_notional),
             point=float(broker_spec.point)
             if broker_spec is not None and broker_spec.point is not None
             else None,
