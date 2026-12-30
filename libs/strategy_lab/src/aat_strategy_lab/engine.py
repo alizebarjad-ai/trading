@@ -243,7 +243,11 @@ def _run_symbol(
                 strategy_id=strategy_id,
                 strategy_version=strategy_version,
                 cost_model=cost,
-                instrument_spec=market_context.instrument_for(symbol) if market_context else None,
+                instrument_spec=(
+                    market_context.instrument_for(symbol)
+                    if market_context and cost.asset_class.strip().lower() in {"forex", "gold"}
+                    else None
+                ),
                 params=params,
                 fx_rate=bar_fx,
                 open_positions=[],
