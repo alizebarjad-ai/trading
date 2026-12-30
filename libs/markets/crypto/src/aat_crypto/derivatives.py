@@ -75,9 +75,15 @@ def _response(path: str, params: dict[str, Any], *, get: HttpGet) -> tuple[Deriv
 
 
 def fetch_open_interest_history(
-    symbol: str, *, interval: str = "1h", category: str = "linear",
-    start_ms: int | None = None, end_ms: int | None = None,
-    limit: int = MAX_OPEN_INTEREST_LIMIT, max_pages: int = 20, get: HttpGet = http_get,
+    symbol: str,
+    *,
+    interval: str = "1h",
+    category: str = "linear",
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int = MAX_OPEN_INTEREST_LIMIT,
+    max_pages: int = 20,
+    get: HttpGet = http_get,
 ) -> DerivativeHistory:
     """Fetch historical open interest using Bybit's opaque nextPageCursor."""
     if category not in {"linear", "inverse"}:
@@ -86,7 +92,12 @@ def fetch_open_interest_history(
         raise ValueError(f"unsupported open interest interval {interval!r}")
     if not 1 <= limit <= MAX_OPEN_INTEREST_LIMIT or max_pages < 1:
         raise ValueError("invalid open interest pagination limits")
-    params: dict[str, Any] = {"category": category, "symbol": symbol, "intervalTime": interval, "limit": limit}
+    params: dict[str, Any] = {
+        "category": category,
+        "symbol": symbol,
+        "intervalTime": interval,
+        "limit": limit,
+    }
     if start_ms is not None:
         params["startTime"] = start_ms
     if end_ms is not None:
@@ -102,24 +113,36 @@ def fetch_open_interest_history(
         rows = result.get("list") or []
         for row in rows:
             ts = _timestamp(row.get("timestamp"), field="open-interest timestamp")
-            points[ts] = DerivativeObservation(ts, {
-                "open_interest": _finite(row.get("openInterest"), field="openInterest"),
-                "single_open_interest": _finite(row.get("singleOpenInterest", row.get("openInterest")), field="singleOpenInterest"),
-            })
+            points[ts] = DerivativeObservation(
+                ts,
+                {
+                    "open_interest": _finite(row.get("openInterest"), field="openInterest"),
+                    "single_open_interest": _finite(
+                        row.get("singleOpenInterest", row.get("openInterest")), field="singleOpenInterest"
+                    ),
+                },
+            )
         cursor = str(result.get("nextPageCursor") or "")
         if not cursor or not rows or cursor in seen:
             exhausted = True
             break
         seen.add(cursor)
         params["cursor"] = cursor
-    return DerivativeHistory(symbol, category, "open_interest", interval,
-                             [points[k] for k in sorted(points)], pages, exhausted)
+    return DerivativeHistory(
+        symbol, category, "open_interest", interval, [points[k] for k in sorted(points)], pages, exhausted
+    )
 
 
 def fetch_account_ratio_history(
-    symbol: str, *, period: str = "1h", category: str = "linear",
-    start_ms: int | None = None, end_ms: int | None = None,
-    limit: int = MAX_ACCOUNT_RATIO_LIMIT, max_pages: int = 20, get: HttpGet = http_get,
+    symbol: str,
+    *,
+    period: str = "1h",
+    category: str = "linear",
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int = MAX_ACCOUNT_RATIO_LIMIT,
+    max_pages: int = 20,
+    get: HttpGet = http_get,
 ) -> DerivativeHistory:
     """Fetch long/short account-holder ratios, not position-size ratios."""
     if category not in {"linear", "inverse"}:
@@ -155,14 +178,20 @@ def fetch_account_ratio_history(
             break
         seen.add(cursor)
         params["cursor"] = cursor
-    return DerivativeHistory(symbol, category, "account_ratio", period,
-                             [points[k] for k in sorted(points)], pages, exhausted)
+    return DerivativeHistory(
+        symbol, category, "account_ratio", period, [points[k] for k in sorted(points)], pages, exhausted
+    )
 
 
 def fetch_funding_history(
-    symbol: str, *, category: str = "linear", start_ms: int | None = None,
-    end_ms: int | None = None, limit: int = MAX_FUNDING_LIMIT,
-    max_pages: int = 20, get: HttpGet = http_get,
+    symbol: str,
+    *,
+    category: str = "linear",
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    limit: int = MAX_FUNDING_LIMIT,
+    max_pages: int = 20,
+    get: HttpGet = http_get,
 ) -> DerivativeHistory:
     """Fetch settled funding by walking backwards with the documented endTime cursor."""
     if category not in {"linear", "inverse"}:
@@ -176,7 +205,12 @@ def fetch_funding_history(
     points: dict[datetime, DerivativeObservation] = {}
     exhausted = False
     for _ in range(max_pages):
-        params: dict[str, Any] = {"category": category, "symbol": symbol, "endTime": cursor_end, "limit": limit}
+        params: dict[str, Any] = {
+            "category": category,
+            "symbol": symbol,
+            "endTime": cursor_end,
+            "limit": limit,
+        }
         if start_ms is not None:
             params["startTime"] = start_ms
         page, payload = _response("/v5/market/funding/history", params, get=get)
@@ -190,7 +224,9 @@ def fetch_funding_history(
             ts = _timestamp(row.get("fundingRateTimestamp"), field="funding timestamp")
             milliseconds = int(ts.timestamp() * 1000)
             timestamps.append(milliseconds)
-            points[ts] = DerivativeObservation(ts, {"funding_rate": _finite(row.get("fundingRate"), field="fundingRate")})
+            points[ts] = DerivativeObservation(
+                ts, {"funding_rate": _finite(row.get("fundingRate"), field="fundingRate")}
+            )
         oldest = min(timestamps)
         if len(rows) < limit or (start_ms is not None and oldest <= start_ms):
             exhausted = True
@@ -200,5 +236,6 @@ def fetch_funding_history(
             exhausted = True
             break
         cursor_end = next_end
-    return DerivativeHistory(symbol, category, "funding", "settlement",
-                             [points[k] for k in sorted(points)], pages, exhausted)
+    return DerivativeHistory(
+        symbol, category, "funding", "settlement", [points[k] for k in sorted(points)], pages, exhausted
+    )

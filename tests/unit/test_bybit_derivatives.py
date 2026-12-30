@@ -16,13 +16,23 @@ from aat_crypto.derivatives import (
 def test_open_interest_cursor_pagination_and_ordering() -> None:
     calls: list[dict[str, object]] = []
     payloads = [
-        {"retCode": 0, "result": {"list": [
-            {"timestamp": "1760003600000", "openInterest": "100", "singleOpenInterest": "50"},
-            {"timestamp": "1760000000000", "openInterest": "90", "singleOpenInterest": "45"},
-        ], "nextPageCursor": "cursor-2"}},
-        {"retCode": 0, "result": {"list": [
-            {"timestamp": "1759996400000", "openInterest": "80", "singleOpenInterest": "40"}
-        ], "nextPageCursor": ""}},
+        {
+            "retCode": 0,
+            "result": {
+                "list": [
+                    {"timestamp": "1760003600000", "openInterest": "100", "singleOpenInterest": "50"},
+                    {"timestamp": "1760000000000", "openInterest": "90", "singleOpenInterest": "45"},
+                ],
+                "nextPageCursor": "cursor-2",
+            },
+        },
+        {
+            "retCode": 0,
+            "result": {
+                "list": [{"timestamp": "1759996400000", "openInterest": "80", "singleOpenInterest": "40"}],
+                "nextPageCursor": "",
+            },
+        },
     ]
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
@@ -48,9 +58,10 @@ def test_account_ratio_validates_holder_ratios() -> None:
 
 
 def test_account_ratio_rejects_out_of_range_values() -> None:
-    payload = {"retCode": 0, "result": {"list": [
-        {"timestamp": "1760000000000", "buyRatio": "1.1", "sellRatio": "-0.1"}
-    ]}}
+    payload = {
+        "retCode": 0,
+        "result": {"list": [{"timestamp": "1760000000000", "buyRatio": "1.1", "sellRatio": "-0.1"}]},
+    }
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
     with pytest.raises(VenueError, match="between zero and one"):
@@ -60,13 +71,19 @@ def test_account_ratio_rejects_out_of_range_values() -> None:
 def test_funding_history_walks_back_using_end_time() -> None:
     calls: list[dict[str, object]] = []
     payloads = [
-        {"retCode": 0, "result": {"list": [
-            {"fundingRateTimestamp": "1760000800000", "fundingRate": "0.0001"},
-            {"fundingRateTimestamp": "1760000000000", "fundingRate": "-0.0002"},
-        ]}},
-        {"retCode": 0, "result": {"list": [
-            {"fundingRateTimestamp": "1759999200000", "fundingRate": "0.0003"}
-        ]}},
+        {
+            "retCode": 0,
+            "result": {
+                "list": [
+                    {"fundingRateTimestamp": "1760000800000", "fundingRate": "0.0001"},
+                    {"fundingRateTimestamp": "1760000000000", "fundingRate": "-0.0002"},
+                ]
+            },
+        },
+        {
+            "retCode": 0,
+            "result": {"list": [{"fundingRateTimestamp": "1759999200000", "fundingRate": "0.0003"}]},
+        },
     ]
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
