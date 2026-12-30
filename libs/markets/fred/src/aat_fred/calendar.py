@@ -405,14 +405,14 @@ def _persist_events(engine: Engine, events: list[dict[str, Any]], now_utc: datet
             )
             inserted += 1
     return {
-        "events": len(events), "upcoming": len(upcoming), "inserted": inserted,
+        "events": len(events),
+        "upcoming": len(upcoming),
+        "inserted": inserted,
         "first": min((str(event["date"]) for event in upcoming), default=None),
     }
 
 
-def sync_calendar(
-    engine: Engine, *, get: HttpGet = http_get, now: datetime | None = None
-) -> dict[str, Any]:
+def sync_calendar(engine: Engine, *, get: HttpGet = http_get, now: datetime | None = None) -> dict[str, Any]:
     """Backward-compatible Federal Reserve-only calendar sync."""
     now_utc = to_utc(now or datetime.now(UTC))
     status, body = get(FOMC_URL, {})
@@ -450,16 +450,22 @@ def sync_official_calendars(
     for year in calendar_years:
         bls_url = BLS_URL.format(year=year)
         fetch_source(
-            f"bls:{year}", bls_url, {},
+            f"bls:{year}",
+            bls_url,
+            {},
             lambda body, y=year, u=bls_url: parse_bls_calendar(body, year=y, source_url=u),
         )
         bea_url = BEA_URL.format(year=year)
         fetch_source(
-            f"bea:{year}", bea_url, {},
+            f"bea:{year}",
+            bea_url,
+            {},
             lambda body, y=year, u=bea_url: parse_bea_calendar(body, year=y, source_url=u),
         )
     fetch_source(
-        "boj", BOJ_URL, {},
+        "boj",
+        BOJ_URL,
+        {},
         lambda body: parse_boj_calendar(body, years=set(calendar_years), source_url=BOJ_URL),
     )
     if not events and errors:

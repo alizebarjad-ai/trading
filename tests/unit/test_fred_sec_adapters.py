@@ -155,7 +155,12 @@ def test_boj_calendar_extracts_policy_decision_and_publication_schedule() -> Non
 </table>"""
     events = parse_boj_calendar(html, years={2027})
     codes = {event["event_code"] for event in events}
-    assert {"BOJ_MPM_DECISION", "BOJ_OUTLOOK_BANK_VIEW", "BOJ_SUMMARY_OF_OPINIONS", "BOJ_MPM_MINUTES"} <= codes
+    assert {
+        "BOJ_MPM_DECISION",
+        "BOJ_OUTLOOK_BANK_VIEW",
+        "BOJ_SUMMARY_OF_OPINIONS",
+        "BOJ_MPM_MINUTES",
+    } <= codes
     decision = next(event for event in events if event["event_code"] == "BOJ_MPM_DECISION")
     assert decision["date"] == "2027-01-23"
     assert decision["currency"] == "JPY"
