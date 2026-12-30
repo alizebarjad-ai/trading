@@ -136,9 +136,7 @@ def test_fair_value_gap_tracks_fill_ratio_touches_and_age() -> None:
         as_of=bars[-1].ts,
         config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
     )
-    zone = next(
-        item for item in result["fair_value_gaps"] if item["created_at"] == bars[2].ts.isoformat()
-    )
+    zone = next(item for item in result["fair_value_gaps"] if item["created_at"] == bars[2].ts.isoformat())
     assert zone["type"] == "bullish_fvg"
     assert zone["status"] == "mitigated"
     assert zone["fill_ratio"] == pytest.approx(0.9)

@@ -241,9 +241,7 @@ def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[di
         )
     return result
 
-def _fair_value_gaps(
-    bars: Sequence[Bar], max_zones: int, atr: float | None
-) -> list[dict[str, Any]]:
+def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> list[dict[str, Any]]:
     zones = []
     for i in range(2, len(bars)):
         first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
@@ -256,11 +254,7 @@ def _fair_value_gaps(
             continue
         width = zone_high - zone_low
         later = bars[i + 1 :]
-        touches = sum(
-            1
-            for bar in later
-            if float(bar.low) <= zone_high and float(bar.high) >= zone_low
-        )
+        touches = sum(1 for bar in later if float(bar.low) <= zone_high and float(bar.high) >= zone_low)
         if zone_type == "bullish_fvg":
             deepest = min((float(bar.low) for bar in later), default=zone_high)
             fill_ratio = min(1.0, max(0.0, (zone_high - deepest) / width))
@@ -269,7 +263,15 @@ def _fair_value_gaps(
             deepest = max((float(bar.high) for bar in later), default=zone_low)
             fill_ratio = min(1.0, max(0.0, (deepest - zone_low) / width))
             invalidated = any(float(bar.close) > zone_high for bar in later)
-        status = "invalidated" if invalidated else "filled" if fill_ratio >= 1.0 else "mitigated" if fill_ratio > 0 else "open"
+        status = (
+            "invalidated"
+            if invalidated
+            else "filled"
+            if fill_ratio >= 1.0
+            else "mitigated"
+            if fill_ratio > 0
+            else "open"
+        )
         zones.append(
             {
                 "type": zone_type,
@@ -285,7 +287,9 @@ def _fair_value_gaps(
         )
     return zones[-max_zones:]
 
-def _candle_patterns(bars: Sequence[Bar], atr: float | None) -> tuple[list[str], dict[str, float | str | None]]:
+def _candle_patterns(
+    bars: Sequence[Bar], atr: float | None
+) -> tuple[list[str], dict[str, float | str | None]]:
     if not bars:
         return [], {}
     current = bars[-1]
@@ -349,11 +353,7 @@ def _order_block(
         if (direction == "demand" and not bullish) or (direction == "supply" and bullish):
             zone_low, zone_high = float(candidate.low), float(candidate.high)
             later = bars[index + 1 :]
-            touches = sum(
-                1
-                for bar in later
-                if float(bar.low) <= zone_high and float(bar.high) >= zone_low
-            )
+            touches = sum(1 for bar in later if float(bar.low) <= zone_high and float(bar.high) >= zone_low)
             invalidated = any(
                 float(bar.close) < zone_low if direction == "demand" else float(bar.close) > zone_high
                 for bar in later
