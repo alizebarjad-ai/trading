@@ -342,8 +342,12 @@ def build_market_context_from_gateway(
                     lot_step=db_lot_step,
                     min_volume=model_min_volume,
                     max_volume=model_max_volume,
-                    base_currency=str(instrument.base_ccy or "").upper(),
-                    quote_currency=str(instrument.quote_ccy or "").upper(),
+                    base_currency=str(
+                        instrument.base_ccy or raw_model.get("base_currency") or model.base_currency or ""
+                    ).upper(),
+                    quote_currency=str(
+                        instrument.quote_ccy or raw_model.get("quote_currency") or model.quote_currency or ""
+                    ).upper(),
                     account_currency=account_currency,
                 )
             elif broker_spec is not None:
