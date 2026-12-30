@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 import pytest
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 
 
 def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
