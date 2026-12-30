@@ -397,10 +397,7 @@ def _supply_demand_zones(
         return []
     start_index = max(atr_period + 1, len(bars) - config.zone_lookback)
     candidates: list[dict[str, Any]] = []
-    confirmed_by_time = [
-        (datetime.fromisoformat(swing["confirmed_at"]), swing)
-        for swing in swings
-    ]
+    confirmed_by_time = [(datetime.fromisoformat(swing["confirmed_at"]), swing) for swing in swings]
     for index in range(start_index, len(bars)):
         bar = bars[index]
         atr = _atr(bars[: index + 1], atr_period)
@@ -417,17 +414,9 @@ def _supply_demand_zones(
         lows = [swing for swing in visible_swings if swing["kind"] == "low"]
         previous_close = float(bars[index - 1].close)
         direction: str | None = None
-        if (
-            close > open_price
-            and highs
-            and previous_close <= float(highs[-1]["price"]) < close
-        ):
+        if close > open_price and highs and previous_close <= float(highs[-1]["price"]) < close:
             direction = "demand"
-        elif (
-            close < open_price
-            and lows
-            and previous_close >= float(lows[-1]["price"]) > close
-        ):
+        elif close < open_price and lows and previous_close >= float(lows[-1]["price"]) > close:
             direction = "supply"
         if direction is None:
             continue
@@ -496,9 +485,7 @@ def _supply_demand_zones(
             match["displacement_atr_max"] = max(
                 float(match["displacement_atr_max"]), candidate["displacement_atr"]
             )
-            match["merge_distance"] = max(
-                float(match["merge_distance"]), candidate["merge_distance"]
-            )
+            match["merge_distance"] = max(float(match["merge_distance"]), candidate["merge_distance"])
 
     result: list[dict[str, Any]] = []
     for cluster in clusters:
@@ -507,9 +494,7 @@ def _supply_demand_zones(
         width = max(high - low, 1e-12)
         first_displacement = min(cluster["displacement_indices"])
         later = bars[first_displacement + 1 :]
-        touches = sum(
-            1 for bar in later if float(bar.low) <= high and float(bar.high) >= low
-        )
+        touches = sum(1 for bar in later if float(bar.low) <= high and float(bar.high) >= low)
         if direction == "demand":
             deepest = min((float(bar.low) for bar in later), default=high)
             penetration = min(1.0, max(0.0, (high - deepest) / width))
