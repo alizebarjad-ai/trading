@@ -26,12 +26,16 @@ class PriceActionConfig:
     equal_level_tolerance_bps: float = 5.0
     displacement_atr_multiple: float = 1.5
     max_zones: int = 10
+    zone_lookback: int = 120
+    zone_merge_tolerance_atr: float = 0.25
 
     def __post_init__(self) -> None:
         if self.swing_left < 1 or self.swing_right < 1:
             raise ValueError("swing windows must be positive")
-        if min(self.liquidity_lookback, self.atr_period, self.max_zones) < 1:
+        if min(self.liquidity_lookback, self.atr_period, self.max_zones, self.zone_lookback) < 1:
             raise ValueError("lookback and output limits must be positive")
+        if not math.isfinite(self.zone_merge_tolerance_atr) or self.zone_merge_tolerance_atr < 0:
+            raise ValueError("zone merge tolerance must be finite and non-negative")
         if not math.isfinite(self.equal_level_tolerance_bps) or self.equal_level_tolerance_bps < 0:
             raise ValueError("equal-level tolerance must be finite and non-negative")
         if not math.isfinite(self.displacement_atr_multiple) or self.displacement_atr_multiple <= 0:
@@ -381,6 +385,162 @@ def _order_block(
     return None
 
 
+def _supply_demand_zones(
+    bars: Sequence[Bar],
+    swings: list[dict[str, Any]],
+    config: PriceActionConfig,
+    atr_period: int,
+    current_atr: float | None,
+) -> list[dict[str, Any]]:
+    """Cluster close-confirmed displacement bases into causal supply/demand zones."""
+    if len(bars) < atr_period + 2:
+        return []
+    start_index = max(atr_period + 1, len(bars) - config.zone_lookback)
+    candidates: list[dict[str, Any]] = []
+    confirmed_by_time = [
+        (datetime.fromisoformat(swing["confirmed_at"]), swing)
+        for swing in swings
+    ]
+    for index in range(start_index, len(bars)):
+        bar = bars[index]
+        atr = _atr(bars[: index + 1], atr_period)
+        if atr is None or atr <= 0:
+            continue
+        open_price, close = float(bar.open), float(bar.close)
+        body_atr = abs(close - open_price) / atr
+        if body_atr < config.displacement_atr_multiple:
+            continue
+        visible_swings = [
+            swing for confirmed_at, swing in confirmed_by_time if confirmed_at <= to_utc(bar.ts)
+        ]
+        highs = [swing for swing in visible_swings if swing["kind"] == "high"]
+        lows = [swing for swing in visible_swings if swing["kind"] == "low"]
+        previous_close = float(bars[index - 1].close)
+        direction: str | None = None
+        if (
+            close > open_price
+            and highs
+            and previous_close <= float(highs[-1]["price"]) < close
+        ):
+            direction = "demand"
+        elif (
+            close < open_price
+            and lows
+            and previous_close >= float(lows[-1]["price"]) > close
+        ):
+            direction = "supply"
+        if direction is None:
+            continue
+
+        base_index: int | None = None
+        for candidate_index in range(index - 1, max(-1, index - 7), -1):
+            candidate = bars[candidate_index]
+            candidate_bullish = float(candidate.close) > float(candidate.open)
+            if (direction == "demand" and not candidate_bullish) or (
+                direction == "supply" and candidate_bullish
+            ):
+                base_index = candidate_index
+                break
+        if base_index is None:
+            continue
+        base = bars[base_index]
+        candidates.append(
+            {
+                "type": direction,
+                "low": float(base.low),
+                "high": float(base.high),
+                "base_index": base_index,
+                "displacement_index": index,
+                "created_at": to_utc(base.ts).isoformat(),
+                "confirmed_at": to_utc(bar.ts).isoformat(),
+                "displacement_atr": body_atr,
+                "merge_distance": atr * config.zone_merge_tolerance_atr,
+            }
+        )
+
+    clusters: list[dict[str, Any]] = []
+    for candidate in candidates:
+        match: dict[str, Any] | None = None
+        for cluster in reversed(clusters):
+            if cluster["type"] != candidate["type"]:
+                continue
+            gap = max(
+                0.0,
+                float(cluster["low"]) - float(candidate["high"]),
+                float(candidate["low"]) - float(cluster["high"]),
+            )
+            if gap <= max(float(cluster["merge_distance"]), float(candidate["merge_distance"])):
+                match = cluster
+                break
+        if match is None:
+            clusters.append(
+                {
+                    "type": candidate["type"],
+                    "low": candidate["low"],
+                    "high": candidate["high"],
+                    "base_indices": [candidate["base_index"]],
+                    "displacement_indices": [candidate["displacement_index"]],
+                    "created_at": candidate["created_at"],
+                    "confirmed_at": candidate["confirmed_at"],
+                    "displacement_atr_max": candidate["displacement_atr"],
+                    "merge_distance": candidate["merge_distance"],
+                }
+            )
+        else:
+            match["low"] = min(float(match["low"]), float(candidate["low"]))
+            match["high"] = max(float(match["high"]), float(candidate["high"]))
+            match["base_indices"].append(candidate["base_index"])
+            match["displacement_indices"].append(candidate["displacement_index"])
+            match["created_at"] = min(str(match["created_at"]), candidate["created_at"])
+            match["confirmed_at"] = max(str(match["confirmed_at"]), candidate["confirmed_at"])
+            match["displacement_atr_max"] = max(
+                float(match["displacement_atr_max"]), candidate["displacement_atr"]
+            )
+            match["merge_distance"] = max(
+                float(match["merge_distance"]), candidate["merge_distance"]
+            )
+
+    result: list[dict[str, Any]] = []
+    for cluster in clusters:
+        direction = str(cluster["type"])
+        low, high = float(cluster["low"]), float(cluster["high"])
+        width = max(high - low, 1e-12)
+        first_displacement = min(cluster["displacement_indices"])
+        later = bars[first_displacement + 1 :]
+        touches = sum(
+            1 for bar in later if float(bar.low) <= high and float(bar.high) >= low
+        )
+        if direction == "demand":
+            deepest = min((float(bar.low) for bar in later), default=high)
+            penetration = min(1.0, max(0.0, (high - deepest) / width))
+            invalidated = any(float(bar.close) < low for bar in later)
+        else:
+            deepest = max((float(bar.high) for bar in later), default=low)
+            penetration = min(1.0, max(0.0, (deepest - low) / width))
+            invalidated = any(float(bar.close) > high for bar in later)
+        status = "invalidated" if invalidated else "mitigated" if touches else "active"
+        base_times = sorted(to_utc(bars[i].ts).isoformat() for i in cluster["base_indices"])
+        result.append(
+            {
+                "type": direction,
+                "low": low,
+                "high": high,
+                "created_at": cluster["created_at"],
+                "confirmed_at": cluster["confirmed_at"],
+                "status": status,
+                "touches": touches,
+                "penetration_ratio": round(penetration, 6),
+                "age_bars": len(bars) - first_displacement - 1,
+                "source_count": len(cluster["displacement_indices"]),
+                "source_bar_times": base_times,
+                "displacement_atr_max": round(float(cluster["displacement_atr_max"]), 6),
+                "width_atr": width / current_atr if current_atr and current_atr > 0 else None,
+            }
+        )
+    result.sort(key=lambda zone: (zone["confirmed_at"], zone["type"]))
+    return result[-config.max_zones :]
+
+
 def analyze_price_action(
     bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
 ) -> dict[str, Any]:
@@ -395,6 +555,7 @@ def analyze_price_action(
     atr = _atr(visible, cfg.atr_period)
     latest_break = _latest_break(visible, swings, structure["trend"], atr)
     order_block = _order_block(visible, atr, cfg, latest_break)
+    supply_demand_zones = _supply_demand_zones(visible, swings, cfg, cfg.atr_period, atr)
     candle_patterns, candle_metrics = _candle_patterns(visible, atr)
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
@@ -408,7 +569,7 @@ def analyze_price_action(
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
         "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones, atr),
         "order_block": order_block,
-        "supply_demand_zones": [order_block] if order_block is not None else [],
+        "supply_demand_zones": supply_demand_zones,
         "candle_patterns": candle_patterns,
         "candle_metrics": candle_metrics,
         "scoring": {
@@ -416,6 +577,11 @@ def analyze_price_action(
             "reason": "feature weights require out-of-sample calibration",
         },
         "atr": atr,
+        "zone_lifecycle": {
+            "active": sum(zone["status"] == "active" for zone in supply_demand_zones),
+            "mitigated": sum(zone["status"] == "mitigated" for zone in supply_demand_zones),
+            "invalidated": sum(zone["status"] == "invalidated" for zone in supply_demand_zones),
+        },
         "provenance": {
             "bar_timestamp_semantics": "candle_close_time",
             "future_bars_excluded": True,
