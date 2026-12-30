@@ -16,6 +16,7 @@ from aat_fred.calendar import (
     parse_boe_calendar,
     parse_boj_calendar,
     parse_ecb_calendar,
+    parse_ons_calendar,
 )
 from aat_fred.series import Observation, estimated_published_at, parse_csv
 from aat_sec.companyfacts import parse_companyfacts, published_after_filed
@@ -197,3 +198,33 @@ def test_boe_calendar_extracts_confirmed_mpc_dates_only() -> None:
     assert [event["date"] for event in events] == ["2027-02-04", "2027-03-18"]
     assert all(event["event_code"] == "BOE_MPC_DECISION" for event in events)
     assert all(event["currency"] == "GBP" and event["source"] == "boe" for event in events)
+
+
+def test_ons_calendar_parses_macro_releases_and_london_dst() -> None:
+    body = """<ol>
+<li><a href="/releases/consumer-price-inflation-uk-june-2027"
+data-gtm-release-title="Consumer price inflation, UK: June 2027"
+data-gtm-release-date="20270714" data-gtm-release-time="09:30">Consumer price inflation</a>
+<div><span>Release date:</span><span>14 July 2027 9:30am</span><span>Confirmed</span></div></li>
+<li><a href="/releases/gdp-monthly-estimate-uk-june-2027"
+data-gtm-release-title="GDP monthly estimate, UK: June 2027"
+data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estimate</a>
+<div><span>Provisional</span></div></li>
+</ol>"""
+    events = parse_ons_calendar(body)
+    assert [event["event_code"] for event in events] == ["UK_CPI", "UK_GDP"]
+    assert events[0]["scheduled_at"] == "2027-07-14T08:30:00+00:00"
+    assert events[1]["event_status"] == "provisional"
+    assert events[1]["scheduled_at"] == "2027-07-14T06:00:00+00:00"
+    assert all(event["currency"] == "GBP" for event in events)
+
+
+def test_ons_calendar_retains_cancelled_release_as_revision() -> None:
+    body = """<li><a href="/releases/consumer-price-inflation-uk-june-2027"
+data-gtm-release-title="Consumer price inflation, UK: June 2027"
+data-gtm-release-date="20270714" data-gtm-release-time="09:30">Consumer price inflation</a>
+<div><span>Cancelled</span></div></li>"""
+    events = parse_ons_calendar(body, default_status="cancelled")
+    assert len(events) == 1
+    assert events[0]["event_status"] == "cancelled"
+    assert events[0]["event_key"] == "ons:UK_CPI:consumer-price-inflation-uk-june-2027"

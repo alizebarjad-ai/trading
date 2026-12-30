@@ -38,7 +38,9 @@ the strategy, risk-kernel or execution controls.
 - **Official economic calendars**: the Federal Reserve FOMC calendar, BLS annual
   release schedule (CPI, Employment Situation/NFP, PPI, JOLTS and related releases),
   BEA schedule (GDP estimates and Personal Income and Outlays/PCE), and BOJ meeting,
-  Outlook Report, Summary of Opinions and minutes schedules are ingested. Source
+  Outlook Report, Summary of Opinions and minutes schedules are ingested. ONS
+  upcoming and cancelled release lists include UK CPI/PPI, GDP, labour market,
+  retail sales and other high-value macro releases. Source
   timezone and event metadata are retained; known release times are normalized to UTC.
 - **SEC EDGAR / SEC press RSS**: retained for equity fundamentals and company
   events; it is not treated as a fundamental source for spot gold or FX.
