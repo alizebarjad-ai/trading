@@ -133,7 +133,7 @@ These are generated strategy templates, not evidence of a profitable edge. The c
 
 A new non-execution adapter, `aat_strategy_lab.agent_hypotheses.generate_agent_hypotheses`,
 converts successful specialist `AgentMessage` records from one analysis graph run
-into deterministic `AlphaHypothesis` objects. It preserves graph/run identity,
+into deterministic, traceable `AlphaHypothesis` objects. It preserves graph/run identity,
 agent and model versions, source message IDs, input release/data-version references,
 evidence references, instrument, asset class, timeframe and analysis timestamp.
 It rejects mixed graph runs, duplicate agents, inconsistent analysis timestamps,
