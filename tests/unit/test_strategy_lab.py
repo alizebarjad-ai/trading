@@ -1033,9 +1033,7 @@ def test_research_uses_explicit_market_context_costs_for_gold() -> None:
     )
     context = BacktestMarketContext(
         instruments={
-            "XAU-USD": InstrumentMarketSpec(
-                symbol="XAU-USD", venue="forexer", quote_currency="USD"
-            )
+            "XAU-USD": InstrumentMarketSpec(symbol="XAU-USD", venue="forexer", quote_currency="USD")
         },
         cost_models={("forexer", "XAU-USD"): model},
         fx_book=HistoricalFXBook([]),
