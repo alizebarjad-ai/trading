@@ -72,6 +72,45 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
     return generate_strategy_code(spec), params, spec.template
 
 
+def test_adx_trend_family_generates_causal_directional_signals() -> None:
+    spec = spec_from_family("adx_trend_test", "adx_trend", "forex")
+    assert spec.template == "adx_trend"
+    assert spec.params["adx_period"] == 14
+    with pytest.raises(ValueError, match="outside"):
+        validate_params("adx_trend", {"adx_threshold": 45.0})
+
+    strategy = instantiate_strategy(generate_strategy_code(spec), {})
+    state: dict[str, Any] = {}
+    closes: list[float] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    signals: list[dict[str, Any]] = []
+    for index in range(50):
+        close = 100.0 + index
+        closes.append(close)
+        highs.append(close + 0.5)
+        lows.append(close - 0.5)
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "state": state,
+                "in_position": False,
+            }
+        )
+        if signal is not None:
+            signals.append(signal)
+
+    assert state["adx_ready"] is True
+    assert state["adx"] == pytest.approx(100.0)
+    assert state["plus_di"] > state["minus_di"]
+    assert signals
+    assert signals[-1]["direction"] == "long"
+    assert signals[-1]["rationale_code"] == "adx_trend_long"
+
+
 def test_generator_is_deterministic_and_passes_ast_scan() -> None:
     spec = spec_from_family("det", "trend_following", "equity")
     code1 = generate_strategy_code(spec)
