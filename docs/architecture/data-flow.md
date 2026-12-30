@@ -72,6 +72,16 @@ Agent + ML evidence
 
 Each run records instrument identity, venue, timeframe, data version, feature version, strategy version, parameter set, cost model version, execution assumptions, and validation report. Cost fields that cannot be measured or bounded conservatively must not default to zero.
 
+For Forexer, historical OHLC source and broker contract source are independent:
+`data_venues` selects the venue that supplies bars; `instrument_venues`
+selects the broker whose contract specification/cost metadata is applied.
+The gateway reads broker specifications and cost observations only when
+`effective_from <= as_of`, the effective window is open, and
+`received_at <= as_of`. A snapshot imported today cannot be treated as
+historically known contract metadata for older bars. Unverified specification
+or cost rows remain explicitly unverified; commission and financing cannot
+silently become zero-cost assumptions.
+
 ## 5. Opportunity and execution flow
 
 ```text
