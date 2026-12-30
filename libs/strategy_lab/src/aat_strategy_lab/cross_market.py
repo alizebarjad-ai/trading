@@ -10,12 +10,16 @@ import statistics
 from typing import Any
 
 
+def _validate_series(values: list[float], *, name: str, positive: bool = False) -> None:
+    if any(not isinstance(value, (int, float)) or not __import__("math").isfinite(value) for value in values):
+        raise ValueError(f"{name} must contain only finite numbers")
+    if positive and any(value <= 0 for value in values):
+        raise ValueError(f"{name} must contain only positive prices")
+
+
 def _returns(closes: list[float]) -> list[float]:
-    out: list[float] = []
-    for i in range(1, len(closes)):
-        if closes[i - 1] > 0:
-            out.append(closes[i] / closes[i - 1] - 1.0)
-    return out
+    _validate_series(closes, name="close series", positive=True)
+    return [closes[i] / closes[i - 1] - 1.0 for i in range(1, len(closes))]
 
 
 def lead_lag(
@@ -28,6 +32,8 @@ def lead_lag(
     Returns the lag at which correlation is highest, and the correlation value.
     Positive lag means series_a leads series_b.
     """
+    if max_lag < 0:
+        raise ValueError("max_lag must be non-negative")
     ra = _returns(series_a)
     rb = _returns(series_b)
     n = min(len(ra), len(rb))
@@ -38,12 +44,17 @@ def lead_lag(
     best_lag = 0
     best_corr = 0.0
     for lag in range(-max_lag, max_lag + 1):
-        if lag >= 0:
-            a_slice = ra[lag:]
-            b_slice = rb[: n - lag] if lag > 0 else rb
+        if lag > 0:
+            # A leads B: compare A[t] with B[t + lag].
+            a_slice = ra[: n - lag]
+            b_slice = rb[lag:]
+        elif lag < 0:
+            # B leads A: compare B[t] with A[t + abs(lag)].
+            a_slice = ra[-lag:]
+            b_slice = rb[: n + lag]
         else:
-            a_slice = ra[: n + lag]
-            b_slice = rb[-lag:]
+            a_slice = ra
+            b_slice = rb
         if len(a_slice) < 5 or len(b_slice) < 5:
             continue
         m = min(len(a_slice), len(b_slice))
@@ -79,6 +90,10 @@ def divergence(
     Bullish divergence: series_a makes lower low while series_b makes higher low.
     Bearish divergence: series_a makes higher high while series_b makes lower high.
     """
+    if lookback < 4:
+        raise ValueError("lookback must be at least four")
+    _validate_series(series_a, name="series_a", positive=True)
+    _validate_series(series_b, name="series_b", positive=True)
     if len(series_a) < lookback or len(series_b) < lookback:
         return {"divergence": "none", "strength": 0.0}
     a = series_a[-lookback:]
@@ -109,6 +124,10 @@ def contagion_risk(
     threshold: float = 0.7,
 ) -> dict[str, Any]:
     """Assess contagion risk: how many pairs have correlation above threshold."""
+    if not 0.0 <= threshold <= 1.0:
+        raise ValueError("threshold must be between zero and one")
+    for symbol, values in returns_map.items():
+        _validate_series(values, name=f"returns for {symbol}")
     symbols = sorted(returns_map)
     if len(symbols) < 2:
         return {"contagion_risk": "low", "high_corr_pairs": 0, "total_pairs": 0, "max_corr": 0.0}

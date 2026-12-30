@@ -136,6 +136,9 @@ def test_correlation_matrix_and_top_pairs() -> None:
     assert payload.top_pairs
     assert {payload.top_pairs[0].a, payload.top_pairs[0].b} == {"A", "B"}
     assert payload.top_pairs[0].correlation > 0.8
+    assert "lead_lag" in payload.cross_market
+    assert "divergence" in payload.cross_market
+    assert payload.cross_market["contagion"]["total_pairs"] == 3
     assert payload.window_bars == 60  # 90 bars -> 60-return window
     assert payload.last_bar_ts == AS_OF
     assert payload.matrix_ref.startswith("corr:1h:")
