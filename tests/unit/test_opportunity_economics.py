@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
+
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.economics import OpportunityValuationError, build_market_costed_opportunity
 from aat_strategy_lab.fx_conversion import FXRatePoint, HistoricalFXBook
