@@ -1163,6 +1163,7 @@ def test_market_context_factory_selects_forexer_instrument_when_symbol_exists_on
         as_of=instant,
         config={
             "account_currency": "USD",
+            "require_broker_specification": False,
             "max_fx_age_seconds": 7200,
             "fx_venues": ["yahoo"],
             "cost_models": [
