@@ -113,6 +113,7 @@ def _swings(bars: Sequence[Bar], left: int, right: int) -> list[dict[str, Any]]:
             )
     return sorted(found, key=lambda item: (item["index"], item["kind"]))
 
+
 def _structure(swings: list[dict[str, Any]]) -> dict[str, Any]:
     highs = [s for s in swings if s["kind"] == "high"]
     lows = [s for s in swings if s["kind"] == "low"]
@@ -130,6 +131,7 @@ def _structure(swings: list[dict[str, Any]]) -> dict[str, Any]:
         "swing_low_count": len(lows),
         "structure_confirmed": trend in {"bullish", "bearish"},
     }
+
 
 def _latest_break(
     bars: Sequence[Bar], swings: list[dict[str, Any]], trend: str, atr: float | None
@@ -175,6 +177,7 @@ def _latest_break(
         }
     return None
 
+
 def _liquidity_sweeps(bars: Sequence[Bar], lookback: int, atr: float | None) -> list[dict[str, Any]]:
     if len(bars) < lookback + 1:
         return []
@@ -204,6 +207,7 @@ def _liquidity_sweeps(bars: Sequence[Bar], lookback: int, atr: float | None) -> 
             }
         )
     return events
+
 
 def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[dict[str, Any]]:
     result = []
@@ -240,6 +244,7 @@ def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[di
             }
         )
     return result
+
 
 def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> list[dict[str, Any]]:
     zones = []
@@ -287,6 +292,7 @@ def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> 
         )
     return zones[-max_zones:]
 
+
 def _candle_patterns(
     bars: Sequence[Bar], atr: float | None
 ) -> tuple[list[str], dict[str, float | str | None]]:
@@ -327,6 +333,7 @@ def _candle_patterns(
         "body_atr": body / atr if atr and atr > 0 else None,
     }
     return patterns, metrics
+
 
 def _order_block(
     bars: Sequence[Bar],
@@ -372,6 +379,7 @@ def _order_block(
                 "status": status,
             }
     return None
+
 
 def analyze_price_action(
     bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
