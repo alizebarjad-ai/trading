@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
-
 import pytest
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.economics import OpportunityValuationError, build_market_costed_opportunity
@@ -71,6 +70,22 @@ def test_values_gold_cfd_in_account_currency_and_includes_round_trip_costs() -> 
     assert opportunity.expected_risk > 20.0
     assert opportunity.stop_loss == 1990.0
     assert opportunity.take_profit == 2020.0
+
+
+def test_rejects_volume_not_aligned_to_broker_step() -> None:
+    with pytest.raises(OpportunityValuationError, match="not aligned to broker volume_step"):
+        build_market_costed_opportunity(
+            market_context=_context(),
+            instrument="XAU-USD",
+            direction="long",
+            entry_price=2000.0,
+            stop_loss=1990.0,
+            take_profit=2020.0,
+            volume=0.015,
+            probability=0.6,
+            as_of=AS_OF,
+            holding_days=1.0,
+        )
 
 
 def test_rejects_contract_size_mismatch_instead_of_using_default() -> None:
