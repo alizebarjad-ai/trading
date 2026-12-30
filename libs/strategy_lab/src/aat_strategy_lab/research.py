@@ -230,13 +230,17 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         venue_by_symbol=venue_by_symbol,
     )
     asset_class = dataset.asset_class
-    if asset_class.lower() == "forex":
-        if config.market_context is None:
-            raise ValueError(
-                "Forex research requires --market-config with explicit account currency, "
-                "FX venue allowlist and per-symbol cost models"
-            )
+    if config.market_context is not None:
+        # Explicit venue/instrument costs apply to every supported asset class,
+        # including Forexer gold. The market context resolves each symbol's own
+        # model inside the execution engine; this first model is the run-level
+        # compatibility model used by optimization and validation interfaces.
         cost_model = config.market_context.cost_for(config.symbols[0])
+    elif asset_class.lower() == "forex":
+        raise ValueError(
+            "Forex research requires --market-config with explicit account currency, "
+            "FX venue allowlist and per-symbol cost models"
+        )
     else:
         cost_model = load_cost_model(asset_class)
     train_ds, oos_ds = _split_is_oos(dataset)
