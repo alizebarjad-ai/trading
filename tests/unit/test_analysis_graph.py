@@ -193,6 +193,7 @@ def test_default_agents_are_wired() -> None:
         AgentName.DIRECTION_MODEL.value,
         AgentName.MACRO.value,
         AgentName.NEWS.value,
+        AgentName.EVENT_RISK.value,
         AgentName.PRICE_ACTION.value,
         AgentName.SESSION.value,
         AgentName.SENTIMENT.value,

@@ -137,7 +137,19 @@ def test_event_currency_relevance_excludes_unrelated_calendar_items() -> None:
             "time_precision": "minute",
         }
     )
-    message = EventRiskAgent()(_ctx([eur, usd], symbol="EUR-USD"))
+
+    gbp = _release(
+        {
+            "event_key": "boe:rate:2026-12",
+            "name": "Bank of England decision",
+            "date": "2026-12-31",
+            "impact": "high",
+            "currency": "GBP",
+            "scheduled_at": (AS_OF + timedelta(minutes=10)).isoformat(),
+            "time_precision": "minute",
+        }
+    )
+    message = EventRiskAgent()(_ctx([eur, usd, gbp], symbol="EUR-USD"))
     assert message.payload["event_count"] == 2
 
 
