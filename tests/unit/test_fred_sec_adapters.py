@@ -303,7 +303,9 @@ def test_eurostat_calendar_extracts_hicp_gdp_and_unemployment_without_inventing_
             {
                 "recordid": "ignored-ecb",
                 "allDay": True,
-                "types": [{"label": "Data release", "order": 1}],
+                "types": [
+                    {"label": "Data release", "order": 1},
+                ],
                 "euroind": True,
                 "euroindAuthor": "ecb",
                 "start": "2027-02-02T11:00Z",
