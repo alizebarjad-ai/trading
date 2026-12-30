@@ -73,8 +73,7 @@ def resolve_dataset_instruments(
     for instrument in available:
         instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
     venue_overrides = {
-        symbol.strip().upper(): venue.strip().lower()
-        for symbol, venue in (venues_by_symbol or {}).items()
+        symbol.strip().upper(): venue.strip().lower() for symbol, venue in (venues_by_symbol or {}).items()
     }
     requested = {symbol.strip().upper() for symbol in symbols}
     unknown_selectors = sorted(set(venue_overrides) - requested)
