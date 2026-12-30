@@ -4,6 +4,7 @@ The exporter reads closed OHLCV bars from the already logged-in MT5 terminal
 and appends them to the dedicated Forexer instrument IDs. It never writes to
 Yahoo instruments or bars and never submits or changes trading orders.
 """
+
 from __future__ import annotations
 
 import argparse
