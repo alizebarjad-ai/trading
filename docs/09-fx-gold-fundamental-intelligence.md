@@ -35,8 +35,11 @@ the strategy, risk-kernel or execution controls.
   publication timestamp is conservatively estimated as Saturday 00:00 UTC.
   The actual local ingestion timestamp is retained separately, so historical
   backfills fetched today cannot leak into historical backtests.
-- **Federal Reserve FOMC calendar**: existing public calendar ingestion remains
-  available.
+- **Official economic calendars**: the Federal Reserve FOMC calendar, BLS annual
+  release schedule (CPI, Employment Situation/NFP, PPI, JOLTS and related releases),
+  BEA schedule (GDP estimates and Personal Income and Outlays/PCE), and BOJ meeting,
+  Outlook Report, Summary of Opinions and minutes schedules are ingested. Source
+  timezone and event metadata are retained; known release times are normalized to UTC.
 - **SEC EDGAR / SEC press RSS**: retained for equity fundamentals and company
   events; it is not treated as a fundamental source for spot gold or FX.
 
@@ -95,8 +98,9 @@ journalctl -u aat-market-macro-sync.service -n 100 --no-pager
 
 ## Explicit limitations / next integrations
 
-- The scheduled calendar currently covers FOMC meetings, not the complete
-  high-impact CPI, payrolls, GDP and central-bank calendar for every currency.
+- Official US and Japan policy/economic calendars are now connected. Complete
+  coverage for ECB and BOE policy decisions and Eurozone/UK inflation, labour and
+  GDP releases remains a separate source integration.
 - The UK and Japan series are short-term rate proxies, not official policy-rate
   target series. They must be labeled as proxies in every report.
 - News coverage uses Google News RSS queries; source-quality scoring and
@@ -106,5 +110,6 @@ journalctl -u aat-market-macro-sync.service -n 100 --no-pager
   ingested as structured time series. CFTC positioning is weekly and should be
   treated as slower positioning context, not an intraday trigger.
 - No news or macro component is authorized to create, approve or submit an order.
-- Run the new unit tests and a live ingestion smoke test before enabling timers
-  in a production environment.
+- Calendar parsers and timezone conversion are covered by automated CI. The timer
+  invokes the official-calendar sync command, but repository changes do not install
+  or activate systemd timers on a production host.

@@ -11,7 +11,7 @@ from pathlib import Path
 from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
-from aat_fred.calendar import sync_calendar
+from aat_fred.calendar import sync_official_calendars
 from aat_fred.cftc import sync_gold_cot
 from aat_fred.series import DEFAULT_SERIES
 from aat_fred.sync import sync_default_series
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sync = sub.add_parser("sync", help="fetch series and write market_data.releases")
     sync.add_argument("--series", default=",".join(DEFAULT_SERIES))
-    sub.add_parser("calendar", help="fetch the FOMC meeting calendar")
+    sub.add_parser("calendar", help="fetch official Fed, BLS, BEA and BOJ economic calendars")
     sub.add_parser("cftc", help="fetch COMEX gold CFTC positioning")
     args = parser.parse_args(argv)
     if args.command not in {"sync", "calendar", "cftc"}:
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "calendar":
         try:
-            cal_res = sync_calendar(engine, now=datetime.now(UTC))
+            cal_res = sync_official_calendars(engine, now=datetime.now(UTC))
         except Exception as exc:
             print(f"[FAIL] calendar: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
@@ -72,7 +72,9 @@ def main(argv: list[str] | None = None) -> int:
             f"inserted={cal_res['inserted']} first={cal_res['first']}",
             flush=True,
         )
-        return 0
+        for source, warning in cal_res["errors"].items():
+            print(f"[WARN] {source}: {warning}", file=sys.stderr)
+        return 0 if cal_res["inserted"] or not cal_res["errors"] else 1
     ids = tuple(s.strip() for s in args.series.split(",") if s.strip())
     failed = False
     for sid in ids:

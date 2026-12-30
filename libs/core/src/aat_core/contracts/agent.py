@@ -126,11 +126,16 @@ class CorrelationPayload(Contract):
 
 
 class MacroEvent(Contract):
-    """A scheduled macro release (calendar). impact is high/medium/low."""
+    """A scheduled macro release with source and timezone-normalized release time."""
 
     date: str
     name: str
     impact: str = Field(pattern="^(high|medium|low)$")
+    scheduled_at: datetime | None = None
+    timezone: str | None = None
+    currency: str | None = None
+    source: str | None = None
+    event_code: str | None = None
 
 
 class MacroPayload(Contract):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime
 
+from aat_fred.calendar import parse_bea_calendar, parse_bls_calendar, parse_boj_calendar
 from aat_fred.alfred import (
     VintageObservation,
     is_available_as_of,
@@ -119,3 +120,40 @@ def test_fred_fallback_publication_lags_are_conservative_by_frequency() -> None:
     assert estimated_published_at("IRSTCI01JPM156N", date(2026, 1, 1)) == datetime(
         2026, 3, 2, 0, 0, tzinfo=UTC
     )
+
+
+def test_bls_calendar_extracts_cpi_payrolls_and_dst_adjusted_utc_time() -> None:
+    html = """<table><tr><th>Date</th><th>Time</th><th>Release</th></tr>
+<tr><td>Friday, March 05, 2027</td><td>08:30 AM</td><td><b>Employment Situation</b> for February 2027</td></tr>
+<tr><td>Wednesday, March 10, 2027</td><td>08:30 AM</td><td><b>Consumer Price Index</b> for February 2027</td></tr>
+</table>"""
+    events = parse_bls_calendar(html, year=2027)
+    assert [event["event_code"] for event in events] == ["US_EMPLOYMENT_SITUATION", "US_CPI"]
+    assert events[0]["scheduled_at"] == "2027-03-05T13:30:00+00:00"
+    assert events[1]["scheduled_at"] == "2027-03-10T12:30:00+00:00"
+    assert all(event["source"] == "bls" and event["currency"] == "USD" for event in events)
+
+
+def test_bea_calendar_extracts_gdp_estimate_and_pce_release() -> None:
+    html = """<table><tr><th>Year 2027</th><th>Type</th><th>Release</th></tr>
+<tr><td>January 28<br>8:30 AM</td><td>News</td><td>GDP (Advance Estimate), 4th Quarter and Year 2026</td></tr>
+<tr><td>January 28<br>8:30 AM</td><td>News</td><td>Personal Income and Outlays, December 2026</td></tr>
+</table>"""
+    events = parse_bea_calendar(html, year=2027)
+    assert [event["event_code"] for event in events] == ["US_GDP", "US_PCE"]
+    assert all(event["scheduled_at"] == "2027-01-28T13:30:00+00:00" for event in events)
+    assert events[0]["reference_period"] == "2026-Q4:advance"
+
+
+def test_boj_calendar_extracts_policy_decision_and_publication_schedule() -> None:
+    html = """<h2 id="p2027">2027</h2><table>
+<tr><th>Date of MPM</th><th colspan="3">Release Schedule</th></tr>
+<tr><th>Outlook Report</th><th>Summary of Opinions</th><th>MPM Minutes</th></tr>
+<tr><td>Jan. 22 (Fri.), 23 (Sat.)</td><td>Jan. 23 (Sat.)</td><td>Feb. 1 (Mon.)</td><td>Mar. 25 (Thu.)</td></tr>
+</table>"""
+    events = parse_boj_calendar(html, years={2027})
+    codes = {event["event_code"] for event in events}
+    assert {"BOJ_MPM_DECISION", "BOJ_OUTLOOK_BANK_VIEW", "BOJ_SUMMARY_OF_OPINIONS", "BOJ_MPM_MINUTES"} <= codes
+    decision = next(event for event in events if event["event_code"] == "BOJ_MPM_DECISION")
+    assert decision["date"] == "2027-01-23"
+    assert decision["currency"] == "JPY"
