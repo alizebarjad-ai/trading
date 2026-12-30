@@ -205,7 +205,9 @@ def build_market_context_from_gateway(
             venue=instrument.venue,
             quote_currency=quote,
             contract_size=(
-                float(broker_spec.contract_size) if broker_spec is not None else float(instrument.contract_size)
+                float(broker_spec.contract_size)
+                if broker_spec is not None
+                else float(instrument.contract_size)
             ),
             tick_size=(
                 float(broker_spec.tick_size) if broker_spec is not None else float(instrument.tick_size)
@@ -235,7 +237,9 @@ def build_market_context_from_gateway(
                 if broker_spec is not None and broker_spec.volume_max is not None
                 else None
             ),
-            volume_step=(float(broker_spec.volume_step) if broker_spec is not None else float(instrument.lot_step)),
+            volume_step=(
+                float(broker_spec.volume_step) if broker_spec is not None else float(instrument.lot_step)
+            ),
             stops_level=broker_spec.stops_level if broker_spec is not None else None,
             freeze_level=broker_spec.freeze_level if broker_spec is not None else None,
             trade_calc_mode=broker_spec.trade_calc_mode if broker_spec is not None else None,
