@@ -11,7 +11,6 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
 
@@ -119,16 +118,26 @@ def contextual_bandit_select(
     opportunities: list[Opportunity],
     context: dict[str, Any],
     exploration_rate: float = 0.1,
+    seed: int | None = None,
 ) -> Opportunity | None:
     """Select an opportunity using epsilon-greedy contextual bandit.
 
-    context: dict with regime, volatility, etc.
+    context: dict with regime, volatility, etc. Must be JSON-serializable.
+    seed: optional explicit seed; otherwise a stable SHA-256 seed is derived
+        from the canonical context so selection is reproducible across processes.
     """
     if not opportunities:
         return None
+    if not 0.0 <= exploration_rate <= 1.0:
+        raise ValueError("exploration_rate must be between 0 and 1")
     import random
 
-    rng = random.Random(hash(json.dumps(context, sort_keys=True)))
+    if seed is None:
+        context_bytes = json.dumps(
+            context, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        seed = int.from_bytes(hashlib.sha256(context_bytes).digest()[:8], "big")
+    rng = random.Random(seed)
     if rng.random() < exploration_rate:
         # Explore: random selection
         idx = rng.randrange(len(opportunities))
@@ -154,17 +163,40 @@ def build_opportunity(
     conflicting: list[str] | None = None,
     model_refs: list[str] | None = None,
     expires_at: str = "",
+    as_of: str = "",
+    decision_ref: str = "",
 ) -> Opportunity:
-    """Build an opportunity with computed EV, risk, uncertainty, and score."""
+    """Build an opportunity with computed EV, risk, uncertainty, and score.
+
+    Pass as_of and/or decision_ref to scope the deterministic ID to a decision
+    timestamp or upstream decision. Identical inputs produce the same ID.
+    """
     ev = compute_expected_value(probability, payoff, cost)
     risk = abs(payoff) * 0.5
     uncertainty = compute_uncertainty([probability, 1.0 - probability], model_agreement)
-    opp_id = hashlib.sha256(
-        json.dumps(
-            {"inst": instrument, "dir": direction, "ev": ev, "t": datetime.now().isoformat()},
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()[:12]
+    identity = {
+        "instrument": instrument,
+        "direction": direction,
+        "probability": round(probability, 6),
+        "payoff": round(payoff, 8),
+        "cost": round(cost, 8),
+        "confidence": round(confidence, 6),
+        "model_agreement": round(model_agreement, 6),
+        "entry_hypothesis": entry_hypothesis,
+        "invalidation_level": invalidation_level,
+        "stop_loss": stop_loss,
+        "take_profit": take_profit,
+        "supporting": supporting or [],
+        "conflicting": conflicting or [],
+        "model_refs": model_refs or [],
+        "expires_at": expires_at,
+        "as_of": as_of,
+        "decision_ref": decision_ref,
+    }
+    identity_bytes = json.dumps(
+        identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    opp_id = hashlib.sha256(identity_bytes).hexdigest()[:24]
     opp = Opportunity(
         opportunity_id=opp_id,
         instrument=instrument,

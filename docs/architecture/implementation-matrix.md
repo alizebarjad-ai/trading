@@ -26,7 +26,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED | activate all intended families in discovery and evaluation |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab backtest and validation modules | IMPLEMENTED | prove Forexer data and realistic nonzero costs per run |
-| Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | replace proxy risk/cost and timestamp IDs; use calibrated net EV |
+| Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | deterministic SHA-256 selection seed and content-derived IDs are now implemented; replace proxy risk/cost and use calibrated net EV |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
 | Forexer MT5 order adapter | feature refs; not proven in inspected main | BLOCKED | review branch code and contract tests; keep live disabled |

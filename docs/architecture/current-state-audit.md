@@ -52,7 +52,7 @@ It is **not yet evidenced as one autonomous end-to-end trading and learning syst
 - The block library declares seven families: trend following, momentum, breakout, mean reversion, Asia range breakout, price action, and session ADR.
 - The research cycle and research-agent search space are narrower than the declared family catalogue. Family declaration does not prove that each family is discoverable, generated, backtested, and promoted.
 - The opportunity engine currently uses a simplified risk estimate (half the absolute payoff) in `compute_expected_value`, and its default transaction cost is zero. Those defaults are not acceptable for final trading decisions.
-- The contextual bandit seeds Python's `random.Random` with `hash(json.dumps(context, sort_keys=True))`. Python hash randomization makes this seed process-dependent. The opportunity identifier itself uses SHA-256, but includes the current timestamp and is therefore not a stable idempotency key.
+- At audit time, the contextual bandit used Python's process-randomized `hash()` and opportunity IDs included wall-clock time. Both were corrected in the follow-up deterministic-ID change: the bandit now derives a stable SHA-256 seed (or accepts an explicit seed), and opportunity IDs are content-derived with optional `as_of` / `decision_ref` scoping. The simplified EV/risk and zero-cost defaults remain unresolved.
 - Opportunity ranking is a heuristic score, not a calibrated net expected-value estimate incorporating a validated return distribution, executable entry/exit prices, venue costs, and portfolio capacity.
 
 ### Risk and execution
@@ -78,3 +78,12 @@ This audit did not connect to the user's Windows machine, local `aat_dev` databa
 4. Connect relevant specialist agents and ML outputs to strategy research and opportunity evaluation with evidence/version references.
 5. Replace heuristic opportunity economics before using opportunities to drive even Paper execution.
 6. Implement trade outcome capture, model/strategy drift monitoring, retraining proposals, and controlled promotion.
+
+
+## Follow-up correction — deterministic opportunity identity
+
+Commit after the audit: `fix: make opportunity selection reproducible`.
+
+- Contextual bandit uses SHA-256 over canonical JSON instead of process-randomized `hash()`; callers may supply an explicit integer seed.
+- Opportunity IDs are derived from canonical decision content, with optional `as_of` and `decision_ref` inputs. Identical inputs now produce identical IDs; callers should supply the decision timestamp/reference to distinguish successive otherwise-identical decisions.
+- The change was committed without running tests, in accordance with the project instruction not to run new tests. The simplified EV/risk model and default zero cost are still explicitly non-production and remain a higher-priority gap.

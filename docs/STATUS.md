@@ -225,7 +225,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 2. Trainer اصلی HMM و LightGBM جهت را ثبت می‌کند؛ وجود `meta_model.py` به‌تنهایی چرخه کامل OOF training، evaluation، registry، promotion و inference را اثبات نمی‌کند.
 3. Agent graph فعلی از technical/regime و مدل جهت رأی می‌سازد و macro/news/sentiment/correlation را عمدتاً به‌عنوان context ضمیمه می‌کند؛ این هنوز Chief چندعاملی کامل با حل تعارض horizon-aware نیست.
 4. هفت خانواده در block catalogue تعریف شده‌اند، اما مسیر research و search space باید از نظر فعال‌سازی واقعی تمام خانواده‌ها تکمیل شود.
-5. Opportunity Engine فعلی برای EV از ریسک ساده‌شده و هزینه پیش‌فرض صفر استفاده می‌کند؛ Contextual Bandit از `hash()` غیرپایدار بین processها seed می‌گیرد. این مسیر برای تصمیم معاملاتی نهایی مناسب نیست.
+5. Opportunity Engine فعلی برای EV از ریسک ساده‌شده و هزینه پیش‌فرض صفر استفاده می‌کند؛ انتخاب Contextual Bandit و شناسه فرصت در commit اصلاحی بعدی با SHA-256 و ورودی‌های canonical قابل‌بازتولید شدند. مسیر EV تا جایگزینی ریسک و هزینه واقعی برای تصمیم معاملاتی نهایی مناسب نیست.
 6. Forexer، Market Context و FX/Gold intelligence در شاخه‌های توسعه‌ای واگرا نیز کار دارند؛ ادغام کورکورانه ممنوع است. وضعیت main و شاخه‌های توسعه باید پیش از انتقال تغییرات دوباره مقایسه شود.
 
 محدودیت‌های باز:
