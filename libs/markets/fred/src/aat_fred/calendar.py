@@ -28,10 +28,30 @@ RELEASE_KIND = "macro_calendar"
 USER_AGENT = "Mozilla/5.0 (aat-data/0.1; contact@example.com)"
 
 MONTHS = {
-    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
-    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
-    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
-    "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
+    "jan": 1,
+    "january": 1,
+    "feb": 2,
+    "february": 2,
+    "mar": 3,
+    "march": 3,
+    "apr": 4,
+    "april": 4,
+    "may": 5,
+    "jun": 6,
+    "june": 6,
+    "jul": 7,
+    "july": 7,
+    "aug": 8,
+    "august": 8,
+    "sep": 9,
+    "sept": 9,
+    "september": 9,
+    "oct": 10,
+    "october": 10,
+    "nov": 11,
+    "november": 11,
+    "dec": 12,
+    "december": 12,
 }
 _YEAR = re.compile(r"(\d{4})\s+FOMC Meetings")
 _MEETING = re.compile(
@@ -113,12 +133,26 @@ def _base_event(
     related_indicators: list[str] | None = None,
 ) -> dict[str, Any]:
     return {
-        "event_key": event_key, "event_code": event_code, "name": name,
-        "date": day.isoformat(), "scheduled_at": scheduled_at, "timezone": timezone,
-        "time_precision": time_precision, "country": country, "currency": currency,
-        "category": category, "impact": impact, "source": source, "source_url": source_url,
-        "reference_period": reference_period, "related_indicators": related_indicators or [],
-        "event_status": "scheduled", "actual": None, "forecast": None, "previous": None, "revised": None,
+        "event_key": event_key,
+        "event_code": event_code,
+        "name": name,
+        "date": day.isoformat(),
+        "scheduled_at": scheduled_at,
+        "timezone": timezone,
+        "time_precision": time_precision,
+        "country": country,
+        "currency": currency,
+        "category": category,
+        "impact": impact,
+        "source": source,
+        "source_url": source_url,
+        "reference_period": reference_period,
+        "related_indicators": related_indicators or [],
+        "event_status": "scheduled",
+        "actual": None,
+        "forecast": None,
+        "previous": None,
+        "revised": None,
     }
 
 
@@ -145,15 +179,24 @@ def parse_fomc_calendar(html: str) -> list[dict[str, Any]]:
                 day = date(year, month, int(match.group(3) or match.group(2)))
             except ValueError:
                 continue
-            events.append(_base_event(
-                source="fed", source_url=FOMC_URL,
-                event_key=f"fed:fomc:{year}-{month:02d}", event_code="US_FOMC",
-                name="Federal Reserve FOMC policy decision", day=day, impact="high",
-                country="US", currency="USD", category="monetary_policy",
-                timezone="America/New_York", time_precision="date",
-                reference_period=f"{year}-{month:02d}",
-                related_indicators=["federal_funds_rate", "policy_statement", "dot_plot"],
-            ))
+            events.append(
+                _base_event(
+                    source="fed",
+                    source_url=FOMC_URL,
+                    event_key=f"fed:fomc:{year}-{month:02d}",
+                    event_code="US_FOMC",
+                    name="Federal Reserve FOMC policy decision",
+                    day=day,
+                    impact="high",
+                    country="US",
+                    currency="USD",
+                    category="monetary_policy",
+                    timezone="America/New_York",
+                    time_precision="date",
+                    reference_period=f"{year}-{month:02d}",
+                    related_indicators=["federal_funds_rate", "policy_statement", "dot_plot"],
+                )
+            )
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
@@ -161,13 +204,31 @@ def parse_fomc_calendar(html: str) -> list[dict[str, Any]]:
 def _bls_event_rule(title: str) -> tuple[str, str, str, list[str]] | None:
     normalized = title.casefold()
     rules = (
-        ("employment situation", "US_EMPLOYMENT_SITUATION", "high", "employment", ["NFP", "unemployment_rate", "average_hourly_earnings"]),
+        (
+            "employment situation",
+            "US_EMPLOYMENT_SITUATION",
+            "high",
+            "employment",
+            ["NFP", "unemployment_rate", "average_hourly_earnings"],
+        ),
         ("consumer price index", "US_CPI", "high", "inflation", ["CPI", "Core CPI"]),
         ("producer price index", "US_PPI", "medium", "inflation", ["PPI"]),
-        ("job openings and labor turnover", "US_JOLTS", "medium", "employment", ["JOLTS", "job_openings", "quits"]),
+        (
+            "job openings and labor turnover",
+            "US_JOLTS",
+            "medium",
+            "employment",
+            ["JOLTS", "job_openings", "quits"],
+        ),
         ("employment cost index", "US_ECI", "high", "employment", ["employment_cost_index", "wages"]),
         ("real earnings", "US_REAL_EARNINGS", "medium", "employment", ["real_earnings", "real_wages"]),
-        ("productivity and costs", "US_PRODUCTIVITY", "medium", "growth", ["productivity", "unit_labor_costs"]),
+        (
+            "productivity and costs",
+            "US_PRODUCTIVITY",
+            "medium",
+            "growth",
+            ["productivity", "unit_labor_costs"],
+        ),
     )
     for phrase, code, impact, category, indicators in rules:
         if phrase in normalized:
@@ -184,7 +245,9 @@ def parse_bls_calendar(html: str, *, year: int, source_url: str | None = None) -
             continue
         date_match = re.search(
             r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+"
-            r"([A-Za-z]+\s+\d{1,2},\s+\d{4})", row[0], re.IGNORECASE
+            r"([A-Za-z]+\s+\d{1,2},\s+\d{4})",
+            row[0],
+            re.IGNORECASE,
         )
         time_match = re.search(r"\b(\d{1,2}:\d{2}\s*[AP]M)\b", row[1], re.IGNORECASE)
         if date_match is None or time_match is None:
@@ -203,17 +266,29 @@ def parse_bls_calendar(html: str, *, year: int, source_url: str | None = None) -
         period_match = re.search(
             r"\bfor\s+([A-Za-z]+\s+\d{4}|Annual\s+\d{4}|First Quarter\s+\d{4}|"
             r"Second Quarter\s+\d{4}|Third Quarter\s+\d{4}|Fourth Quarter\s+\d{4})",
-            release_text, re.IGNORECASE
+            release_text,
+            re.IGNORECASE,
         )
         period = period_match.group(1) if period_match else day.isoformat()
-        events.append(_base_event(
-            source="bls", source_url=url,
-            event_key=f"bls:{event_code}:{period.casefold()}", event_code=event_code,
-            name=title, day=day, impact=impact, country="US", currency="USD",
-            category=category, timezone="America/New_York", time_precision="minute",
-            scheduled_at=_utc_iso(day, clock, "America/New_York"),
-            reference_period=period, related_indicators=indicators,
-        ))
+        events.append(
+            _base_event(
+                source="bls",
+                source_url=url,
+                event_key=f"bls:{event_code}:{period.casefold()}",
+                event_code=event_code,
+                name=title,
+                day=day,
+                impact=impact,
+                country="US",
+                currency="USD",
+                category=category,
+                timezone="America/New_York",
+                time_precision="minute",
+                scheduled_at=_utc_iso(day, clock, "America/New_York"),
+                reference_period=period,
+                related_indicators=indicators,
+            )
+        )
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
@@ -227,15 +302,33 @@ def _bea_rule(title: str) -> tuple[str, str, str, str, list[str]] | None:
         )
         if stage_match and quarter_match:
             quarter = f"{quarter_match.group(2)}-Q{quarter_match.group(1)}"
-            return "US_GDP", "high", "growth", f"{quarter}:{stage_match.group(1)}", ["real_GDP", "GDP_deflator", "corporate_profits"]
+            return (
+                "US_GDP",
+                "high",
+                "growth",
+                f"{quarter}:{stage_match.group(1)}",
+                ["real_GDP", "GDP_deflator", "corporate_profits"],
+            )
     if "personal income and outlays" in normalized:
         period_match = re.search(r",\s*([A-Za-z]+\s+\d{4})", title)
         if period_match:
-            return "US_PCE", "high", "inflation", period_match.group(1), ["PCE", "Core PCE", "personal_income", "personal_spending"]
+            return (
+                "US_PCE",
+                "high",
+                "inflation",
+                period_match.group(1),
+                ["PCE", "Core PCE", "personal_income", "personal_spending"],
+            )
     if "international trade in goods and services" in normalized:
         period_match = re.search(r",\s*(.+)$", title)
         if period_match:
-            return "US_TRADE_BALANCE", "medium", "growth", period_match.group(1).strip(), ["trade_balance", "exports", "imports"]
+            return (
+                "US_TRADE_BALANCE",
+                "medium",
+                "growth",
+                period_match.group(1).strip(),
+                ["trade_balance", "exports", "imports"],
+            )
     return None
 
 
@@ -260,14 +353,25 @@ def parse_bea_calendar(html: str, *, year: int, source_url: str | None = None) -
         if rule is None:
             continue
         event_code, impact, category, period, indicators = rule
-        events.append(_base_event(
-            source="bea", source_url=url,
-            event_key=f"bea:{event_code}:{period.casefold()}", event_code=event_code,
-            name=title, day=day, impact=impact, country="US", currency="USD",
-            category=category, timezone="America/New_York", time_precision="minute",
-            scheduled_at=_utc_iso(day, clock, "America/New_York"),
-            reference_period=period, related_indicators=indicators,
-        ))
+        events.append(
+            _base_event(
+                source="bea",
+                source_url=url,
+                event_key=f"bea:{event_code}:{period.casefold()}",
+                event_code=event_code,
+                name=title,
+                day=day,
+                impact=impact,
+                country="US",
+                currency="USD",
+                category=category,
+                timezone="America/New_York",
+                time_precision="minute",
+                scheduled_at=_utc_iso(day, clock, "America/New_York"),
+                reference_period=period,
+                related_indicators=indicators,
+            )
+        )
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
@@ -288,14 +392,21 @@ def _boj_single_date(value: str, default_year: int) -> date | None:
 
 
 def _boj_clock_event(
-    *, event_key: str, event_code: str, name: str, day: date,
-    impact: str, source_url: str
+    *, event_key: str, event_code: str, name: str, day: date, impact: str, source_url: str
 ) -> dict[str, Any]:
     return _base_event(
-        source="boj", source_url=source_url, event_key=event_key,
-        event_code=event_code, name=name, day=day, impact=impact,
-        country="JP", currency="JPY", category="monetary_policy",
-        timezone="Asia/Tokyo", time_precision="minute",
+        source="boj",
+        source_url=source_url,
+        event_key=event_key,
+        event_code=event_code,
+        name=name,
+        day=day,
+        impact=impact,
+        country="JP",
+        currency="JPY",
+        category="monetary_policy",
+        timezone="Asia/Tokyo",
+        time_precision="minute",
         scheduled_at=_utc_iso(day, time(8, 50), "Asia/Tokyo"),
         reference_period=f"{day.year}-{day.month:02d}",
         related_indicators=["policy_rate", "policy_statement", "monetary_policy_outlook"],
@@ -309,7 +420,8 @@ def parse_boj_calendar(
     events: list[dict[str, Any]] = []
     sections = re.finditer(
         r'<h2[^>]*id=["\']p(\d{4})["\'][^>]*>.*?</h2>(.*?)(?=<h2[^>]*id=|$)',
-        html, re.IGNORECASE | re.DOTALL
+        html,
+        re.IGNORECASE | re.DOTALL
     )
     for section_match in sections:
         year = int(section_match.group(1))
@@ -334,10 +446,18 @@ def parse_boj_calendar(
             meeting_index += 1
             base_key = f"boj:mpm:{year}-{month:02d}:{meeting_index}"
             decision = _base_event(
-                source="boj", source_url=source_url, event_key=f"{base_key}:decision",
-                event_code="BOJ_MPM_DECISION", name="Bank of Japan monetary policy decision",
-                day=decision_day, impact="high", country="JP", currency="JPY",
-                category="monetary_policy", timezone="Asia/Tokyo", time_precision="date",
+                source="boj",
+                source_url=source_url,
+                event_key=f"{base_key}:decision",
+                event_code="BOJ_MPM_DECISION",
+                name="Bank of Japan monetary policy decision",
+                day=decision_day,
+                impact="high",
+                country="JP",
+                currency="JPY",
+                category="monetary_policy",
+                timezone="Asia/Tokyo",
+                time_precision="date",
                 reference_period=f"{year}-{month:02d}",
                 related_indicators=["policy_rate", "policy_statement", "monetary_policy_outlook"],
             )
@@ -345,28 +465,48 @@ def parse_boj_calendar(
             events.append(decision)
             outlook_day = _boj_single_date(row[1], year)
             if outlook_day is not None:
-                events.append(_base_event(
-                    source="boj", source_url=source_url, event_key=f"{base_key}:outlook",
-                    event_code="BOJ_OUTLOOK_BANK_VIEW", name="BOJ Outlook Report (The Bank's View)",
-                    day=outlook_day, impact="high", country="JP", currency="JPY",
-                    category="monetary_policy", timezone="Asia/Tokyo", time_precision="date",
-                    reference_period=f"{year}-{month:02d}",
-                    related_indicators=["inflation_outlook", "growth_outlook", "policy_rate"],
-                ))
+                events.append(
+                    _base_event(
+                        source="boj",
+                        source_url=source_url,
+                        event_key=f"{base_key}:outlook",
+                        event_code="BOJ_OUTLOOK_BANK_VIEW",
+                        name="BOJ Outlook Report (The Bank's View)",
+                        day=outlook_day,
+                        impact="high",
+                        country="JP",
+                        currency="JPY",
+                        category="monetary_policy",
+                        timezone="Asia/Tokyo",
+                        time_precision="date",
+                        reference_period=f"{year}-{month:02d}",
+                        related_indicators=["inflation_outlook", "growth_outlook", "policy_rate"],
+                    )
+                )
             opinions_day = _boj_single_date(row[2], year)
             if opinions_day is not None:
-                events.append(_boj_clock_event(
-                    event_key=f"{base_key}:opinions", event_code="BOJ_SUMMARY_OF_OPINIONS",
-                    name="BOJ Summary of Opinions", day=opinions_day, impact="medium",
-                    source_url=source_url,
-                ))
+                events.append(
+                    _boj_clock_event(
+                        event_key=f"{base_key}:opinions",
+                        event_code="BOJ_SUMMARY_OF_OPINIONS",
+                        name="BOJ Summary of Opinions",
+                        day=opinions_day,
+                        impact="medium",
+                        source_url=source_url,
+                    )
+                )
             minutes_day = _boj_single_date(row[3], year)
             if minutes_day is not None:
-                events.append(_boj_clock_event(
-                    event_key=f"{base_key}:minutes", event_code="BOJ_MPM_MINUTES",
-                    name="BOJ Monetary Policy Meeting Minutes", day=minutes_day,
-                    impact="medium", source_url=source_url,
-                ))
+                events.append(
+                    _boj_clock_event(
+                        event_key=f"{base_key}:minutes",
+                        event_code="BOJ_MPM_MINUTES",
+                        name="BOJ Monetary Policy Meeting Minutes",
+                        day=minutes_day,
+                        impact="medium",
+                        source_url=source_url,
+                    )
+                )
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
@@ -398,9 +538,13 @@ def _persist_events(engine: Engine, events: list[dict[str, Any]], now_utc: datet
                     "VALUES (:id, NULL, :kind, :now, :now, :source, :url, CAST(:payload AS jsonb), :hash)"
                 ),
                 {
-                    "id": str(uuid4()), "kind": RELEASE_KIND, "now": now_utc,
-                    "source": source, "url": event.get("source_url"),
-                    "payload": json.dumps(event, sort_keys=True), "hash": content_hash,
+                    "id": str(uuid4()),
+                    "kind": RELEASE_KIND,
+                    "now": now_utc,
+                    "source": source,
+                    "url": event.get("source_url"),
+                    "payload": json.dumps(event, sort_keys=True),
+                    "hash": content_hash,
                 },
             )
             inserted += 1
