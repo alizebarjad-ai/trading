@@ -151,7 +151,7 @@ def build_market_context_from_gateway(
         spec_loader = getattr(gateway, "get_instrument_specification", None)
         if not callable(spec_loader):
             raise MarketContextConfigError(
-                "gateway does not support broker specifications; apply migration 0019 first"
+                "gateway does not support broker specifications; apply migration 0020 first"
             )
         for symbol, instrument in instruments.items():
             broker_spec = spec_loader(
