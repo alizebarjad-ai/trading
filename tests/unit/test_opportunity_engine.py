@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import pytest
-
 from aat_strategy_lab.opportunity_engine import build_opportunity, compute_expected_value
 
 
