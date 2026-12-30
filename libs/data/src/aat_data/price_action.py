@@ -458,7 +458,7 @@ def _supply_demand_zones(
                 float(cluster["low"]) - float(zone_candidate["high"]),
                 float(zone_candidate["low"]) - float(cluster["high"]),
             )
-            if gap <= max(float(cluster["merge_distance"]), float(zone_zone_candidate["merge_distance"])):
+            if gap <= max(float(cluster["merge_distance"]), float(zone_candidate["merge_distance"])):
                 match = cluster
                 break
         if match is None:
@@ -467,12 +467,12 @@ def _supply_demand_zones(
                     "type": zone_candidate["type"],
                     "low": zone_candidate["low"],
                     "high": zone_candidate["high"],
-                    "base_indices": [zone_zone_candidate["base_index"]],
-                    "displacement_indices": [zone_zone_candidate["displacement_index"]],
-                    "created_at": zone_zone_candidate["created_at"],
-                    "confirmed_at": zone_zone_candidate["confirmed_at"],
-                    "displacement_atr_max": zone_zone_candidate["displacement_atr"],
-                    "merge_distance": zone_zone_candidate["merge_distance"],
+                    "base_indices": [zone_candidate["base_index"]],
+                    "displacement_indices": [zone_candidate["displacement_index"]],
+                    "created_at": zone_candidate["created_at"],
+                    "confirmed_at": zone_candidate["confirmed_at"],
+                    "displacement_atr_max": zone_candidate["displacement_atr"],
+                    "merge_distance": zone_candidate["merge_distance"],
                 }
             )
         else:
