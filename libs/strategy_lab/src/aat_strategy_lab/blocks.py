@@ -175,6 +175,9 @@ FAMILY_TO_TEMPLATE = {
     "price_action": "price_action",
     "price_action_structure": "price_action_structure",
     "session_adr": "session_adr",
+    "london_momentum": "london_momentum",
+    "new_york_continuation": "new_york_continuation",
+    "session_reversal": "session_reversal",
     "adx_trend": "adx_trend",
 }
 

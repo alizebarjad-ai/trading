@@ -19,12 +19,12 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context) | full CPI/NFP/GDP/central-bank event calendar, BOJ primary RSS, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
 | News / sentiment | `agents/news.py`, `sentiment.py`, news pipeline | INTEGRATED | event impact validation and source freshness/quality |
-| Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | holiday conventions, instrument-specific hours and OOS cohorts |
+| Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | independent Asia/London/New York/Session reversal strategy families, holiday conventions and OOS cohorts |
 | Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44 | INTEGRATED (context-only agent + independent strategy template) | MTF confluence, zone lifecycle, active research batch wiring and OOS validation |
 | Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
-| Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (12 approved families including independent London momentum, New York continuation and Session reversal templates) | Session templates require an explicit `session_context` payload; no backtest-engine adapter or batch wiring is included during the user-directed pause |
+| Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (9 approved families including legacy `price_action` and new `price_action_structure`; active H1 batch remains 8 families) | London momentum and New York continuation are not yet independent generated families; new Price Action family is not yet in the H1 batch |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED at code level; not revalidated against local data | PAUSED at the user's direction until all other development phases are complete; no backtest runs, research-batch changes or backtest-engine edits during the pause |
 
@@ -41,7 +41,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 
 ## Highest-priority non-backtest development sequence
 
-1. Session strategy family templates now exist for London momentum, New York continuation and prior-day liquidity-sweep reversal. They consume the timezone-aware `analyze_sessions` payload through an explicit `session_context`; engine/batch wiring and performance evaluation remain deferred during the backtest pause.
+1. Complete independent Session strategy families: London momentum, New York continuation and session reversal, without changing or executing the research batch.
 2. Complete the economic event calendar for CPI, NFP, GDP and central-bank decisions with source timestamps, publication-time semantics and point-in-time eligibility; add official BOJ coverage.
 3. Complete structured gold fundamental context: ETF flows, supply/demand and official source lineage.
 4. Extend derivatives and cross-market context, including crypto funding/open interest/liquidations and relevant FX/Gold positioning and correlation features.
@@ -119,10 +119,3 @@ Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/pro
 - Do not run backtests, modify the research batch configuration, change the backtest engine, or re-extract historical data during this pause.
 - PR #38 and PR #40 were merged into main by another process after the stop request. No further backtest work is authorized by those merges.
 - After the remaining phases are complete, remind the user to return to backtest corrections and validation. Live execution remains disabled.
-
-
-## Session strategy family implementation — pending CI / PR
-
-Three independent generator families have been added: `london_momentum`, `new_york_continuation`, and `session_reversal`. Each consumes an explicit `session_context` payload shaped from the timezone-aware Session Engine output. London momentum requires a confirmed Asia range, London expansion, directional candle and remaining ADR. New York continuation requires the London session to be complete (no London/NY overlap at decision time), a directional break of the London range and remaining ADR. Session reversal requires a sweep and reclaim of the previous forex trading day's high/low with a rejection wick.
-
-These are generated strategy templates, not evidence of a profitable edge. The current backtest engine does not inject `session_context`; no engine or research batch changes were made because the user explicitly paused backtest work. The templates are therefore not marked runtime-integrated or production-ready. Only CI validation is permitted; no manual tests or backtests were run.

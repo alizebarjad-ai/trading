@@ -42,8 +42,6 @@ def spec_from_family(name: str, family: str, asset_class: str, rationale: str = 
         raise ValueError(f"unknown strategy family: {family}")
     if asset_class not in ALLOWED_ASSET_CLASSES:
         raise ValueError(f"unknown asset class: {asset_class}")
-    if family in {"london_momentum", "new_york_continuation", "session_reversal"} and asset_class not in {"forex", "gold"}:
-        raise ValueError(f"{family} supports forex and gold only")
     template = FAMILY_TO_TEMPLATE[family]
     defaults = {k: v["default"] for k, v in PARAM_RANGES[template].items()}
     return StrategySpec(
@@ -776,161 +774,6 @@ _SESSION_ADR_ON_BAR = """
 """
 
 
-_LONDON_MOMENTUM_ON_BAR = """
-    def on_bar(self, ctx):
-        self._update(ctx)
-        st = ctx["state"]
-        p = self.p
-        if ctx.get("in_position", False) or st["atr"] <= 0.0:
-            return None
-        session = ctx.get("session_context")
-        if not isinstance(session, dict):
-            return None
-        active = session.get("active_sessions", [])
-        if not isinstance(active, list) or "london" not in active or "new_york" in active:
-            return None
-        levels = session.get("session_levels", {})
-        asia = levels.get("asia", {}) if isinstance(levels, dict) else {}
-        london = levels.get("london", {}) if isinstance(levels, dict) else {}
-        if not isinstance(asia, dict) or not isinstance(london, dict):
-            return None
-        asia_high, asia_low = asia.get("high"), asia.get("low")
-        london_high, london_low = london.get("high"), london.get("low")
-        consumed = session.get("adr_consumed_fraction")
-        if not all(isinstance(v, (int, float)) for v in (asia_high, asia_low, london_high, london_low, consumed)):
-            return None
-        if consumed < 0.0 or consumed > p["max_adr_consumed"]:
-            return None
-        c, o = ctx["closes"][-1], ctx["opens"][-1]
-        h, l = ctx["highs"][-1], ctx["lows"][-1]
-        candle_range = h - l
-        if candle_range <= 0.0:
-            return None
-        body_fraction = abs(c - o) / candle_range
-        london_range = float(london_high) - float(london_low)
-        if london_range < st["atr"] * p["min_range_atr"] or body_fraction < p["min_body_fraction"]:
-            return None
-        if c > float(asia_high) and c > o:
-            return {
-                "direction": "long",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "london_momentum_long",
-            }
-        if c < float(asia_low) and c < o:
-            return {
-                "direction": "short",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "london_momentum_short",
-            }
-        return None
-
-    def on_position(self, ctx):
-        if ctx["bars_held"] >= self.p["max_bars"]:
-            return {"action": "exit", "reason": "time"}
-        return None
-"""
-
-_NEW_YORK_CONTINUATION_ON_BAR = """
-    def on_bar(self, ctx):
-        self._update(ctx)
-        st = ctx["state"]
-        p = self.p
-        if ctx.get("in_position", False) or st["atr"] <= 0.0:
-            return None
-        session = ctx.get("session_context")
-        if not isinstance(session, dict):
-            return None
-        active = session.get("active_sessions", [])
-        if not isinstance(active, list) or "new_york" not in active or "london" in active:
-            return None
-        levels = session.get("session_levels", {})
-        london = levels.get("london", {}) if isinstance(levels, dict) else {}
-        if not isinstance(london, dict):
-            return None
-        london_high, london_low = london.get("high"), london.get("low")
-        consumed = session.get("adr_consumed_fraction")
-        if not all(isinstance(v, (int, float)) for v in (london_high, london_low, consumed)):
-            return None
-        if consumed < 0.0 or consumed > p["max_adr_consumed"]:
-            return None
-        buffer = st["atr"] * p["breakout_buffer_atr"]
-        c, previous = ctx["closes"][-1], ctx["closes"][-2]
-        if c > float(london_high) + buffer and c > previous:
-            return {
-                "direction": "long",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "new_york_continuation_long",
-            }
-        if c < float(london_low) - buffer and c < previous:
-            return {
-                "direction": "short",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "new_york_continuation_short",
-            }
-        return None
-
-    def on_position(self, ctx):
-        if ctx["bars_held"] >= self.p["max_bars"]:
-            return {"action": "exit", "reason": "time"}
-        return None
-"""
-
-_SESSION_REVERSAL_ON_BAR = """
-    def on_bar(self, ctx):
-        self._update(ctx)
-        st = ctx["state"]
-        p = self.p
-        if ctx.get("in_position", False) or st["atr"] <= 0.0:
-            return None
-        session = ctx.get("session_context")
-        if not isinstance(session, dict):
-            return None
-        active = session.get("active_sessions", [])
-        if not isinstance(active, list) or "new_york" not in active:
-            return None
-        previous_day = session.get("previous_day")
-        if not isinstance(previous_day, dict):
-            return None
-        prior_high, prior_low = previous_day.get("high"), previous_day.get("low")
-        if not isinstance(prior_high, (int, float)) or not isinstance(prior_low, (int, float)):
-            return None
-        o, c = ctx["opens"][-1], ctx["closes"][-1]
-        h, l = ctx["highs"][-1], ctx["lows"][-1]
-        candle_range = h - l
-        if candle_range <= 0.0:
-            return None
-        upper_wick = h - max(o, c)
-        lower_wick = min(o, c) - l
-        if h > float(prior_high) and c < float(prior_high) and c < o:
-            if upper_wick / candle_range < p["min_wick_fraction"]:
-                return None
-            return {
-                "direction": "short",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "session_reversal_prior_high_sweep",
-            }
-        if l < float(prior_low) and c > float(prior_low) and c > o:
-            if lower_wick / candle_range < p["min_wick_fraction"]:
-                return None
-            return {
-                "direction": "long",
-                "stop_distance": st["atr"] * p["atr_stop"],
-                "take_profit_distance": st["atr"] * p["take_profit_atr"],
-                "rationale_code": "session_reversal_prior_low_sweep",
-            }
-        return None
-
-    def on_position(self, ctx):
-        if ctx["bars_held"] >= self.p["max_bars"]:
-            return {"action": "exit", "reason": "time"}
-        return None
-"""
-
 _ADX_TREND_ON_BAR = """
     def on_bar(self, ctx):
         self._update(ctx)
@@ -979,9 +822,6 @@ _TEMPLATES = {
     "price_action": _PRICE_ACTION_ON_BAR,
     "price_action_structure": _PRICE_ACTION_STRUCTURE_ON_BAR,
     "session_adr": _SESSION_ADR_ON_BAR,
-    "london_momentum": _LONDON_MOMENTUM_ON_BAR,
-    "new_york_continuation": _NEW_YORK_CONTINUATION_ON_BAR,
-    "session_reversal": _SESSION_REVERSAL_ON_BAR,
     "mean_reversion": _MEANREV_ON_BAR,
     "adx_trend": _ADX_TREND_ON_BAR,
 }
