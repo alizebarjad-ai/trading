@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-30  
 **Repository/ref inspected:** `alizebarjad-ai/trading` / `main`  
-**Inspected commit:** `fbb02a100dfc69b9fcbaf588f71475ba69786acd`  
+**Inspected commit:** `c3206ccc91580eb59b5e5e77570828d46fb49a42`  
 **Method:** read-only source and documentation inspection. No local workstation, PostgreSQL, broker account, or running-service access was available in this audit. No tests were run.
 
 ## Executive finding
@@ -72,12 +72,12 @@ This audit did not connect to the user's Windows machine, local `aat_dev` databa
 
 ## Immediate engineering priorities
 
-1. Reconcile divergent Forexer, contract-spec, market-context, and FX/gold intelligence work without losing main changes.
-2. Enforce explicit venue/instrument identity in every research, training, and backtest data-selection path.
-3. Prove real spread/commission/swap/slippage inputs and fail closed when costs are missing.
-4. Connect relevant specialist agents and ML outputs to strategy research and opportunity evaluation with evidence/version references.
-5. Replace heuristic opportunity economics before using opportunities to drive even Paper execution.
-6. Implement trade outcome capture, model/strategy drift monitoring, retraining proposals, and controlled promotion.
+1. Replace the Opportunity Engine's simplified half-payoff risk and default-zero transaction cost with explicit, validated payoff, loss, spread, commission, financing, slippage and account-currency economics. Missing inputs must reject the opportunity.
+2. Trace the full path from specialist-agent and ML outputs into strategy hypotheses, strategy evaluation and opportunity generation; persist evidence/model/strategy/cost versions.
+3. Integrate dedicated Session and Price Action agents into the LangGraph analysis graph. Existing strategy blocks/utilities are not a substitute for graph-connected agents.
+4. Expand strategy discovery and automated evaluation across all declared families, including ADX/trend, Asia/London/New York sessions, breakout and price action.
+5. Complete OOF Meta-Learner training, calibration, registry, inference and controlled promotion.
+6. Implement realized trade-outcome attribution, model/strategy drift monitoring, retraining proposals and promotion/rollback gates.
 
 
 ## Follow-up correction — deterministic opportunity identity
