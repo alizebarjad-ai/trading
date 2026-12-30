@@ -89,6 +89,18 @@ Commit after the audit: `fix: make opportunity selection reproducible`.
 - The change was committed without running tests, in accordance with the project instruction not to run new tests. The simplified EV/risk model and default zero cost are still explicitly non-production and remain a higher-priority gap.
 
 
-## Migration graph blocker discovered during branch reconciliation
+## Migration graph reconciliation completed
 
-The main branch already contains `infra/migrations/versions/0019_gold_asset_class.py` with revision ID `0019_gold_asset_class`, descending from `0018_idempotency_claims`. The divergent `feat/forexer-broker-specs` branch independently adds `0019_broker_instrument_specs.py`, also descending from `0018_idempotency_claims`, and repeats the gold asset-class constraint change. These are competing Alembic heads/revision IDs and cannot be merged as-is into the current main migration chain. The broker specification tables must be selectively ported as a new migration after the main gold migration (expected next revision `0020`, down-revision `0019_gold_asset_class`), omitting the duplicate gold constraint rewrite. Do not run or apply this migration until the user's local Alembic revision and backup state have been read-only verified.
+PR #28 resolved the competing Alembic revision by adding
+`infra/migrations/versions/0020_broker_instrument_specs.py` with
+`down_revision = 0019_gold_asset_class`. The duplicate gold constraint rewrite
+was removed. The migration is additive and creates broker specification/cost
+tables only. It has **not** been applied to the user's local database; the
+current local Alembic revision and a fresh backup must be checked before any
+application. The MT5 importer is also code-integrated but has not been run.
+
+The broker snapshot is point-in-time and marked unverified. A specification
+received today cannot establish contract terms for earlier historical bars.
+Commission remains unknown; reported swap values are unverified observations.
+The research cost configurations remain estimates, not broker-validated
+financing/commission models.
