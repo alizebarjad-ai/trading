@@ -125,10 +125,10 @@ def _run_symbol(
     day_high: dict[date, float] = {}
     day_low: dict[date, float] = {}
     cost_rate = cost.one_way_bps() / 10000.0
-    contract_size = float(getattr(cost, "contract_size", 1.0) or 1.0)
-    lot_step = float(getattr(cost, "lot_step", 0.01) or 0.01)
-    min_volume = float(getattr(cost, "min_volume", 0.0) or 0.0)
-    max_volume = float(getattr(cost, "max_volume", 0.0) or 0.0)
+    contract_size = cost.contract_size
+    lot_step = cost.lot_step
+    min_volume = cost.min_volume
+    max_volume = cost.max_volume
     kill_switch = bool(params.get("kill_switch", False))
     fx = float(fx_rate) if fx_rate and fx_rate > 0 else 1.0
     # Daily loss is measured against the equity observed at the first bar
@@ -371,9 +371,10 @@ def run_backtest(
     if market_context is not None and set(symbols) - set(market_context.instruments):
         missing = sorted(set(symbols) - set(market_context.instruments))
         raise ValueError(f"market context is missing instruments: {missing}")
-    if cost_model.asset_class.lower() == "forex" and market_context is None:
+    if cost_model.asset_class.lower() in {"forex", "gold"} and market_context is None:
         raise ValueError(
-            "forex backtests require a point-in-time BacktestMarketContext; static fx_rate is unsafe"
+            f"{cost_model.asset_class.lower()} backtests require a point-in-time BacktestMarketContext "
+            "with effective broker contract specifications"
         )
     if len(symbols) > 1:
         from aat_strategy_lab.portfolio_engine import run_portfolio_backtest

@@ -163,7 +163,11 @@ def build_market_context_from_gateway(
             preferred_venues[symbol] = next(iter(configured_cost_venues[symbol]))
 
     instruments = _instrument_map(gateway, symbols, preferred_venues=preferred_venues)
-    require_broker_spec = config.get("require_broker_specification", False)
+    default_require_broker_spec = any(
+        instrument.asset_class.strip().lower() in {"forex", "gold"}
+        for instrument in instruments.values()
+    )
+    require_broker_spec = config.get("require_broker_specification", default_require_broker_spec)
     if not isinstance(require_broker_spec, bool):
         raise MarketContextConfigError("require_broker_specification must be a boolean")
     broker_specs: dict[str, Any] = {}

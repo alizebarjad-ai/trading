@@ -1,5 +1,6 @@
 {
   "account_currency": "USD",
+  "require_broker_specification": true,
   "max_fx_age_seconds": 432000,
   "fx_timeframe": "4h",
   "fx_venues": [

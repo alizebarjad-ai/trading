@@ -56,6 +56,11 @@ class CostModel:
             raise CostModelError("participation and latency must be non-negative")
         if self.contract_size <= 0 or self.lot_step <= 0:
             raise CostModelError("contract_size and lot_step must be positive")
+        if self.asset_class.strip().lower() in {"forex", "gold"} and self.contract_size <= 1.0:
+            raise CostModelError(
+                "forex and gold require an explicit broker contract_size greater than 1.0; "
+                "the unit-size fallback is invalid"
+            )
         if self.min_volume < 0 or self.max_volume < 0:
             raise CostModelError("volume limits must be non-negative")
         if self.max_volume > 0 and self.max_volume < self.min_volume:

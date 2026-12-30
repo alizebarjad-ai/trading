@@ -34,7 +34,7 @@ def _evaluate(**overrides: Any) -> Evaluation:
         "strategy_version": 1,
         "cost_model": CostModel(
             venue="test",
-            asset_class="forex",
+            asset_class="equity",
             spread_bps=1.0,
             commission_bps=0.0,
             slippage_base_bps=0.0,
@@ -93,7 +93,7 @@ def test_backtest_risk_kernel_resizes_at_shared_open_risk_cap() -> None:
 def test_backtest_risk_kernel_blocks_spread_above_policy_limit() -> None:
     wide_spread = CostModel(
         venue="test",
-        asset_class="forex",
+        asset_class="equity",
         spread_bps=20.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
