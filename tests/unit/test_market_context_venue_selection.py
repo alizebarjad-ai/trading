@@ -96,15 +96,17 @@ def test_market_context_selects_broker_venue_without_overwriting_yahoo() -> None
     assert context.cost_for("EUR-USD").venue == "forexer"
 
 
-def test_market_context_rejects_duplicate_symbol_without_venue_selector() -> None:
-    with pytest.raises(MarketContextConfigError, match="instrument_venues"):
-        build_market_context_from_gateway(
-            DuplicateVenueGateway(),  # type: ignore[arg-type]
-            symbols=("EUR-USD",),
-            timeframe="1h",
-            as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
-            config=_config(select_venue=False),
-        )
+def test_market_context_infers_broker_venue_from_unique_cost_model() -> None:
+    context = build_market_context_from_gateway(
+        DuplicateVenueGateway(),  # type: ignore[arg-type]
+        symbols=("EUR-USD",),
+        timeframe="1h",
+        as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+        config=_config(select_venue=False),
+    )
+
+    assert context.instrument_for("EUR-USD").venue == "forexer"
+    assert context.cost_for("EUR-USD").venue == "forexer"
 
 
 def test_market_context_uses_effective_broker_contract_specification() -> None:
