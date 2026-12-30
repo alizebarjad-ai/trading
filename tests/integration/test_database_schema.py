@@ -71,6 +71,10 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         }
     assert rev == "0020_broker_instrument_specs"
     assert {
+        "market_data.instrument_specs",
+        "market_data.instrument_costs",
+    } <= tables
+    assert {
         "core.investors",
         "core.portfolios",
         "core.accounts",
