@@ -26,7 +26,6 @@
         "contract_size": 100,
         "lot_step": 0.01,
         "min_volume": 0.01,
-        "max_volume": 0,
         "base_currency": "XAU",
         "quote_currency": "USD",
         "account_currency": "USD"
