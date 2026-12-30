@@ -386,7 +386,7 @@ def _upcoming_calendar_events(
     for release in latest.values():
         payload = release.payload
         status = str(payload.get("event_status") or "scheduled")
-        if status not in {"scheduled", "rescheduled"}:
+        if status not in {"scheduled", "rescheduled", "provisional"}:
             continue
         day_text = str(payload.get("date") or "")
         try:

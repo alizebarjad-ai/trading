@@ -1,5 +1,5 @@
 [Unit]
-Description=AAT FRED macro series and official Fed, BLS, BEA, BOJ, ECB and BOE calendar ingestion
+Description=AAT FRED macro series and official Fed, ECB, BOE, BLS, BEA, ONS and BOJ calendar ingestion
 Wants=network-online.target
 After=network-online.target
 

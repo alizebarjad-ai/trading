@@ -10,6 +10,7 @@ times for meetings whose exact decision time is not published.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 from datetime import UTC, date, datetime, time
@@ -566,10 +567,12 @@ def sync_calendar(engine: Engine, *, get: HttpGet = http_get, now: datetime | No
 
 ECB_URL = "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
 BOE_URL = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+ONS_URL = "https://www.ons.gov.uk/releasecalendar"
+ONS_MAX_PAGES = 4
 
 
 def _plain_html(value: str) -> str:
-    return " ".join(re.sub(r"<[^>]+>", " ", value).split())
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", value)).split())
 
 
 def parse_ecb_calendar(
@@ -665,6 +668,130 @@ def parse_boe_calendar(
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
 
+class _OnsCalendarParser(HTMLParser):
+    """Read ONS release anchors and their machine-readable date/time attributes."""
+
+    def __init__(self, *, default_status: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[dict[str, str]] = []
+        self.current: dict[str, str] | None = None
+        self.default_status = default_status
+        self.status = default_status
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "li":
+            self.current = None
+            self.status = self.default_status
+        if tag == "a":
+            values = {key: value or "" for key, value in attrs}
+            title = values.get("data-gtm-release-title", "").strip()
+            if title:
+                self.current = {
+                    "title": title,
+                    "date": values.get("data-gtm-release-date", "").strip(),
+                    "time": values.get("data-gtm-release-time", "").strip(),
+                    "url": values.get("href", "").strip(),
+                }
+
+    def handle_data(self, data: str) -> None:
+        if self.current is None:
+            return
+        value = data.strip().casefold()
+        if value == "provisional":
+            self.status = "provisional"
+        elif value == "cancelled":
+            self.status = "cancelled"
+        elif value == "confirmed":
+            self.status = "scheduled"
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "li" and self.current is not None:
+            self.current["event_status"] = self.status
+            self.items.append(self.current)
+            self.current = None
+
+
+def _ons_rule(title: str) -> tuple[str, str, str, list[str]] | None:
+    lowered = title.casefold()
+    if "consumer price inflation" in lowered or "consumer price indices" in lowered:
+        return "UK_CPI", "high", "inflation", ["CPI", "CPIH", "core_inflation"]
+    if "producer price inflation" in lowered:
+        return "UK_PPI", "medium", "inflation", ["PPI_input", "PPI_output"]
+    if "gdp" in lowered:
+        return "UK_GDP", "high", "growth", ["GDP", "GDP_monthly"]
+    if any(term in lowered for term in ("labour market", "employment in the uk", "average weekly earnings")):
+        return "UK_LABOUR", "high", "employment", ["employment", "unemployment", "wage_growth"]
+    if "retail sales" in lowered:
+        return "UK_RETAIL_SALES", "medium", "consumption", ["retail_sales"]
+    if "index of production" in lowered or "index of services" in lowered:
+        return "UK_ACTIVITY", "medium", "growth", ["industrial_production", "services_output"]
+    if "uk trade" in lowered or "balance of payments" in lowered:
+        return "UK_TRADE", "medium", "growth", ["trade_balance", "exports", "imports"]
+    if "public sector finances" in lowered:
+        return "UK_PUBLIC_FINANCES", "medium", "fiscal", ["public_sector_net_borrowing"]
+    if "business investment" in lowered:
+        return "UK_BUSINESS_INVESTMENT", "medium", "growth", ["business_investment"]
+    return None
+
+
+def parse_ons_calendar(
+    body: str,
+    *,
+    source_url: str = ONS_URL,
+    default_status: str = "scheduled",
+) -> list[dict[str, Any]]:
+    """Parse ONS upcoming/cancelled releases using machine-readable date attributes."""
+    parser = _OnsCalendarParser(default_status=default_status)
+    parser.feed(body)
+    events: list[dict[str, Any]] = []
+    for item in parser.items:
+        rule = _ons_rule(item["title"])
+        if rule is None:
+            continue
+        event_code, impact, category, indicators = rule
+        try:
+            day = datetime.strptime(item["date"], "%Y%m%d").date()
+        except ValueError:
+            continue
+        scheduled_at: str | None = None
+        precision = "date"
+        if item["time"]:
+            try:
+                clock = datetime.strptime(item["time"], "%H:%M").time()
+            except ValueError:
+                continue
+            scheduled_at = _utc_iso(day, clock, "Europe/London")
+            precision = "minute"
+        status = item.get("event_status", default_status)
+        if status not in {"scheduled", "provisional", "cancelled"}:
+            status = default_status
+        href = item["url"]
+        if href.startswith("/"):
+            href = "https://www.ons.gov.uk" + href
+        slug = re.sub(r"[^a-z0-9]+", "-", item["title"].casefold()).strip("-")
+        event = _base_event(
+            source="ons",
+            source_url=href or source_url,
+            event_key=f"ons:{event_code}:{slug}",
+            event_code=event_code,
+            name=item["title"],
+            day=day,
+            impact=impact,
+            country="GB",
+            currency="GBP",
+            category=category,
+            timezone="Europe/London",
+            time_precision=precision,
+            scheduled_at=scheduled_at,
+            reference_period=item["title"],
+            related_indicators=indicators,
+        )
+        event["event_status"] = status
+        events.append(event)
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
 def sync_official_calendars(
     engine: Engine,
     *,
@@ -726,6 +853,18 @@ def sync_official_calendars(
         {},
         lambda body: parse_boe_calendar(body, years=set(calendar_years), source_url=BOE_URL),
     )
+    for release_type, default_status in (("type-upcoming", "scheduled"), ("type-cancelled", "cancelled")):
+        for page in range(1, ONS_MAX_PAGES + 1):
+            params = {"release-type": release_type, "limit": "100", "page": str(page)}
+            page_url = f"{ONS_URL}?release-type={release_type}&limit=100&page={page}"
+            fetch_source(
+                f"ons:{release_type}:{page}",
+                ONS_URL,
+                params,
+                lambda body, u=page_url, s=default_status: parse_ons_calendar(
+                    body, source_url=u, default_status=s
+                ),
+            )
     if not events and errors:
         raise CalendarError(f"all official calendar sources failed: {errors}")
     result = _persist_events(engine, events, now_utc)
