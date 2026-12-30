@@ -1,4 +1,4 @@
-"""Correlation agent (docs/04 §3): cross-instrument correlation matrix.
+"""Correlation agent (docs/04 §3): cross-instrument correlation and cross-market context.
 
 Runs after the fan-out agents so it can condition on the market regime from
 `market_regime_agent` (through `ctx.upstream`). Reads closed bars of every
@@ -28,7 +28,7 @@ from aat_data.cross_market import cross_market_summary
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 WINDOW_BARS = 60
 SHORT_WINDOW_BARS = 20
 MIN_RETURNS = 30
@@ -108,7 +108,7 @@ class CorrelationAgent:
 
         n_returns = len(common) - 1
         last_ts = common[-1]
-        matrix_ref = f"corr:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}"
+        matrix_ref = f"corr:v2:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}"
         payload: dict[str, Any] = CorrelationPayload(
             matrix_ref=matrix_ref,
             timeframe=ctx.timeframe,
@@ -138,5 +138,5 @@ class CorrelationAgent:
                 )
             ],
             rationale=f"{len(alerts)} correlation shift alerts",
-            model_ref="correlation_pearson:v1",
+            model_ref="correlation_pearson_cross_market:v2",
         )
