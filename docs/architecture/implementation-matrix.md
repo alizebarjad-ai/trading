@@ -27,7 +27,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (8 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR, ADX trend) | London momentum and New York continuation exist only as helper signals, not generated strategy families |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab backtest and validation modules | INTEGRATED (FX/gold research configs, explicit data venue and broker venue, per-symbol cost models) | run evidence-backed Forexer/Bybit backtests; prove nonzero spread, commission, financing, slippage and point-in-time contract coverage |
-| Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | deterministic SHA-256 selection seed and content-derived IDs are now implemented; replace proxy risk/cost and use calibrated net EV |
+| Opportunity Engine | `opportunity_engine.py` | PARTIALLY HARDENED; CI pending | explicit positive expected loss, nonzero/explicit cost, valuation currency, directional stop/target and bounded probability/confidence inputs are now required; still needs cost-model/FX conversion wiring, probability calibration evidence and end-to-end risk-path validation |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
 | Forexer broker specifications | `0020_broker_instrument_specs`, `aat_data.gateway`, `market_context_factory`, `tools/mt5/import_specs.py` | CODE INTEGRATED / NOT OPERATIONAL | inspect local Alembic revision, backup, apply migration only after approval, import report, validate effective/received windows; current snapshot is not historical contract evidence |\n| Forexer MT5 order adapter | `libs/execution`, Forexer broker integration still absent | BLOCKED | implement broker submit/modify/cancel/reconcile contract and paper-only validation; keep live disabled |
@@ -38,7 +38,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 
 ## Highest-priority integration sequence
 
-1. Replace the Opportunity Engine's proxy risk and zero-cost defaults with explicit, validated reward, loss, spread, commission, financing, slippage and account-currency economics; reject incomplete inputs.
+1. Wire the Opportunity Engine's now-explicit reward/loss/cost/currency inputs to instrument-specific spread, commission, financing, slippage and account-currency conversion; reject uncalibrated probability inputs and validate the full opportunity-to-risk path.
 2. Prove each Forexer/Bybit backtest uses the intended historical venue, exact instrument identity and point-in-time cost observations. Do not re-extract existing Forexer history.
 3. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
 4. Add dedicated Session and Price Action agents to the analysis graph, with evidence, timestamps, uncertainty and explicit degraded/abstain behavior.
