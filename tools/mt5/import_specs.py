@@ -59,7 +59,7 @@ def _ensure_schema(conn: Connection) -> None:
         found = conn.execute(text("SELECT to_regclass(:name)"), {"name": table}).scalar()
         if found is None:
             raise RuntimeError(
-                f"required table {table} is missing; back up the database and apply Alembic migration 0019 first"
+                f"required table {table} is missing; back up the database and apply Alembic migration 0020 first"
             )
 
 
