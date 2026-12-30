@@ -79,6 +79,7 @@ def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> N
     def capture(_intent: Any, _policy: Any, context: Any) -> Any:
         captured["instrument"] = context.instrument
         return SimpleNamespace(approved_quantity=None)
+
     monkeypatch.setattr(adapter, "evaluate_rules", capture)
     forex = CostModel(
         venue="forexer",
@@ -111,8 +112,14 @@ def test_backtest_risk_kernel_rejects_broker_spec_cost_model_mismatch() -> None:
     import pytest
     from aat_strategy_lab.market_context import InstrumentMarketSpec
     forex = CostModel(
-        venue="forexer", asset_class="forex", spread_bps=1.0, commission_bps=0.0,
-        slippage_base_bps=0.0, slippage_k_sqrt=0.0, contract_size=100000, lot_step=0.01,
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100000,
+        lot_step=0.01,
     )
     spec = InstrumentMarketSpec(
         symbol="EUR-USD",
