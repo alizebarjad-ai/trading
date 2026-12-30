@@ -111,6 +111,90 @@ def test_adx_trend_family_generates_causal_directional_signals() -> None:
     assert signals[-1]["rationale_code"] == "adx_trend_long"
 
 
+def test_price_action_structure_uses_confirmed_breaks_and_configurable_scores() -> None:
+    spec = spec_from_family("pa_structure", "price_action_structure", "forex")
+    assert spec.template == "price_action_structure"
+    assert spec.params["swing_right"] == 2
+    with pytest.raises(ValueError, match="score_threshold"):
+        validate_params(
+            "price_action_structure",
+            {
+                "score_threshold": 5.0,
+                "structure_weight": 0.5,
+                "liquidity_weight": 0.5,
+                "fvg_weight": 0.0,
+                "candle_weight": 0.0,
+            },
+        )
+
+    params = {**spec.params, "score_threshold": 1.5, "atr_period": 7, "liquidity_lookback": 10}
+    values = [
+        100,
+        103,
+        106,
+        109,
+        110,
+        108,
+        105,
+        102,
+        100,
+        102,
+        105,
+        108,
+        111,
+        113,
+        111,
+        108,
+        105,
+        107,
+        110,
+        113,
+        115,
+        113,
+        110,
+        108,
+        111,
+        114,
+        117,
+    ]
+
+    def signals_for(prefix: list[float]) -> dict[int, dict[str, Any]]:
+        strategy = instantiate_strategy(generate_strategy_code(spec), params)
+        state: dict[str, Any] = {}
+        opens: list[float] = []
+        closes: list[float] = []
+        highs: list[float] = []
+        lows: list[float] = []
+        signals: dict[int, dict[str, Any]] = {}
+        for index, close in enumerate(prefix):
+            opens.append(close - 0.1)
+            closes.append(close)
+            highs.append(close + 0.5)
+            lows.append(close - 0.5)
+            signal = strategy.on_bar(
+                {
+                    "index": index,
+                    "opens": opens,
+                    "closes": closes,
+                    "highs": highs,
+                    "lows": lows,
+                    "state": state,
+                    "in_position": False,
+                }
+            )
+            if signal is not None:
+                signals[index] = signal
+        return signals
+
+    full_signals = signals_for(values)
+    prefix_signals = signals_for(values[:13])
+    assert full_signals[12] == prefix_signals[12]
+    assert full_signals[12]["direction"] == "long"
+    assert full_signals[12]["rationale_code"] == "price_action_structure_long"
+    assert full_signals[12]["signal_score"] >= 1.5
+    assert full_signals[12]["score_components"]["structure"] == pytest.approx(1.5)
+
+
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
