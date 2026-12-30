@@ -153,7 +153,6 @@ def _run_symbol(
             * contract_size
             * position.entry_price
             * position.daily_financing_bps
-
             / 10000.0
             * elapsed_days
         )
@@ -312,7 +311,6 @@ def _run_symbol(
                 * contract_size
                 * position.entry_price
                 * position.daily_financing_bps
-
                 / 10000.0
                 * elapsed_days
             )

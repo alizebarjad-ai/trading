@@ -146,7 +146,6 @@ def run_portfolio_backtest(
                 * contract_size
                 * position.entry_price
                 * position.daily_financing_bps
-
                 / 10000.0
                 * elapsed
             )
@@ -192,7 +191,6 @@ def run_portfolio_backtest(
             * contract_size
             * position.entry_price
             * position.daily_financing_bps
-
             / 10000.0
             * elapsed
         )
