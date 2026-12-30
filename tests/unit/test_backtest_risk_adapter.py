@@ -111,6 +111,7 @@ def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> N
 def test_backtest_risk_kernel_rejects_broker_spec_cost_model_mismatch() -> None:
     import pytest
     from aat_strategy_lab.market_context import InstrumentMarketSpec
+
     forex = CostModel(
         venue="forexer",
         asset_class="forex",
