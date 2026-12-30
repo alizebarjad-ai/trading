@@ -297,6 +297,7 @@ def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: 
                 "federalreserve.gov",
                 "ecb.europa.eu",
                 "bankofengland.co.uk",
+                "boj.or.jp",
             )
         ):
             return 200, rss_xml([])
