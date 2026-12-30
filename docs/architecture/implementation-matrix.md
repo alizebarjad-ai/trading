@@ -9,7 +9,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 |---|---|---|---|
 | Canonical data contracts and point-in-time bars | `libs/data/.../gateway.py::get_bars` | INTEGRATED | prove every consumer selects exact instrument and venue |
 | Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)`, `aat_ml/train.py::instrument_id_for` | INTEGRATED (PR #35: explicit venue mapping; ambiguous matches fail closed) | audit all other consumers for symbol-only lookups |
-| Bybit derivatives data | `aat_crypto.derivatives` | IMPLEMENTED (historical open interest, account-holder long/short ratios and settled funding; cursor-aware, raw responses retained by fetch result) | persist feature observations; add WebSocket order-book, trade-flow and liquidation recorder |
+| Bybit historical ingestion | `libs/markets/crypto` | VERIFIED (historical repo status) | confirm current local coverage read-only |
 | Forexer historical ingestion | existing `market_data.bars`, `tools/mt5/market_history.py`, history/inventory audit | PARTIAL (history already present; read-only audit integrated) | do not re-extract; verify source, timeframe coverage, received_at, gaps and incremental-ingestion behavior against local DB |
 | Historical spread access | `DataGateway.get_spread(s)/get_spread_history` | IMPLEMENTED | prove cost model consumes correct venue/time observations |
 | Technical analysis agent | `aat_intel/agents/technical.py` | INTEGRATED | expand feature/structure coverage and evidence lineage |
