@@ -3,6 +3,7 @@
 Runs on the Windows host that owns the logged-in MT5 terminal. It never logs
 in, submits/modifies/cancels orders, or changes terminal trading permissions.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -186,7 +187,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--poll-interval", type=float, default=1.0, help="Polling interval in seconds (default: 1).")
     parser.add_argument("--once", action="store_true", help="Run one capture cycle and exit.")
     parser.add_argument(
-        "--lookback-seconds", type=float, default=10.0,
+        "--lookback-seconds",
+        type=float,
+        default=10.0,
         help="Initial MT5 tick overlap at startup (default: 10 seconds).",
     )
     args = parser.parse_args(argv)
@@ -225,8 +228,12 @@ def main(argv: list[str] | None = None) -> int:
         signal.signal(signal.SIGTERM, request_stop)
     try:
         counts = run_recorder(
-            mt5, engine, poll_interval=args.poll_interval, once=args.once,
-            lookback_seconds=args.lookback_seconds, stop_requested=lambda: stopping
+            mt5,
+            engine,
+            poll_interval=args.poll_interval,
+            once=args.once,
+            lookback_seconds=args.lookback_seconds,
+            stop_requested=lambda: stopping,
         )
         print("Recorder stopped. Inserted spread observations:")
         for symbol, count in sorted(counts.items()):
