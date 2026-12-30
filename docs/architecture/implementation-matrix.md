@@ -5,7 +5,7 @@
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
 
-| Capability | Code / evidence | Main-branch status | Gap / next proof |
+| Capability | Code / evidence | Status at inspected ref | Gap / next proof |
 |---|---|---|---|
 | Canonical data contracts and point-in-time bars | `libs/data/.../gateway.py::get_bars` | INTEGRATED | prove every consumer selects exact instrument and venue |
 | Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)`, `aat_ml/train.py::instrument_id_for` | INTEGRATED (PR #35: explicit venue mapping; ambiguous matches fail closed) | audit all other consumers for symbol-only lookups |
