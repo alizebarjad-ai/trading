@@ -215,7 +215,6 @@ def _serialize_json(obj: Any) -> Any:
     return obj
 
 
-
 def _resolve_research_cost_model(
     asset_class: str,
     symbols: tuple[str, ...],
@@ -234,6 +233,7 @@ def _resolve_research_cost_model(
             "FX venue allowlist and per-symbol cost models"
         )
     return load_cost_model(asset_class)
+
 
 def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]:
     as_of = to_utc(config.as_of)
