@@ -55,6 +55,7 @@ class ResearchConfig:
     llm: ChatGateway | None = None
     use_llm: bool = True
     market_context: BacktestMarketContext | None = None
+    data_venues: dict[str, str] | None = None
 
 
 def hypothesize(dataset: Dataset) -> tuple[str, dict[str, Any]]:
@@ -240,8 +241,12 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
     venue_by_symbol = (
         {symbol: config.market_context.instrument_for(symbol).venue for symbol in config.symbols}
         if config.market_context is not None
-        else None
+        else {}
     )
+    if config.data_venues:
+        venue_by_symbol.update(config.data_venues)
+    if not venue_by_symbol:
+        venue_by_symbol = None
     dataset = load_dataset(
         engine,
         symbols=list(config.symbols),
