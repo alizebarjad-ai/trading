@@ -83,14 +83,17 @@ def evaluate_backtest_entry(
             raise ValueError("risk instrument specification symbol mismatch")
         if instrument_spec.venue.strip().lower() != cost_model.venue.strip().lower():
             raise ValueError("risk instrument specification venue mismatch")
-        required = {
-            "contract_size": instrument_spec.contract_size,
-            "tick_size": instrument_spec.tick_size,
-            "volume_step": instrument_spec.volume_step,
-        }
-        missing = [name for name, value in required.items() if value is None or value <= 0]
-        if missing:
-            raise ValueError(f"risk instrument specification is missing required fields: {missing}")
+        if (
+            instrument_spec.contract_size is None
+            or instrument_spec.contract_size <= 0
+            or instrument_spec.tick_size is None
+            or instrument_spec.tick_size <= 0
+            or instrument_spec.volume_step is None
+            or instrument_spec.volume_step <= 0
+        ):
+            raise ValueError(
+                "risk instrument specification requires positive contract_size, tick_size and volume_step"
+            )
         if not math.isclose(
             float(instrument_spec.contract_size), cost_model.contract_size, rel_tol=1e-9, abs_tol=1e-12
         ):
