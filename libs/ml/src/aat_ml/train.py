@@ -62,7 +62,10 @@ def _engine() -> Engine:
 
 def instrument_id_for(engine: Engine, symbol: str, *, venue: str | None = None) -> str | None:
     """Resolve one canonical instrument; never choose an arbitrary venue match."""
-    query = "SELECT instrument_id, venue FROM market_data.instruments WHERE upper(symbol) = upper(:s)"
+    query = (
+        "SELECT instrument_id, venue FROM market_data.instruments "
+        "WHERE upper(symbol) = upper(:s)"
+    )
     params: dict[str, str] = {"s": symbol}
     if venue is not None:
         query += " AND lower(venue) = lower(:v)"
@@ -99,7 +102,11 @@ def train_symbol(
             "skipped": "instrument not seeded at configured venue",
         }
     gateway = DataGateway(engine)
-    bars = gateway.get_bars(instrument_id=instrument_id, timeframe=timeframe, as_of=now or datetime.now(UTC))
+    bars = gateway.get_bars(
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        as_of=now or datetime.now(UTC),
+    )
     entry: dict[str, Any] = {
         "symbol": symbol,
         "timeframe": timeframe,
@@ -188,10 +195,22 @@ def train_all(
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     entries: list[dict[str, Any]] = []
-    venue_map = {**DEFAULT_INSTRUMENT_VENUES, **{k.strip().upper(): v for k, v in (instrument_venues or {}).items()}}
+    venue_overrides = {
+        key.strip().upper(): value.strip().lower()
+        for key, value in (instrument_venues or {}).items()
+    }
+    venue_map = {**DEFAULT_INSTRUMENT_VENUES, **venue_overrides}
     for symbol in symbols:
         for timeframe in timeframes:
-            entries.append(train_symbol(engine, symbol, timeframe, now=now, venue=venue_map.get(symbol.strip().upper())))
+            entries.append(
+                train_symbol(
+                    engine,
+                    symbol,
+                    timeframe,
+                    now=now,
+                    venue=venue_map.get(symbol.strip().upper()),
+                )
+            )
     report: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "report": "out-of-sample Brier, calibration and accuracy on the chronological test split",
@@ -199,7 +218,9 @@ def train_all(
     }
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        report_path.write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
     return report
 
 
