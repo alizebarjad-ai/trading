@@ -52,8 +52,7 @@ def run_portfolio_backtest(
             else "explicit venue-specific instrument and cost metadata"
         )
         raise ValueError(
-            f"{asset_class} portfolio backtests require a point-in-time BacktestMarketContext "
-            f"with {metadata}"
+            f"{asset_class} portfolio backtests require a point-in-time BacktestMarketContext with {metadata}"
         )
 
     if market_context is not None and fx_rate is not None:
