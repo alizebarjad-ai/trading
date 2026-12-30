@@ -5,7 +5,7 @@ from aat_strategy_lab.opportunity_engine import build_opportunity, compute_expec
 
 
 def test_expected_value_uses_explicit_loss_and_cost() -> None:
-    assert compute_expected_value(0.6, 3.0, expected_loss=2.0, cost=0.25) == pytest.approx(0.35)
+    assert compute_expected_value(0.6, 3.0, expected_loss=2.0, cost=0.25) == pytest.approx(0.75)
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ def test_build_opportunity_uses_explicit_loss_cost_and_currency_in_identity() ->
     changed_cost = build_opportunity(**{**common, "cost": 0.3})
     changed_loss = build_opportunity(**{**common, "expected_loss": 2.1})
 
-    assert opportunity.expected_value == pytest.approx(0.35)
+    assert opportunity.expected_value == pytest.approx(0.75)
     assert opportunity.expected_risk == pytest.approx(2.0)
     assert opportunity.valuation_currency == "USD"
     assert opportunity.opportunity_id != changed_cost.opportunity_id
