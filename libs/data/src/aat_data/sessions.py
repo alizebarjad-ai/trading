@@ -3,6 +3,7 @@
 Session windows use local IANA timezones and can overlap. This module emits
 market context only; it does not generate trade signals or order intents.
 """
+
 from __future__ import annotations
 
 import math
@@ -139,9 +140,7 @@ def analyze_sessions(
         adr = sum(ranges) / len(ranges)
 
     current = daily.get(current_day)
-    current_range = (
-        float(current["high"]) - float(current["low"]) if current is not None else None
-    )
+    current_range = float(current["high"]) - float(current["low"]) if current is not None else None
     consumed = current_range / adr if adr and current_range is not None else None
     remaining = max(0.0, adr - current_range) if adr and current_range is not None else None
     previous_day = completed_days[-1] if completed_days else None
@@ -156,8 +155,7 @@ def analyze_sessions(
         current_day, {name: _empty_session() for name in ("asia", "london", "new_york")}
     )
     session_history = {
-        day.isoformat(): per_day_sessions[day]
-        for day in sorted(per_day_sessions)[-cfg.history_days :]
+        day.isoformat(): per_day_sessions[day] for day in sorted(per_day_sessions)[-cfg.history_days :]
     }
 
     return {

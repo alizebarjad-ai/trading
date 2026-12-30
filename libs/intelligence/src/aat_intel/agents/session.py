@@ -1,4 +1,5 @@
 """Session and ADR Agent: time-zone-aware session context, not a directional vote."""
+
 from __future__ import annotations
 
 from aat_core.config.constants import AgentName, AgentStatus
@@ -74,9 +75,6 @@ class SessionAgent:
                 "confidence_semantics": "feature_completeness_only",
             },
             evidence=evidence,
-            rationale=(
-                f"active_sessions={','.join(payload['active_sessions']) or 'none'}; "
-                f"adr_samples={adr_samples}"
-            ),
+            rationale=f"active_sessions={','.join(payload['active_sessions']) or 'none'}; adr_samples={adr_samples}",
             model_ref="session_engine:1.0.0",
         )
