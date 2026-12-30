@@ -1,0 +1,50 @@
+# AAT Implementation Matrix
+
+**Snapshot:** main at `fbb02a100dfc69b9fcbaf588f71475ba69786acd`, inspected 2026-12-30.  
+**Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
+
+Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
+
+| Capability | Code / evidence | Main-branch status | Gap / next proof |
+|---|---|---|---|
+| Canonical data contracts and point-in-time bars | `libs/data/.../gateway.py::get_bars` | INTEGRATED | prove every consumer selects exact instrument and venue |
+| Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)` | IMPLEMENTED | enforce at research/training entry points |
+| Bybit historical ingestion | `libs/markets/crypto` | VERIFIED (historical repo status) | confirm current local coverage read-only |
+| Forexer historical ingestion | Forexer-specific development refs | BLOCKED in inspected main snapshot | selectively integrate and verify against local data |
+| Historical spread access | `DataGateway.get_spread(s)/get_spread_history` | IMPLEMENTED | prove cost model consumes correct venue/time observations |
+| Technical analysis agent | `aat_intel/agents/technical.py` | INTEGRATED | expand feature/structure coverage and evidence lineage |
+| Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
+| Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED | venue-safe datasets, full OOS report and production inference evidence |
+| Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED | broader specialist fan-out, explicit abstention and horizon-aware conflict handling |
+| Macro / FRED | `aat_fred`, `agents/macro.py` | INTEGRATED | release-time/vintage coverage and FX/gold driver completeness |
+| Fundamental analysis | `agents/fundamental.py`, SEC pipeline | IMPLEMENTED (equity scope) | FX/gold-specific fundamental agent and source coverage |
+| News / sentiment | `agents/news.py`, `sentiment.py`, news pipeline | INTEGRATED | event impact validation and source freshness/quality |
+| Session analysis | strategy blocks and session utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |
+| Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |
+| Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
+| Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
+| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED | activate all intended families in discovery and evaluation |
+| Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
+| Backtest / validation | strategy-lab backtest and validation modules | IMPLEMENTED | prove Forexer data and realistic nonzero costs per run |
+| Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | replace proxy risk/cost and timestamp IDs; use calibrated net EV |
+| Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
+| Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
+| Forexer MT5 order adapter | feature refs; not proven in inspected main | BLOCKED | review branch code and contract tests; keep live disabled |
+| Bybit execution adapter | adapter set must be checked against current code and account mode | DESIGNED | verify implementation, permissions, reconciliation, no withdrawal scope |
+| Trade outcome / learning loop | scattered monitoring and persisted execution outcomes | DESIGNED | complete attribution, drift, retraining candidate, controlled promotion |
+| Dashboard | `apps/dashboard` | IMPLEMENTED (skeleton) | add real agent/ML/opportunity/research/trade-learning views; no synthetic values |
+
+## Highest-priority integration sequence
+
+1. Source/branch reconciliation for Forexer, contract specs, cost model, and market context.
+2. Exact venue-safe instrument resolution across data, training, and backtest paths.
+3. Realistic costs and fail-closed backtest eligibility.
+4. FX/gold macro/fundamental and specialist agent graph integration.
+5. OOF Meta-Learner lifecycle and model inference integration.
+6. Strategy hypothesis generation using agent/ML evidence and all declared families.
+7. Opportunity economics based on calibrated distributions, executable prices, and portfolio capacity.
+8. Trade outcome capture, drift detection, retraining proposals, and controlled promotion.
+
+## Verification policy
+
+No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. This audit intentionally ran no tests.

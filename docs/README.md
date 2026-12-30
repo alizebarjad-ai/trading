@@ -17,6 +17,17 @@
 | [08-testing-and-delivery.md](08-testing-and-delivery.md) | ساختار تست‌ها، CI، فازهای تحویل و معیار خروج هر فاز | بخش ۱۲، ۱۳، ۱۵ |
 | [09-oracle-cloud-setup.md](09-oracle-cloud-setup.md) | راهنمای سرور رایگان Oracle Cloud و انتقال کد و دیتابیس | — (عملیاتی) |
 
+## ممیزی معماری و وضعیت واقعی
+
+| سند | موضوع |
+|---|---|
+| [architecture/current-state-audit.md](architecture/current-state-audit.md) | ممیزی کد شاخه main و محدودیت‌های شواهد |
+| [architecture/target-architecture.md](architecture/target-architecture.md) | معماری هدف و مرز مسئولیت لایه‌ها |
+| [architecture/implementation-matrix.md](architecture/implementation-matrix.md) | ماتریس قابلیت‌ها، وضعیت و شواهد |
+| [architecture/data-flow.md](architecture/data-flow.md) | جریان داده از ingestion تا learning loop |
+
+این اسناد وضعیت کد را از وضعیت اجرای محلی و production جدا می‌کنند. نبود دسترسی به یک محیط به معنی تأیید آن محیط نیست.
+
 ## ثابت‌های سراسری (Single Source of Truth)
 
 این مقادیر در `core/config/constants.py` و مستندات یکسان‌اند و نباید در کد تکرار شوند.
