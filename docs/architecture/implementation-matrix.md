@@ -127,3 +127,28 @@ Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/pro
 Three independent generator families have been added: `london_momentum`, `new_york_continuation`, and `session_reversal`. Each consumes an explicit `session_context` payload shaped from the timezone-aware Session Engine output. London momentum requires a confirmed Asia range, London expansion, directional candle and remaining ADR. New York continuation requires the London session to be complete (no London/NY overlap at decision time), a directional break of the London range and remaining ADR. Session reversal requires a sweep and reclaim of the previous forex trading day's high/low with a rejection wick.
 
 These are generated strategy templates, not evidence of a profitable edge. The current backtest engine does not inject `session_context`; no engine or research batch changes were made because the user explicitly paused backtest work. The templates are therefore not marked runtime-integrated or production-ready. Only CI validation is permitted; no manual tests or backtests were run.
+
+
+## Agent-to-strategy hypothesis bridge — pending PR verification
+
+A new non-execution adapter, `aat_strategy_lab.agent_hypotheses.generate_agent_hypotheses`,
+converts successful specialist `AgentMessage` records from one analysis graph run
+into deterministic `AlphaHypothesis` objects. It preserves graph/run identity,
+agent and model versions, source message IDs, input release/data-version references,
+evidence references, instrument, asset class, timeframe and analysis timestamp.
+It rejects mixed graph runs, duplicate agents, inconsistent analysis timestamps,
+future messages and evidence published after the analysis cutoff.
+
+Directional trend hypotheses require at least two agreeing independent sources
+among Technical, Market Regime and calibrated Direction Model. Price Action
+structure requires independent directional corroboration. Session/ADR hypotheses
+require an active session, at least five completed ADR samples and no more than
+85% ADR consumption. Macro, news, sentiment, event-risk, correlation and
+fundamental messages are retained as contextual lineage only; they cannot create
+a directional hypothesis on their own.
+
+Status: IMPLEMENTED as a callable hypothesis-generation boundary; not yet wired
+into the autonomous research runtime. Runtime wiring is intentionally deferred
+because the existing research cycle invokes optimization and backtesting, which
+remain paused at the user's direction. This change does not edit the backtest
+engine, research batches, or historical data.
