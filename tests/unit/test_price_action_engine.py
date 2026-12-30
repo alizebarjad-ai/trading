@@ -12,12 +12,16 @@ def _bars(closes: list[float]) -> list[Bar]:
     for index, close in enumerate(closes):
         ts = start + timedelta(hours=index + 1)
         previous = closes[index - 1] if index else close
-        rows.append(Bar(
-            ts=ts, open=Decimal(str(previous)),
-            high=Decimal(str(max(previous, close) + 0.5)),
-            low=Decimal(str(min(previous, close) - 0.5)),
-            close=Decimal(str(close)), volume=Decimal("100"),
-        ))
+        rows.append(
+            Bar(
+                ts=ts,
+                open=Decimal(str(previous)),
+                high=Decimal(str(max(previous, close) + 0.5)),
+                low=Decimal(str(min(previous, close) - 0.5)),
+                close=Decimal(str(close)),
+                volume=Decimal("100"),
+            )
+        )
     return rows
 
 
@@ -45,7 +49,8 @@ def test_price_action_rejects_duplicate_or_unsorted_timestamps() -> None:
 def test_price_action_waits_for_swing_confirmation() -> None:
     bars = _bars([10, 11, 13, 12, 11, 12, 13, 14, 13, 12, 13, 14, 15, 14, 13, 14, 15, 16, 15, 14])
     result = analyze_price_action(
-        bars, as_of=bars[-1].ts,
+        bars,
+        as_of=bars[-1].ts,
         config=PriceActionConfig(swing_left=1, swing_right=2, atr_period=5),
     )
     for swing in (result["structure"]["latest_swing_high"], result["structure"]["latest_swing_low"]):

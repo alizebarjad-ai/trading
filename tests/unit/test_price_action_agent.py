@@ -13,13 +13,18 @@ class FakeGateway:
         self.bars = bars
 
     def get_bars(
-        self, *, instrument_id: str, timeframe: str, as_of: datetime,
-        start: datetime | None = None, end: datetime | None = None,
+        self,
+        *,
+        instrument_id: str,
+        timeframe: str,
+        as_of: datetime,
+        start: datetime | None = None,
+        end: datetime | None = None,
     ) -> list[Bar]:
         return [
-            bar for bar in self.bars
-            if bar.ts <= as_of and (start is None or bar.ts >= start)
-            and (end is None or bar.ts <= end)
+            bar
+            for bar in self.bars
+            if bar.ts <= as_of and (start is None or bar.ts >= start) and (end is None or bar.ts <= end)
         ]
 
 
@@ -29,14 +34,16 @@ def _context() -> AgentContext:
     closes = [100 + (i // 3) * 0.3 + (0.8 if i % 6 in (2, 3) else 0.0) for i in range(80)]
     for i, close in enumerate(closes):
         previous = closes[i - 1] if i else close
-        bars.append(Bar(
-            ts=start + timedelta(hours=i + 1),
-            open=Decimal(str(previous)),
-            high=Decimal(str(max(previous, close) + 0.4)),
-            low=Decimal(str(min(previous, close) - 0.4)),
-            close=Decimal(str(close)),
-            volume=Decimal("1000"),
-        ))
+        bars.append(
+            Bar(
+                ts=start + timedelta(hours=i + 1),
+                open=Decimal(str(previous)),
+                high=Decimal(str(max(previous, close) + 0.4)),
+                low=Decimal(str(min(previous, close) - 0.4)),
+                close=Decimal(str(close)),
+                volume=Decimal("1000"),
+            )
+        )
     return AgentContext(
         graph_run_id=uuid4(),
         instrument_id=UUID("0194a0b1-0000-7000-8000-000000000101"),
