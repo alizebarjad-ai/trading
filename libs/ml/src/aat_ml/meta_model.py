@@ -13,6 +13,8 @@ import numpy as np
 class MetaFeatureRow:
     base_predictions: dict[str, float] = field(default_factory=dict)
     base_confidences: dict[str, float] = field(default_factory=dict)
+    timestamp: datetime | None = None
+    label_end_at: datetime | None = None
     regime: str = "unknown"
     instrument: str = ""
     asset_class: str = ""
@@ -83,6 +85,10 @@ class MetaLearnerConfig:
         ]
     )
     min_base_models: int = 2
+    calibration_fraction: float = 0.2
+    test_fraction: float = 0.2
+    min_calibration_samples: int = 30
+    min_test_samples: int = 30
 
 
 class MetaLearner:
@@ -103,18 +109,31 @@ class MetaLearner:
         return self._model_ref
 
     def validate_oof(self, rows: list[MetaFeatureRow], oof_flags: list[bool]) -> None:
-        if self.config.require_oof and len(oof_flags) != len(rows):
+        if len(oof_flags) != len(rows):
             raise ValueError("oof_flags length must match rows length")
-        if self.config.require_oof:
-            non_oof = sum(1 for f in oof_flags if not f)
-            if non_oof > 0:
-                raise ValueError(
-                    "meta-learner requires out-of-fold predictions; "
-                    + str(non_oof)
-                    + " of "
-                    + str(len(rows))
-                    + " rows are in-sample"
-                )
+        non_oof = sum(1 for flag in oof_flags if not flag)
+        if self.config.require_oof and non_oof:
+            raise ValueError(
+                "meta-learner requires out-of-fold predictions; "
+                + str(non_oof)
+                + " of "
+                + str(len(rows))
+                + " rows are in-sample"
+            )
+        previous_ts: datetime | None = None
+        for index, row in enumerate(rows):
+            if row.timestamp is None or row.label_end_at is None:
+                raise ValueError("each meta row requires timestamp and label_end_at")
+            timestamp, label_end = row.timestamp, row.label_end_at
+            if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+                raise ValueError(f"row {index} timestamp must be timezone-aware")
+            if label_end.tzinfo is None or label_end.utcoffset() is None:
+                raise ValueError(f"row {index} label_end_at must be timezone-aware")
+            if label_end < timestamp:
+                raise ValueError(f"row {index} label_end_at precedes its decision timestamp")
+            if previous_ts is not None and timestamp <= previous_ts:
+                raise ValueError("meta rows must be strictly ordered by timestamp")
+            previous_ts = timestamp
 
     def train(
         self,
@@ -131,13 +150,59 @@ class MetaLearner:
             )
         if len(labels) != len(rows):
             raise ValueError("labels length must match rows length")
+        if any(isinstance(label, bool) or label not in (0, 1) for label in labels):
+            raise ValueError("meta labels must be binary integers 0 or 1")
+        if not 0 < self.config.calibration_fraction < 0.5:
+            raise ValueError("calibration_fraction must be between 0 and 0.5")
+        if not 0 < self.config.test_fraction < 0.5:
+            raise ValueError("test_fraction must be between 0 and 0.5")
+        if self.config.calibration_fraction + self.config.test_fraction >= 0.8:
+            raise ValueError("calibration and test fractions leave insufficient training data")
+
+        n = len(rows)
+        train_end = int(n * (1.0 - self.config.calibration_fraction - self.config.test_fraction))
+        calibration_end = int(n * (1.0 - self.config.test_fraction))
+        n_calibration = calibration_end - train_end
+        n_test = n - calibration_end
+        if train_end < 2 or n_calibration < self.config.min_calibration_samples:
+            raise ValueError("insufficient chronological training or calibration samples")
+        if n_test < self.config.min_test_samples:
+            raise ValueError("insufficient untouched chronological test samples")
+
+        # Purge boundary observations whose forward labels overlap the next split.
+        train_last = rows[train_end - 1]
+        calibration_first = rows[train_end]
+        calibration_last = rows[calibration_end - 1]
+        test_first = rows[calibration_end]
+        assert train_last.label_end_at is not None
+        assert calibration_first.timestamp is not None
+        assert calibration_last.label_end_at is not None
+        assert test_first.timestamp is not None
+        if train_last.label_end_at > calibration_first.timestamp:
+            raise ValueError("training labels overlap the calibration window; purge/embargo required")
+        if calibration_last.label_end_at > test_first.timestamp:
+            raise ValueError("calibration labels overlap the test window; purge/embargo required")
+
         for row in rows:
             if len(row.base_predictions) < self.config.min_base_models:
                 raise ValueError(
                     "each row needs at least " + str(self.config.min_base_models) + " base models"
                 )
-        x = np.array([r.to_vector(self.config.feature_names) for r in rows], dtype=float)
-        y = np.array(labels, dtype=float)
+
+        x = np.asarray([r.to_vector(self.config.feature_names) for r in rows], dtype=float)
+        y = np.asarray(labels, dtype=float)
+        if not np.isfinite(x).all():
+            raise ValueError("meta features must be finite")
+        if not np.isfinite(y).all():
+            raise ValueError("meta labels must be finite")
+        x_train, y_train = x[:train_end], y[:train_end]
+        x_cal, y_cal = x[train_end:calibration_end], y[train_end:calibration_end]
+        x_test, y_test = x[calibration_end:], y[calibration_end:]
+        if len(np.unique(y_train)) < 2:
+            raise ValueError("chronological training split must contain both classes")
+        if len(np.unique(y_cal)) < 2:
+            raise ValueError("chronological calibration split must contain both classes")
+
         try:
             import lightgbm as lgb
 
@@ -153,32 +218,100 @@ class MetaLearner:
                 n_jobs=1,
                 verbose=-1,
             )
-            model.fit(x, y)
+            model.fit(x_train, y_train)
             self._model = model
+            model_backend = "lightgbm"
         except ImportError:
             self._model = _NumpyLogisticRegression()
-            self._model.fit(x, y)
-        raw_probs = self._raw_predict(x)
+            self._model.fit(x_train, y_train)
+            model_backend = "numpy_logistic"
+
+        # Calibration is fitted only on a later, disjoint time window.
+        raw_cal = self._raw_predict(x_cal)
         self._calibrator = _PlattCalibrator()
-        self._calibrator.fit(raw_probs, y)
+        self._calibrator.fit(raw_cal, y_cal)
+        raw_test = self._raw_predict(x_test)
+        calibrated_test = np.asarray(self._calibrator.predict(raw_test), dtype=float)
+        calibrated_test = np.clip(calibrated_test, 1e-12, 1.0 - 1e-12)
+
+        brier = float(np.mean((calibrated_test - y_test) ** 2))
+        raw_brier = float(np.mean((raw_test - y_test) ** 2))
+        prevalence = float(np.mean(y_train))
+        baseline_brier = float(np.mean((prevalence - y_test) ** 2))
+        brier_skill = 1.0 - brier / baseline_brier if baseline_brier > 0 else 0.0
+        log_loss = float(
+            -np.mean(y_test * np.log(calibrated_test) + (1.0 - y_test) * np.log(1.0 - calibrated_test))
+        )
+        predicted = calibrated_test >= 0.5
+        actual = y_test >= 0.5
+        tp = int(np.sum(predicted & actual))
+        fp = int(np.sum(predicted & ~actual))
+        fn = int(np.sum(~predicted & actual))
+        precision = tp / (tp + fp) if tp + fp else 0.0
+        recall = tp / (tp + fn) if tp + fn else 0.0
+        f1 = 2.0 * precision * recall / (precision + recall) if precision + recall else 0.0
+        accuracy = float(np.mean(predicted == actual))
+        ece = 0.0
+        calibration_bins: list[dict[str, float | int]] = []
+        for lower in np.linspace(0.0, 0.9, 10):
+            upper = lower + 0.1
+            mask = (calibrated_test >= lower) & (
+                calibrated_test < upper if upper < 1.0 else calibrated_test <= upper
+            )
+            count = int(np.sum(mask))
+            if count:
+                confidence = float(np.mean(calibrated_test[mask]))
+                observed = float(np.mean(y_test[mask]))
+                ece += count / len(y_test) * abs(confidence - observed)
+                calibration_bins.append(
+                    {"lower": float(lower), "upper": float(upper), "count": count,
+                     "confidence": confidence, "observed_rate": observed}
+                )
+
         self._trained = True
-        self._model_ref = "meta:lgbm:v1:" + datetime.now(UTC).strftime("%Y%m%d")
-        cal_probs = self._calibrated_predict(x)
-        brier = float(np.mean((cal_probs - y) ** 2))
-        accuracy = float(np.mean((cal_probs >= 0.5).astype(int) == y.astype(int)))
+        self._model_ref = "meta:lgbm:v2:" + datetime.now(UTC).strftime("%Y%m%d")
         self._training_metrics = {
             "n_samples": len(rows),
+            "n_train": train_end,
+            "n_calibration": n_calibration,
+            "n_test": n_test,
+            "model_backend": model_backend,
             "brier": round(brier, 6),
+            "brier_raw": round(raw_brier, 6),
+            "brier_climatology": round(baseline_brier, 6),
+            "brier_skill_score": round(brier_skill, 6),
+            "log_loss": round(log_loss, 6),
             "accuracy": round(accuracy, 6),
+            "precision": round(precision, 6),
+            "recall": round(recall, 6),
+            "f1": round(f1, 6),
+            "expected_calibration_error": round(ece, 6),
+            "calibration_bins": calibration_bins,
+            "test_class_counts": {
+                "negative": int(np.sum(y_test == 0)),
+                "positive": int(np.sum(y_test == 1)),
+            },
             "base_models": sorted(set().union(*(r.base_predictions.keys() for r in rows))),
-            "feature_names": self.config.feature_names,
+            "feature_names": list(self.config.feature_names),
+            "split_boundaries": {
+                "train_end": train_last.timestamp.isoformat() if train_last.timestamp else None,
+                "calibration_end": calibration_last.timestamp.isoformat()
+                if calibration_last.timestamp else None,
+                "test_start": test_first.timestamp.isoformat() if test_first.timestamp else None,
+            },
+            "oof_rows": sum(1 for flag in oof_flags if flag),
+            "oof_required": self.config.require_oof,
         }
-        return self._training_metrics
+        return dict(self._training_metrics)
 
     def predict(self, row: MetaFeatureRow) -> MetaOutput:
         if not self._trained:
             raise RuntimeError("meta-learner is not trained")
+        if row.timestamp is None or row.timestamp.tzinfo is None or row.timestamp.utcoffset() is None:
+            raise ValueError("prediction row requires a timezone-aware timestamp")
         x = np.array([row.to_vector(self.config.feature_names)], dtype=float)
+        if not np.isfinite(x).all():
+            raise ValueError("meta prediction features must be finite")
         cal_prob = float(self._calibrated_predict(x)[0])
         expected_return = (cal_prob - 0.5) * 2.0 * row.volatility if row.volatility > 0 else 0.0
         risk_estimate = (1.0 - cal_prob) * row.volatility * 2.0 if row.volatility > 0 else 0.5
@@ -202,7 +335,7 @@ class MetaLearner:
             expected_holding_time=round(expected_holding, 6),
             opportunity_score=round(opportunity_score, 6),
             model_ref=self._model_ref,
-            as_of=datetime.now(UTC).isoformat(),
+            as_of=row.timestamp.astimezone(UTC).isoformat(),
         )
 
     def _raw_predict(self, x: np.ndarray) -> np.ndarray:
