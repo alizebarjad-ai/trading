@@ -269,7 +269,7 @@ def build_market_context_from_gateway(
                 missing_spec = [
                     field
                     for field in ("min_volume", "max_volume")
-                    if field not in raw_model and not has_broker_volume_limits
+                    if raw_model.get(field) is None and not has_broker_volume_limits
                 ]
                 if missing_spec:
                     raise MarketContextConfigError(
