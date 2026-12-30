@@ -230,7 +230,7 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
         return 200, body
 
     class FakeFinBERT:
-        def score(self, title: str, text: str) -> Any:
+        def score(self, title: str, text: str):
             from types import SimpleNamespace
 
             return SimpleNamespace(sentiment=0.72, confidence=0.94, model_ref="finbert:fixture:v1")
@@ -262,6 +262,8 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
     assert float(row["importance"]) == 0.75
     assert row["impact_horizon"] == "days"
     assert float(row["sentiment_confidence"]) == 0.94
+    visible = DataGateway(engine).get_news(as_of=NOW, symbol="AAPL")
+    assert visible and visible[0].sentiment_confidence == pytest.approx(0.94)
 
     # Re-running the same feed inserts nothing (exact content_hash duplicate).
     again = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
