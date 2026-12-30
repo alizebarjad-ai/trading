@@ -344,11 +344,7 @@ def run_portfolio_backtest(
                 strategy_id=strategy_id,
                 strategy_version=version,
                 cost_model=cost,
-                instrument_spec=(
-                    market_context.instrument_for(symbol)
-                    if market_context and cost.asset_class.strip().lower() in {"forex", "gold"}
-                    else None
-                ),
+                instrument_spec=market_context.instrument_for(symbol) if market_context else None,
                 params=params,
                 fx_rate=rate,
                 open_positions=open_positions,

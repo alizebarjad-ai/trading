@@ -1004,6 +1004,23 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
         assert trade.fx_rate == pytest.approx(entry_fx)
         assert trade.pnl == pytest.approx(quote_pnl * 100000.0 * exit_fx)
 
+    single_result = run_backtest(
+        {"EURJPY": bars},
+        source,
+        params,
+        model,
+        market_context=context,
+    )
+    assert single_result.trades
+    for trade in single_result.trades:
+        exit_fx = context.fx_rate_for(trade.symbol, as_of=trade.exit_ts)
+        quote_pnl = (
+            trade.qty * (trade.exit_price - trade.entry_price)
+            if trade.side == "long"
+            else trade.qty * (trade.entry_price - trade.exit_price)
+        )
+        assert trade.pnl == pytest.approx(quote_pnl * 100000.0 * exit_fx)
+
 
 def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history() -> None:
     instant = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
