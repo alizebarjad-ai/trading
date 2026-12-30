@@ -75,9 +75,6 @@ def evaluate_backtest_entry(
     instrument_uuid = uuid5(NAMESPACE_URL, f"aat-instrument:{symbol}")
     entry_price = Decimal(str(signal["entry_price"]))
     stop_price = Decimal(str(signal["stop_price"]))
-    asset_class = cost_model.asset_class.strip().lower()
-    if asset_class in {"forex", "gold"} and instrument_spec is None:
-        raise ValueError(f"{asset_class} risk evaluation requires broker instrument specifications")
     if instrument_spec is not None:
         if instrument_spec.symbol.strip().upper() != symbol.strip().upper():
             raise ValueError("risk instrument specification symbol mismatch")
