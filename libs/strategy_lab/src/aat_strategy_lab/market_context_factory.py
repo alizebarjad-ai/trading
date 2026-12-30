@@ -36,18 +36,26 @@ def _load_config(value: Path | str | dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) -> bool:
+def _timeframe_duration(timeframe: str) -> timedelta | None:
     unit = timeframe[-1:].lower()
     if unit not in {"m", "h", "d"} or not timeframe[:-1].isdigit():
-        return True
+        return None
     interval = int(timeframe[:-1]) * ({"m": 60, "h": 3600, "d": 86400}[unit])
     if interval <= 0:
         raise MarketContextConfigError(f"invalid FX timeframe: {timeframe}")
+    return timedelta(seconds=interval)
+
+
+def _complete_observation(observation: Any, *, timeframe: str, as_of: datetime) -> bool:
+    duration = _timeframe_duration(timeframe)
+    if duration is None:
+        return True
     if as_of.tzinfo is None or observation.timestamp.tzinfo is None:
         raise MarketContextConfigError("FX observation and as_of timestamps must be timezone-aware")
-    timestamp = observation.timestamp.astimezone(UTC).timestamp()
-    as_of_timestamp = as_of.astimezone(UTC).timestamp()
-    return int(timestamp) % interval == 0 and timestamp + interval <= as_of_timestamp
+    timestamp = observation.timestamp.astimezone(UTC)
+    as_of_utc = as_of.astimezone(UTC)
+    interval = int(duration.total_seconds())
+    return int(timestamp.timestamp()) % interval == 0 and timestamp + duration <= as_of_utc
 
 
 def _instrument_map(
@@ -290,7 +298,9 @@ def build_market_context_from_gateway(
                 quote=observation.quote_currency,
                 rate=observation.rate,
                 timestamp=observation.timestamp,
-                received_at=observation.received_at,
+                # Historical bars may be backfilled years later. Their effective
+                # availability is the candle close, not the database ingestion time.
+                received_at=observation.timestamp + (_timeframe_duration(fx_timeframe) or timedelta()),
             )
             for observation in observations
             if _complete_observation(observation, timeframe=fx_timeframe, as_of=as_of)

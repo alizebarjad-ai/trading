@@ -1,0 +1,48 @@
+{
+  "account_currency": "USD",
+  "max_fx_age_seconds": 259200,
+  "fx_timeframe": "1h",
+  "fx_venues": [
+    "forexer"
+  ],
+  "instrument_venues": {
+    "XAU-USD": "forexer"
+  },
+  "cost_models": [
+    {
+      "venue": "forexer",
+      "symbol": "XAU-USD",
+      "model": {
+        "venue": "forexer",
+        "asset_class": "gold",
+        "spread_bps": 1.5114,
+        "commission_bps": 0.5,
+        "slippage_base_bps": 0.25,
+        "slippage_k_sqrt": 2.5,
+        "funding_bps_per_day": 0,
+        "swap_bps_per_day": 0,
+        "reference_participation": 0.01,
+        "contract_size": 100,
+        "lot_step": 0.01,
+        "min_volume": 0.01,
+        "max_volume": 0,
+        "base_currency": "XAU",
+        "quote_currency": "USD",
+        "account_currency": "USD"
+      }
+    }
+  ],
+  "cost_estimate_metadata": {
+    "source": "Forexer live-chart spread observations captured by the user's read-only MT5 recorder",
+    "spread_statistic": "observed mean spread in basis points",
+    "observations": {
+      "XAU-USD": 472
+    },
+    "commission_bps_per_side": 0.5,
+    "commission_status": "provisional assumption; not verified against broker schedule",
+    "slippage_model": "0.25 bps base plus 2.5*sqrt(participation), participation 1%",
+    "financing_status": "zero placeholder for initial intraday research only; overnight results require verified historical swap rates",
+    "historical_spread_status": "live sample mean used as proxy; not historical spread series",
+    "max_volume_status": "not supplied by confirmed broker specification; 0 means no local cap in this research model"
+  }
+}
