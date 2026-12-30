@@ -238,15 +238,13 @@ def _resolve_research_cost_model(
 
 def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]:
     as_of = to_utc(config.as_of)
-    venue_by_symbol = (
+    venue_by_symbol: dict[str, str] | None = (
         {symbol: config.market_context.instrument_for(symbol).venue for symbol in config.symbols}
         if config.market_context is not None
-        else {}
+        else None
     )
     if config.data_venues:
-        venue_by_symbol.update(config.data_venues)
-    if not venue_by_symbol:
-        venue_by_symbol = None
+        venue_by_symbol = {**(venue_by_symbol or {}), **config.data_venues}
     dataset = load_dataset(
         engine,
         symbols=list(config.symbols),
