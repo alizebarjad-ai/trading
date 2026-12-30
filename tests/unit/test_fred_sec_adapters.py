@@ -130,7 +130,8 @@ def test_bls_calendar_extracts_cpi_payrolls_and_dst_adjusted_utc_time() -> None:
     events = parse_bls_calendar(html, year=2027)
     assert [event["event_code"] for event in events] == ["US_EMPLOYMENT_SITUATION", "US_CPI"]
     assert events[0]["scheduled_at"] == "2027-03-05T13:30:00+00:00"
-    assert events[1]["scheduled_at"] == "2027-03-10T12:30:00+00:00"
+    assert events[1]["scheduled_at"] == "2027-03-10T13:30:00+00:00"
+    assert events[2]["scheduled_at"] == "2027-07-14T12:30:00+00:00"
     assert all(event["source"] == "bls" and event["currency"] == "USD" for event in events)
 
 

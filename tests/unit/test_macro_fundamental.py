@@ -154,6 +154,32 @@ def test_macro_agent_returns_valid_payload_with_positive_curve() -> None:
     assert msg.model_ref == "macro_fred_asset_context:v2"
 
 
+def test_macro_agent_preserves_calendar_source_currency_and_release_time() -> None:
+    calendar = _release(
+        "macro_calendar",
+        {
+            "date": "2026-12-15",
+            "name": "Consumer Price Index",
+            "impact": "high",
+            "scheduled_at": "2026-12-15T13:30:00+00:00",
+            "timezone": "America/New_York",
+            "currency": "USD",
+            "source": "bls",
+            "event_code": "US_CPI",
+        },
+        datetime(2026, 11, 9, tzinfo=UTC),
+    )
+    gateway = FakeGateway(_macro_releases() + [calendar])
+    payload = MacroPayload.model_validate(MacroAgent()(_ctx(gateway)).payload)
+    assert len(payload.upcoming_events) == 1
+    event = payload.upcoming_events[0]
+    assert event.event_code == "US_CPI"
+    assert event.currency == "USD"
+    assert event.source == "bls"
+    assert event.timezone == "America/New_York"
+    assert event.scheduled_at == datetime(2026, 12, 15, 13, 30, tzinfo=UTC)
+
+
 def test_macro_agent_flags_risk_off_with_inverted_curve_and_hikes() -> None:
     gw = FakeGateway(_macro_releases(curve=-0.4, fed_prev=3.0, fed_now=4.0))
     msg = MacroAgent()(_ctx(gw))
