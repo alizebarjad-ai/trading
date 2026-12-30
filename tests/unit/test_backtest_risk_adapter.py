@@ -65,9 +65,11 @@ def test_backtest_risk_kernel_requires_broker_spec_for_forex_and_gold() -> None:
 
 def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> None:
     from types import SimpleNamespace
+
     import aat_strategy_lab.risk_adapter as adapter
 
     captured: dict[str, Any] = {}
+
     def capture(_intent: Any, _policy: Any, context: Any) -> Any:
         captured["instrument"] = context.instrument
         return SimpleNamespace(approved_quantity=None)
@@ -90,6 +92,7 @@ def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> N
 
 def test_backtest_risk_kernel_rejects_broker_spec_cost_model_mismatch() -> None:
     import pytest
+
     from aat_strategy_lab.market_context import InstrumentMarketSpec
     forex = CostModel(
         venue="forexer", asset_class="forex", spread_bps=1.0, commission_bps=0.0,

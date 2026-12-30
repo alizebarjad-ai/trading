@@ -7,8 +7,8 @@ touch persistence, broker adapters, or live execution.
 
 from __future__ import annotations
 
-from datetime import datetime
 import math
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -91,9 +91,13 @@ def evaluate_backtest_entry(
         missing = [name for name, value in required.items() if value is None or value <= 0]
         if missing:
             raise ValueError(f"risk instrument specification is missing required fields: {missing}")
-        if not math.isclose(float(instrument_spec.contract_size), cost_model.contract_size, rel_tol=1e-9, abs_tol=1e-12):
+        if not math.isclose(
+            float(instrument_spec.contract_size), cost_model.contract_size, rel_tol=1e-9, abs_tol=1e-12
+        ):
             raise ValueError("risk instrument contract_size conflicts with cost model")
-        if not math.isclose(float(instrument_spec.volume_step), cost_model.lot_step, rel_tol=1e-9, abs_tol=1e-12):
+        if not math.isclose(
+            float(instrument_spec.volume_step), cost_model.lot_step, rel_tol=1e-9, abs_tol=1e-12
+        ):
             raise ValueError("risk instrument volume_step conflicts with cost model lot_step")
         contract_size = Decimal(str(instrument_spec.contract_size))
         tick_size = Decimal(str(instrument_spec.tick_size))

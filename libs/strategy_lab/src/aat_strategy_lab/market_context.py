@@ -6,8 +6,8 @@ historical FX book. It deliberately has no generic cost or FX fallback.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
