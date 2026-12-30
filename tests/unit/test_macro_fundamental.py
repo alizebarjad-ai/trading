@@ -388,3 +388,110 @@ def test_fundamental_agent_degrades_for_non_equity_and_missing_data() -> None:
     sparse = FundamentalAgent()(_fund_ctx({"symbol": "AAPL", "metrics": {"equity": []}}))
     assert sparse.status is AgentStatus.DEGRADED
     assert "insufficient SEC metrics" in (sparse.rationale or "")
+
+
+def test_macro_agent_uses_latest_calendar_revision_and_scheduled_time() -> None:
+    gw = FakeGateway(_macro_releases())
+    old = _release(
+        "macro_calendar",
+        {
+            "event_key": "bls:US_CPI:December 2026",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "date": "2026-12-10",
+            "scheduled_at": "2026-12-10T13:30:00+00:00",
+            "impact": "high",
+            "event_status": "scheduled",
+            "currency": "USD",
+        },
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    revised = _release(
+        "macro_calendar",
+        {
+            "event_key": "bls:US_CPI:December 2026",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "date": "2026-12-11",
+            "scheduled_at": "2026-12-11T13:30:00+00:00",
+            "impact": "high",
+            "event_status": "rescheduled",
+            "currency": "USD",
+        },
+        datetime(2026, 11, 5, tzinfo=UTC),
+    )
+    gw.releases.extend([old, revised])
+    msg = MacroAgent()(_ctx(gw))
+    assert msg.status is AgentStatus.OK
+    payload = MacroPayload.model_validate(msg.payload)
+    assert len(payload.upcoming_events) == 1
+    event = payload.upcoming_events[0]
+    assert event.date == "2026-12-11"
+    assert event.event_code == "US_CPI"
+    assert event.scheduled_at == datetime(2026, 12, 11, 13, 30, tzinfo=UTC)
+    assert event.currency == "USD"
+    assert any(e.kind == "macro_calendar" for e in msg.evidence)
+
+
+def test_macro_agent_excludes_passed_events_on_current_day() -> None:
+    gw = FakeGateway(_macro_releases())
+    passed = _release(
+        "macro_calendar",
+        {
+            "event_key": "passed",
+            "event_code": "US_CPI",
+            "name": "CPI",
+            "date": AS_OF.date().isoformat(),
+            "scheduled_at": (AS_OF - timedelta(minutes=5)).isoformat(),
+            "impact": "high",
+        },
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    future = _release(
+        "macro_calendar",
+        {
+            "event_key": "future",
+            "event_code": "US_NFP",
+            "name": "Employment Situation",
+            "date": AS_OF.date().isoformat(),
+            "scheduled_at": (AS_OF + timedelta(minutes=30)).isoformat(),
+            "impact": "high",
+        },
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    gw.releases.extend([passed, future])
+    msg = MacroAgent()(_ctx(gw))
+    payload = MacroPayload.model_validate(msg.payload)
+    assert [event.event_key for event in payload.upcoming_events] == ["future"]
+
+
+def test_macro_agent_drops_cancelled_latest_calendar_revision() -> None:
+    gw = FakeGateway(_macro_releases())
+    scheduled = _release(
+        "macro_calendar",
+        {
+            "event_key": "fed:fomc:2026-12",
+            "event_code": "US_FOMC",
+            "name": "FOMC meeting",
+            "date": "2026-12-09",
+            "impact": "high",
+            "event_status": "scheduled",
+        },
+        datetime(2026, 11, 1, tzinfo=UTC),
+    )
+    cancelled = _release(
+        "macro_calendar",
+        {
+            "event_key": "fed:fomc:2026-12",
+            "event_code": "US_FOMC",
+            "name": "FOMC meeting",
+            "date": "2026-12-09",
+            "impact": "high",
+            "event_status": "cancelled",
+        },
+        datetime(2026, 11, 5, tzinfo=UTC),
+    )
+    gw.releases.extend([scheduled, cancelled])
+    msg = MacroAgent()(_ctx(gw))
+    payload = MacroPayload.model_validate(msg.payload)
+    assert payload.upcoming_events == []

@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         for source, warning in cal_res["errors"].items():
             print(f"[WARN] {source}: {warning}", file=sys.stderr)
-        return 0 if cal_res["inserted"] or not cal_res["errors"] else 1
+        return 1 if cal_res["errors"] else 0
     ids = tuple(s.strip() for s in args.series.split(",") if s.strip())
     failed = False
     for sid in ids:

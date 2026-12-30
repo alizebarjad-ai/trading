@@ -136,6 +136,18 @@ class MacroEvent(Contract):
     currency: str | None = None
     source: str | None = None
     event_code: str | None = None
+    event_key: str | None = None
+    country: str | None = None
+    category: str | None = None
+    source_url: str | None = None
+    reference_period: str | None = None
+    time_precision: str | None = None
+    related_indicators: list[str] = Field(default_factory=list)
+    event_status: str = "scheduled"
+    actual: float | None = None
+    forecast: float | None = None
+    previous: float | None = None
+    revised: float | None = None
 
 
 class MacroPayload(Contract):

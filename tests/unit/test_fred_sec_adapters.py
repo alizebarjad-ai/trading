@@ -10,7 +10,13 @@ from aat_fred.alfred import (
     is_available_as_of,
     parse_vintage,
 )
-from aat_fred.calendar import parse_bea_calendar, parse_bls_calendar, parse_boj_calendar
+from aat_fred.calendar import (
+    parse_bea_calendar,
+    parse_bls_calendar,
+    parse_boe_calendar,
+    parse_boj_calendar,
+    parse_ecb_calendar,
+)
 from aat_fred.series import Observation, estimated_published_at, parse_csv
 from aat_sec.companyfacts import parse_companyfacts, published_after_filed
 
@@ -164,3 +170,30 @@ def test_boj_calendar_extracts_policy_decision_and_publication_schedule() -> Non
     decision = next(event for event in events if event["event_code"] == "BOJ_MPM_DECISION")
     assert decision["date"] == "2027-01-23"
     assert decision["currency"] == "JPY"
+
+
+def test_ecb_calendar_extracts_only_monetary_policy_decision_days() -> None:
+    html = """<dl>
+<dt>03/02/2027</dt><dd>Governing Council of the ECB: monetary policy meeting in Frankfurt (Day 1)</dd>
+<dt>04/02/2027</dt><dd>Governing Council of the ECB: monetary policy meeting in Frankfurt (Day 2), followed by press conference</dd>
+<dt>24/02/2027</dt><dd>Governing Council of the ECB: non-monetary policy meeting (virtual)</dd>
+<dt>18/03/2027</dt><dd>Governing Council of the ECB: monetary policy meeting in Frankfurt (Day 2), followed by press conference</dd>
+</dl>"""
+    events = parse_ecb_calendar(html, years={2027})
+    assert [event["date"] for event in events] == ["2027-02-04", "2027-03-18"]
+    assert all(event["event_code"] == "ECB_MONETARY_POLICY_DECISION" for event in events)
+    assert all(event["currency"] == "EUR" and event["source"] == "ecb" for event in events)
+
+
+def test_boe_calendar_extracts_confirmed_mpc_dates_only() -> None:
+    html = """<h2>2027 confirmed dates</h2><table>
+<tr><td>Thursday 4 February</td><td>February MPC Summary and minutes</td></tr>
+<tr><td>Thursday 18 March</td><td>March MPC Summary and minutes</td></tr>
+</table>
+<h2>2028 provisional dates</h2><table>
+<tr><td>Thursday 3 February</td><td>February MPC Summary and minutes</td></tr>
+</table>"""
+    events = parse_boe_calendar(html, years={2027, 2028})
+    assert [event["date"] for event in events] == ["2027-02-04", "2027-03-18"]
+    assert all(event["event_code"] == "BOE_MPC_DECISION" for event in events)
+    assert all(event["currency"] == "GBP" and event["source"] == "boe" for event in events)
