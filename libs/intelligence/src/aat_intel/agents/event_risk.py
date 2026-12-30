@@ -141,9 +141,7 @@ def _date_only_state(impact: str, days_until: int) -> str:
     return "Caution" if impact == "high" and days_until == 1 else "Normal"
 
 
-def _visible_event(
-    release: Release, ctx: AgentContext, cfg: EventRiskConfig
-) -> dict[str, Any] | None:
+def _visible_event(release: Release, ctx: AgentContext, cfg: EventRiskConfig) -> dict[str, Any] | None:
     event = release.payload
     if str(event.get("event_status", "scheduled")).casefold() in {"cancelled", "canceled"}:
         return None
@@ -233,11 +231,7 @@ class EventRiskAgent:
                 reason="no point-in-time macro calendar releases visible at as_of",
             )
 
-        events = [
-            item
-            for release in releases
-            if (item := _visible_event(release, ctx, self.config)) is not None
-        ]
+        events = [item for release in releases if (item := _visible_event(release, ctx, self.config)) is not None]
         events.sort(
             key=lambda item: (
                 item["minutes_until"]
