@@ -6,6 +6,7 @@ payload scheduled_at is the future event time (when the source specifies one).
 This separation preserves point-in-time visibility and avoids inventing release
 times for meetings whose exact decision time is not published.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -419,9 +420,7 @@ def parse_boj_calendar(
     """Parse BOJ MPM dates and official 08:50 JST opinions/minutes releases."""
     events: list[dict[str, Any]] = []
     sections = re.finditer(
-        r'<h2[^>]*id=["\']p(\d{4})["\'][^>]*>.*?</h2>(.*?)(?=<h2[^>]*id=|$)',
-        html,
-        re.IGNORECASE | re.DOTALL
+        r'<h2[^>]*id=["\']p(\d{4})["\'][^>]*>.*?</h2>(.*?)(?=<h2[^>]*id=|$)', html, re.IGNORECASE | re.DOTALL
     )
     for section_match in sections:
         year = int(section_match.group(1))
