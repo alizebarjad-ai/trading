@@ -1,0 +1,68 @@
+{
+  "account_currency": "USD",
+  "require_broker_specification": false,
+  "max_fx_age_seconds": 3600,
+  "fx_timeframe": "1h",
+  "fx_venues": [
+    "bybit"
+  ],
+  "instrument_venues": {
+    "BTC-USD": "bybit",
+    "ETH-USD": "bybit"
+  },
+  "cost_models": [
+    {
+      "venue": "bybit",
+      "symbol": "BTC-USD",
+      "model": {
+        "venue": "bybit",
+        "asset_class": "crypto",
+        "spread_bps": 5.0,
+        "commission_bps": 5.5,
+        "slippage_base_bps": 3.0,
+        "slippage_k_sqrt": 12.0,
+        "funding_bps_per_day": 0.0,
+        "swap_bps_per_day": 0.0,
+        "reference_participation": 0.01,
+        "contract_size": 1.0,
+        "lot_step": 0.00001,
+        "min_volume": 0.00001,
+        "max_volume": 0.0,
+        "base_currency": "BTC",
+        "quote_currency": "USD",
+        "account_currency": "USD"
+      }
+    },
+    {
+      "venue": "bybit",
+      "symbol": "ETH-USD",
+      "model": {
+        "venue": "bybit",
+        "asset_class": "crypto",
+        "spread_bps": 5.0,
+        "commission_bps": 5.5,
+        "slippage_base_bps": 3.0,
+        "slippage_k_sqrt": 12.0,
+        "funding_bps_per_day": 0.0,
+        "swap_bps_per_day": 0.0,
+        "reference_participation": 0.01,
+        "contract_size": 1.0,
+        "lot_step": 0.00001,
+        "min_volume": 0.00001,
+        "max_volume": 0.0,
+        "base_currency": "ETH",
+        "quote_currency": "USD",
+        "account_currency": "USD"
+      }
+    }
+  ],
+  "cost_estimate_metadata": {
+    "market_type": "spot",
+    "source": "provisional Bybit spot research assumptions; not verified against the user's account fee tier",
+    "spread_status": "fixed 5 bps proxy; not a historical bid/ask series",
+    "commission_status": "5.5 bps per side provisional; verify against the account fee schedule",
+    "slippage_model": "3 bps base plus 12 times square-root participation at 1% reference participation",
+    "financing_status": "not applicable to the seeded spot instruments; funding is zero",
+    "quote_currency_assumption": "BTCUSDT and ETHUSDT are represented internally as USD-quoted instruments; USD/USDT parity is assumed and stablecoin depeg risk is not modeled"
+  }
+}
