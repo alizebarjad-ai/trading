@@ -813,6 +813,8 @@ def _eurostat_rule(title: str, dataset_codes: str) -> tuple[str, str, str, list[
         return "EU_RETAIL_TRADE", "medium", "consumption", ["retail_trade"]
     if "international trade in goods" in lowered:
         return "EU_TRADE", "medium", "growth", ["trade_balance", "exports", "imports"]
+    if "economic sentiment" in lowered or "business climate" in lowered:
+        return "EU_ECONOMIC_SENTIMENT", "medium", "sentiment", ["economic_sentiment", "business_climate"]
     return None
 
 
@@ -840,7 +842,7 @@ def parse_eurostat_calendar(
         if not isinstance(item, dict) or item.get("euroind") is not True:
             continue
         author = str(item.get("euroindAuthor") or "").casefold()
-        if author != "estat":
+        if author not in {"estat", "ecfin"}:
             continue
         types = item.get("types")
         release_types = (
@@ -895,7 +897,7 @@ def parse_eurostat_calendar(
             reference_period=str(item.get("period") or "") or None,
             related_indicators=indicators,
         )
-        event["event_status"] = "provisional" if item.get("preliminary") is True else "scheduled"
+        event["event_status"] = "scheduled"
         event["eurostat_record_id"] = record_id or None
         event["eurostat_dataset_codes"] = [code.strip() for code in dataset_codes.split(",") if code.strip()]
         event["eurostat_author"] = author
@@ -972,7 +974,7 @@ def sync_official_calendars(
         lambda body: parse_boe_calendar(body, years=set(calendar_years), source_url=BOE_URL),
     )
     calendar_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
-    calendar_end = calendar_start.replace(year=calendar_start.year + 1) - timedelta(seconds=1)
+    calendar_end = datetime(calendar_start.year + 1, 1, 1, tzinfo=UTC) - timedelta(seconds=1)
     eurostat_params = {
         "category": "0",
         "start": calendar_start.isoformat(timespec="milliseconds").replace("+00:00", "Z"),

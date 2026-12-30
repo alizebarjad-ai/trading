@@ -215,7 +215,8 @@ data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estim
     events = parse_ons_calendar(body)
     assert [event["event_code"] for event in events] == ["UK_CPI", "UK_GDP"]
     assert events[0]["scheduled_at"] == "2027-07-14T08:30:00+00:00"
-    assert events[1]["event_status"] == "provisional"
+    assert events[1]["event_status"] == "scheduled"
+    assert events[1]["eurostat_preliminary"] is True
     assert events[1]["scheduled_at"] == "2027-07-14T06:00:00+00:00"
     assert all(event["currency"] == "GBP" for event in events)
 
@@ -353,6 +354,38 @@ def test_eurostat_calendar_preserves_exact_time_only_for_timed_events() -> None:
     assert len(events) == 1
     assert events[0]["scheduled_at"] == "2027-03-03T10:00:00+00:00"
     assert events[0]["time_precision"] == "minute"
+
+
+def test_eurostat_calendar_includes_ecfin_economic_sentiment_but_not_ecb_rates() -> None:
+    body = json.dumps(
+        [
+            {
+                "recordid": "ecfin-esi",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}],
+                "euroind": True,
+                "euroindAuthor": "ecfin",
+                "start": "2027-01-28T11:00Z",
+                "datasetCodes": "teibs010",
+                "title": "Economic Sentiment Indicator & Business Climate Indicator",
+            },
+            {
+                "recordid": "ecb-rates",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}],
+                "euroind": True,
+                "euroindAuthor": "ecb",
+                "start": "2027-01-14T11:00Z",
+                "datasetCodes": "",
+                "title": "Interest rates (3 months)",
+            },
+        ]
+    )
+    events = parse_eurostat_calendar(body)
+    assert len(events) == 1
+    assert events[0]["event_code"] == "EU_ECONOMIC_SENTIMENT"
+    assert events[0]["eurostat_author"] == "ecfin"
+    assert events[0]["event_status"] == "scheduled"
 
 
 def test_eurostat_calendar_rejects_non_array_payload() -> None:
