@@ -70,13 +70,18 @@ def _probability(payload: dict[str, Any], key: str) -> float | None:
 
 
 def _direction_model(payload: dict[str, Any]) -> str | None:
-    values = {key: _probability(payload, key) for key in ("probability_up", "probability_down", "probability_flat")}
+    probability_keys = ("probability_up", "probability_down", "probability_flat")
+    values = {key: _probability(payload, key) for key in probability_keys}
     if any(value is None for value in values.values()):
         return None
     if abs(sum(value for value in values.values() if value is not None) - 1.0) > 1e-5:
         return None
     direction = str(payload.get("direction", ""))
-    expected_key = {"up": "probability_up", "down": "probability_down", "flat": "probability_flat"}.get(direction)
+    expected_key = {
+        "up": "probability_up",
+        "down": "probability_down",
+        "flat": "probability_flat",
+    }.get(direction)
     if expected_key is None:
         return None
     confidence = _probability(payload, "confidence")
