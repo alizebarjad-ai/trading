@@ -44,9 +44,10 @@ def run_portfolio_backtest(
         raise ValueError("portfolio engine requires at least two non-empty symbols")
     if not math.isfinite(initial_equity) or initial_equity <= 0:
         raise ValueError("initial_equity must be finite and positive")
-    if cost_model.asset_class.lower() == "forex" and market_context is None:
+    if cost_model.asset_class.lower() in {"forex", "gold"} and market_context is None:
         raise ValueError(
-            "forex portfolio backtests require a point-in-time BacktestMarketContext; static fx_rate is unsafe"
+            f"{cost_model.asset_class.lower()} portfolio backtests require a point-in-time "
+            "BacktestMarketContext with effective broker contract specifications"
         )
 
     if market_context is not None and fx_rate is not None:
@@ -326,6 +327,7 @@ def run_portfolio_backtest(
                 strategy_id=strategy_id,
                 strategy_version=version,
                 cost_model=cost,
+                instrument_spec=market_context.instrument_for(symbol) if market_context else None,
                 params=params,
                 fx_rate=rate,
                 open_positions=open_positions,
