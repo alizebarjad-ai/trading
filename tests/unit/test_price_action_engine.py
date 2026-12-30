@@ -2,7 +2,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-
 from aat_data.canonical import Bar
 from aat_data.price_action import PriceActionConfig, analyze_price_action
 
