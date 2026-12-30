@@ -169,7 +169,7 @@ def test_macro_agent_preserves_calendar_source_currency_and_release_time() -> No
         },
         datetime(2026, 11, 9, tzinfo=UTC),
     )
-    gateway = FakeGateway(_macro_releases() + [calendar])
+    gateway = FakeGateway([*_macro_releases(), calendar])
     payload = MacroPayload.model_validate(MacroAgent()(_ctx(gateway)).payload)
     assert len(payload.upcoming_events) == 1
     event = payload.upcoming_events[0]
