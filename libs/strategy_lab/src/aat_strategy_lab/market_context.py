@@ -45,8 +45,6 @@ class InstrumentMarketSpec:
             "contract_size",
             "tick_size",
             "point",
-            "tick_value_profit",
-            "tick_value_loss",
             "min_volume",
             "max_volume",
             "volume_step",
@@ -54,6 +52,10 @@ class InstrumentMarketSpec:
             value = getattr(self, name)
             if value is not None and value <= 0:
                 raise ValueError(f"{name} must be positive when supplied")
+        for name in ("tick_value_profit", "tick_value_loss"):
+            value = getattr(self, name)
+            if value is not None and value < 0:
+                raise ValueError(f"{name} must be non-negative when supplied")
         if self.min_volume is not None and self.max_volume is not None and self.max_volume < self.min_volume:
             raise ValueError("max_volume must be >= min_volume")
 
