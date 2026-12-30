@@ -185,41 +185,42 @@ _COMMON_INIT = """
             st["atr"] = st["atr_sum"] / atr_period
         else:
             st["atr"] = (st["atr"] * (atr_period - 1) + tr) / atr_period
-        # Wilder Directional Movement / ADX. All values use only the current
-        # closed bar and prior state, so this is causal and safe for streaming.
-        adx_period = int(p.get("adx_period", 14))
-        up_move = h - st["adx_prev_high"]
-        down_move = st["adx_prev_low"] - l
-        plus_dm = up_move if up_move > down_move and up_move > 0.0 else 0.0
-        minus_dm = down_move if down_move > up_move and down_move > 0.0 else 0.0
-        if n <= adx_period:
-            st["adx_plus_dm_sum"] += plus_dm
-            st["adx_minus_dm_sum"] += minus_dm
-            st["adx_tr_sum"] += tr
-            if n == adx_period:
-                st["adx_plus_dm"] = st["adx_plus_dm_sum"]
-                st["adx_minus_dm"] = st["adx_minus_dm_sum"]
-                st["adx_tr"] = st["adx_tr_sum"]
-        else:
-            st["adx_plus_dm"] = st["adx_plus_dm"] - st["adx_plus_dm"] / adx_period + plus_dm
-            st["adx_minus_dm"] = st["adx_minus_dm"] - st["adx_minus_dm"] / adx_period + minus_dm
-            st["adx_tr"] = st["adx_tr"] - st["adx_tr"] / adx_period + tr
-        if n >= adx_period and st["adx_tr"] > 0.0:
-            st["plus_di"] = 100.0 * st["adx_plus_dm"] / st["adx_tr"]
-            st["minus_di"] = 100.0 * st["adx_minus_dm"] / st["adx_tr"]
-            di_total = st["plus_di"] + st["minus_di"]
-            dx = 100.0 * abs(st["plus_di"] - st["minus_di"]) / di_total if di_total > 0.0 else 0.0
-            if not st["adx_ready"]:
-                if st["adx_dx_count"] < adx_period:
-                    st["adx_dx_sum"] += dx
-                    st["adx_dx_count"] += 1
-                if st["adx_dx_count"] == adx_period:
-                    st["adx"] = st["adx_dx_sum"] / adx_period
-                    st["adx_ready"] = True
+        if "adx_period" in p:
+            # Wilder Directional Movement / ADX. All values use only the current
+            # closed bar and prior state, so this is causal and safe for streaming.
+            adx_period = int(p.get("adx_period", 14))
+            up_move = h - st["adx_prev_high"]
+            down_move = st["adx_prev_low"] - l
+            plus_dm = up_move if up_move > down_move and up_move > 0.0 else 0.0
+            minus_dm = down_move if down_move > up_move and down_move > 0.0 else 0.0
+            if n <= adx_period:
+                st["adx_plus_dm_sum"] += plus_dm
+                st["adx_minus_dm_sum"] += minus_dm
+                st["adx_tr_sum"] += tr
+                if n == adx_period:
+                    st["adx_plus_dm"] = st["adx_plus_dm_sum"]
+                    st["adx_minus_dm"] = st["adx_minus_dm_sum"]
+                    st["adx_tr"] = st["adx_tr_sum"]
             else:
-                st["adx"] = (st["adx"] * (adx_period - 1) + dx) / adx_period
-        st["adx_prev_high"] = h
-        st["adx_prev_low"] = l
+                st["adx_plus_dm"] = st["adx_plus_dm"] - st["adx_plus_dm"] / adx_period + plus_dm
+                st["adx_minus_dm"] = st["adx_minus_dm"] - st["adx_minus_dm"] / adx_period + minus_dm
+                st["adx_tr"] = st["adx_tr"] - st["adx_tr"] / adx_period + tr
+            if n >= adx_period and st["adx_tr"] > 0.0:
+                st["plus_di"] = 100.0 * st["adx_plus_dm"] / st["adx_tr"]
+                st["minus_di"] = 100.0 * st["adx_minus_dm"] / st["adx_tr"]
+                di_total = st["plus_di"] + st["minus_di"]
+                dx = 100.0 * abs(st["plus_di"] - st["minus_di"]) / di_total if di_total > 0.0 else 0.0
+                if not st["adx_ready"]:
+                    if st["adx_dx_count"] < adx_period:
+                        st["adx_dx_sum"] += dx
+                        st["adx_dx_count"] += 1
+                    if st["adx_dx_count"] == adx_period:
+                        st["adx"] = st["adx_dx_sum"] / adx_period
+                        st["adx_ready"] = True
+                else:
+                    st["adx"] = (st["adx"] * (adx_period - 1) + dx) / adx_period
+            st["adx_prev_high"] = h
+            st["adx_prev_low"] = l
         st["cross_up"] = st["ema_fast"] > st["ema_slow"] and st["prev_fast"] <= st["prev_slow"]
         st["cross_down"] = st["ema_fast"] < st["ema_slow"] and st["prev_fast"] >= st["prev_slow"]
         st["prev_fast"] = st["ema_fast"]
