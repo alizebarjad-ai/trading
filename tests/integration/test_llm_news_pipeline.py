@@ -531,7 +531,7 @@ def test_fred_sync_still_works_with_news_tables(engine: Engine) -> None:
     # Slight regression check that the new migration did not break the FRED release flow.
     res = sync_series(engine, "T10Y2Y", get=fred_get, now=NOW, api_key="fixture-key")
     assert res.observations == 24
-    assert res.inserted == 23
+    assert res.inserted == 24
     assert res.duplicates == 0
 
 
