@@ -408,7 +408,18 @@ class MacroAgent:
             if not day or not name or impact not in {"high", "medium", "low"}:
                 continue
             if day >= ctx.as_of.date().isoformat():
-                upcoming.append(MacroEvent(date=day, name=name, impact=impact))
+                upcoming.append(
+                    MacroEvent(
+                        date=day,
+                        name=name,
+                        impact=impact,
+                        scheduled_at=rel.payload.get("scheduled_at"),
+                        timezone=rel.payload.get("timezone"),
+                        currency=rel.payload.get("currency"),
+                        source=rel.payload.get("source") or rel.source,
+                        event_code=rel.payload.get("event_code"),
+                    )
+                )
         upcoming.sort(key=lambda e: e.date)
         payload["upcoming_events"] = [e.model_dump(mode="json") for e in upcoming[:5]]
         evidence = [
