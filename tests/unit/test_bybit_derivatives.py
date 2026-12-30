@@ -98,6 +98,7 @@ def test_funding_history_walks_back_using_end_time() -> None:
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
+
     result = fetch_funding_history("BTCUSDT", limit=2, get=get)
     assert len(result.observations) == 3
     assert calls[1]["endTime"] == 1759999999999
@@ -114,5 +115,6 @@ def test_bybit_error_response_is_fail_closed() -> None:
 
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
+
     with pytest.raises(VenueError, match="10006"):
         fetch_open_interest_history("BTCUSDT", get=get)
