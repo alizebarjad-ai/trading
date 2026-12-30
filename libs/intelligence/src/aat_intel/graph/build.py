@@ -467,8 +467,8 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     from aat_intel.agents.news import NewsAgent
     from aat_intel.agents.price_action import PriceActionAgent
     from aat_intel.agents.regime import MarketRegimeAgent
-    from aat_intel.agents.session import SessionAgent
     from aat_intel.agents.sentiment import SentimentAgent
+    from aat_intel.agents.session import SessionAgent
     from aat_intel.agents.technical import TechnicalAgent
 
     agents: list[AgentCallable] = [
