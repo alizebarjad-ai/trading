@@ -130,10 +130,14 @@ def generate_agent_hypotheses(
         if message_as_of > cutoff:
             raise ValueError(f"future agent message is not eligible: {agent_name}")
         for evidence in message.evidence:
-            if evidence.published_at is not None and _utc(
-                evidence.published_at, "evidence.published_at"
-            ) > cutoff:
-                raise ValueError(f"future evidence is not eligible: {agent_name}")
+            if evidence.published_at is not None:
+                published_at = _utc(evidence.published_at, "evidence.published_at")
+                if published_at > message_as_of or published_at > cutoff:
+                    raise ValueError(f"future evidence is not eligible: {agent_name}")
+
+    message_times = {_utc(message.as_of, "message.as_of") for message in supplied}
+    if len(message_times) != 1:
+        raise ValueError("all agent messages must share one as_of timestamp")
 
     eligible = {
         name: message for name, message in by_agent.items() if message.status is AgentStatus.OK
