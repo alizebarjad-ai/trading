@@ -1,0 +1,37 @@
+{
+  "venue": "forexer",
+  "instruments": {
+    "EURUSD": {
+      "symbol": "EUR-USD",
+      "asset_class": "forex",
+      "base_ccy": "EUR",
+      "quote_ccy": "USD",
+      "min_notional": "0",
+      "tradable": false
+    },
+    "GBPUSD": {
+      "symbol": "GBP-USD",
+      "asset_class": "forex",
+      "base_ccy": "GBP",
+      "quote_ccy": "USD",
+      "min_notional": "0",
+      "tradable": false
+    },
+    "USDJPY": {
+      "symbol": "USD-JPY",
+      "asset_class": "forex",
+      "base_ccy": "USD",
+      "quote_ccy": "JPY",
+      "min_notional": "0",
+      "tradable": false
+    },
+    "XAUUSD": {
+      "symbol": "XAU-USD",
+      "asset_class": "gold",
+      "base_ccy": null,
+      "quote_ccy": "USD",
+      "min_notional": "0",
+      "tradable": false
+    }
+  }
+}

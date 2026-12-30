@@ -62,6 +62,47 @@ def filter_research_bars(
     return accepted, quality
 
 
+def resolve_dataset_instruments(
+    available: list[Instrument],
+    *,
+    symbols: list[str],
+    venues_by_symbol: Mapping[str, str] | None = None,
+) -> dict[str, Instrument]:
+    """Resolve canonical symbols to one exact historical data venue."""
+    instruments_by_symbol: dict[str, list[Instrument]] = defaultdict(list)
+    for instrument in available:
+        instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
+    venue_overrides = {
+        symbol.strip().upper(): venue.strip().lower() for symbol, venue in (venues_by_symbol or {}).items()
+    }
+    requested = {symbol.strip().upper() for symbol in symbols}
+    unknown_selectors = sorted(set(venue_overrides) - requested)
+    if unknown_selectors:
+        raise ValueError(f"data_venues contains symbols not requested: {unknown_selectors}")
+    resolved: dict[str, Instrument] = {}
+    for symbol in symbols:
+        key = symbol.strip().upper()
+        candidates = instruments_by_symbol.get(key, [])
+        if not candidates:
+            raise ValueError(f"instrument not seeded: {symbol}")
+        requested_venue = venue_overrides.get(key)
+        if requested_venue is not None:
+            candidates = [
+                candidate for candidate in candidates if candidate.venue.strip().lower() == requested_venue
+            ]
+            if len(candidates) != 1:
+                raise ValueError(
+                    f"expected one instrument for {symbol} at venue={requested_venue!r}; found {len(candidates)}"
+                )
+        elif len(candidates) != 1:
+            venues = sorted(candidate.venue for candidate in candidates)
+            raise ValueError(
+                f"instrument {symbol} is ambiguous across venues {venues}; configure data_venues"
+            )
+        resolved[key] = candidates[0]
+    return resolved
+
+
 def load_dataset(
     engine: Engine,
     *,
@@ -78,12 +119,11 @@ def load_dataset(
     Yahoo reference candles can never be selected for a Forexer execution model.
     """
     gateway = DataGateway(engine)
-    instruments_by_symbol: dict[str, list[Instrument]] = defaultdict(list)
-    for instrument in gateway.list_instruments():
-        instruments_by_symbol[instrument.symbol.strip().upper()].append(instrument)
-    venue_overrides = {
-        symbol.strip().upper(): venue.strip().lower() for symbol, venue in (venue_by_symbol or {}).items()
-    }
+    instruments_by_symbol = resolve_dataset_instruments(
+        gateway.list_instruments(),
+        symbols=symbols,
+        venues_by_symbol=venue_by_symbol,
+    )
     as_of_utc = to_utc(as_of)
     bars_by_symbol: dict[str, list[Bar]] = {}
     asset_class = ""
@@ -97,26 +137,7 @@ def load_dataset(
         "incomplete_bars": 0,
     }
     for symbol in symbols:
-        candidates = instruments_by_symbol.get(symbol.strip().upper(), [])
-        if not candidates:
-            raise ValueError(f"instrument not seeded: {symbol}")
-        requested_venue = venue_overrides.get(symbol.strip().upper())
-        if requested_venue is not None:
-            matches = [
-                candidate for candidate in candidates if candidate.venue.strip().lower() == requested_venue
-            ]
-            if len(matches) != 1:
-                raise ValueError(
-                    f"expected one instrument for {symbol} at venue={requested_venue!r}; found {len(matches)}"
-                )
-            inst = matches[0]
-        elif len(candidates) != 1:
-            venues = sorted(candidate.venue for candidate in candidates)
-            raise ValueError(
-                f"instrument {symbol} is ambiguous across venues {venues}; supply venue_by_symbol explicitly"
-            )
-        else:
-            inst = candidates[0]
+        inst = instruments_by_symbol[symbol.strip().upper()]
         if asset_class and inst.asset_class != asset_class:
             raise ValueError("all symbols in one lab run must share asset_class")
         asset_class = inst.asset_class

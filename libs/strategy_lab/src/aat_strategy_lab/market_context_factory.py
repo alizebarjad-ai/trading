@@ -163,6 +163,27 @@ def build_market_context_from_gateway(
             preferred_venues[symbol] = next(iter(configured_cost_venues[symbol]))
 
     instruments = _instrument_map(gateway, symbols, preferred_venues=preferred_venues)
+    require_broker_spec = config.get("require_broker_specification", False)
+    if not isinstance(require_broker_spec, bool):
+        raise MarketContextConfigError("require_broker_specification must be a boolean")
+    broker_specs: dict[str, Any] = {}
+    if require_broker_spec:
+        spec_loader = getattr(gateway, "get_instrument_specification", None)
+        if not callable(spec_loader):
+            raise MarketContextConfigError(
+                "gateway does not support broker specifications; apply migration 0020 first"
+            )
+        for symbol, instrument in instruments.items():
+            broker_spec = spec_loader(
+                instrument_id=instrument.instrument_id,
+                source=instrument.venue,
+                as_of=as_of,
+            )
+            if broker_spec is None:
+                raise MarketContextConfigError(
+                    f"no effective broker specification for {instrument.venue}/{symbol} at {as_of.isoformat()}"
+                )
+            broker_specs[symbol] = broker_spec
     specs: dict[str, InstrumentMarketSpec] = {}
     for symbol, instrument in instruments.items():
         base = (instrument.base_ccy or "").strip().upper()
@@ -175,10 +196,45 @@ def build_market_context_from_gateway(
             raise MarketContextConfigError(
                 f"instrument {symbol} has no valid three-letter quote currency in market_data.instruments"
             )
+        broker_spec = broker_specs.get(symbol)
         specs[symbol] = InstrumentMarketSpec(
             symbol=instrument.symbol,
             venue=instrument.venue,
             quote_currency=quote,
+            contract_size=float(broker_spec.contract_size) if broker_spec is not None else None,
+            tick_size=float(broker_spec.tick_size) if broker_spec is not None else None,
+            point=float(broker_spec.point)
+            if broker_spec is not None and broker_spec.point is not None
+            else None,
+            digits=broker_spec.digits if broker_spec is not None else None,
+            tick_value_profit=(
+                float(broker_spec.tick_value_profit)
+                if broker_spec is not None and broker_spec.tick_value_profit is not None
+                else None
+            ),
+            tick_value_loss=(
+                float(broker_spec.tick_value_loss)
+                if broker_spec is not None and broker_spec.tick_value_loss is not None
+                else None
+            ),
+            min_volume=(
+                float(broker_spec.volume_min)
+                if broker_spec is not None and broker_spec.volume_min is not None
+                else None
+            ),
+            max_volume=(
+                float(broker_spec.volume_max)
+                if broker_spec is not None and broker_spec.volume_max is not None
+                else None
+            ),
+            volume_step=float(broker_spec.volume_step) if broker_spec is not None else None,
+            stops_level=broker_spec.stops_level if broker_spec is not None else None,
+            freeze_level=broker_spec.freeze_level if broker_spec is not None else None,
+            trade_calc_mode=broker_spec.trade_calc_mode if broker_spec is not None else None,
+            profit_currency=broker_spec.profit_currency if broker_spec is not None else None,
+            margin_currency=broker_spec.margin_currency if broker_spec is not None else None,
+            specification_source=broker_spec.source if broker_spec is not None else None,
+            specification_verified=broker_spec.verified if broker_spec is not None else None,
         )
 
     cost_models: dict[tuple[str, str], CostModel] = {}
@@ -203,14 +259,29 @@ def build_market_context_from_gateway(
             instrument = instruments[symbol]
             if model.asset_class.lower() != instrument.asset_class.lower():
                 raise MarketContextConfigError(f"cost model asset class mismatch for {venue}/{symbol}")
+            broker_spec = broker_specs.get(symbol)
             if instrument.asset_class.lower() == "forex":
-                missing_spec = [field for field in ("min_volume", "max_volume") if field not in raw_model]
+                has_broker_volume_limits = (
+                    broker_spec is not None
+                    and broker_spec.volume_min is not None
+                    and broker_spec.volume_max is not None
+                )
+                missing_spec = [
+                    field
+                    for field in ("min_volume", "max_volume")
+                    if field not in raw_model and not has_broker_volume_limits
+                ]
                 if missing_spec:
                     raise MarketContextConfigError(
-                        f"Forex cost model for {venue}/{symbol} must explicitly define {missing_spec}"
+                        f"Forex cost model for {venue}/{symbol} requires broker volume limits "
+                        f"or explicit {missing_spec}"
                     )
-                db_contract = float(instrument.contract_size)
-                db_lot_step = float(instrument.lot_step)
+                db_contract = float(
+                    broker_spec.contract_size if broker_spec is not None else instrument.contract_size
+                )
+                db_lot_step = float(
+                    broker_spec.volume_step if broker_spec is not None else instrument.lot_step
+                )
                 if not math.isfinite(db_contract) or db_contract <= 0:
                     raise MarketContextConfigError(
                         f"invalid contract_size in market_data.instruments for {symbol}"
@@ -244,10 +315,84 @@ def build_market_context_from_gateway(
                         raise MarketContextConfigError(
                             f"cost model {field} conflicts with instrument/account metadata for {symbol}"
                         )
+                model_min_volume = (
+                    float(broker_spec.volume_min)
+                    if broker_spec is not None and broker_spec.volume_min is not None
+                    else float(raw_model.get("min_volume", model.min_volume))
+                )
+                model_max_volume = (
+                    float(broker_spec.volume_max)
+                    if broker_spec is not None and broker_spec.volume_max is not None
+                    else float(raw_model.get("max_volume", model.max_volume))
+                )
+                if broker_spec is not None:
+                    for volume_field, configured_volume, expected_volume in (
+                        ("min_volume", raw_model.get("min_volume"), model_min_volume),
+                        ("max_volume", raw_model.get("max_volume"), model_max_volume),
+                    ):
+                        if configured_volume is not None and not math.isclose(
+                            float(configured_volume), expected_volume, rel_tol=1e-9
+                        ):
+                            raise MarketContextConfigError(
+                                f"cost model {volume_field} conflicts with broker specification for {symbol}"
+                            )
                 model = replace(
                     model,
                     contract_size=db_contract,
                     lot_step=db_lot_step,
+                    min_volume=model_min_volume,
+                    max_volume=model_max_volume,
+                    base_currency=str(
+                        instrument.base_ccy or raw_model.get("base_currency") or model.base_currency or ""
+                    ).upper(),
+                    quote_currency=str(
+                        instrument.quote_ccy or raw_model.get("quote_currency") or model.quote_currency or ""
+                    ).upper(),
+                    account_currency=account_currency,
+                )
+            elif broker_spec is not None:
+                spec_contract_size = float(broker_spec.contract_size)
+                spec_volume_step = float(broker_spec.volume_step)
+                if not math.isfinite(spec_contract_size) or spec_contract_size <= 0:
+                    raise MarketContextConfigError(f"invalid broker contract_size for {venue}/{symbol}")
+                if not math.isfinite(spec_volume_step) or spec_volume_step <= 0:
+                    raise MarketContextConfigError(f"invalid broker volume_step for {venue}/{symbol}")
+                for spec_field, configured_value, expected_value in (
+                    ("contract_size", raw_model.get("contract_size"), spec_contract_size),
+                    ("lot_step", raw_model.get("lot_step"), spec_volume_step),
+                    (
+                        "min_volume",
+                        raw_model.get("min_volume"),
+                        float(broker_spec.volume_min) if broker_spec.volume_min is not None else None,
+                    ),
+                    (
+                        "max_volume",
+                        raw_model.get("max_volume"),
+                        float(broker_spec.volume_max) if broker_spec.volume_max is not None else None,
+                    ),
+                ):
+                    if (
+                        configured_value is not None
+                        and expected_value is not None
+                        and not math.isclose(float(configured_value), expected_value, rel_tol=1e-9)
+                    ):
+                        raise MarketContextConfigError(
+                            f"cost model {spec_field} conflicts with broker specification for {symbol}"
+                        )
+                model = replace(
+                    model,
+                    contract_size=spec_contract_size,
+                    lot_step=spec_volume_step,
+                    min_volume=(
+                        float(broker_spec.volume_min)
+                        if broker_spec.volume_min is not None
+                        else model.min_volume
+                    ),
+                    max_volume=(
+                        float(broker_spec.volume_max)
+                        if broker_spec.volume_max is not None
+                        else model.max_volume
+                    ),
                     base_currency=str(instrument.base_ccy or "").upper(),
                     quote_currency=str(instrument.quote_ccy or "").upper(),
                     account_currency=account_currency,
