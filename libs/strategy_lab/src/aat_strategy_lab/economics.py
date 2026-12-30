@@ -81,6 +81,11 @@ def build_market_costed_opportunity(
         raise OpportunityValuationError("volume is below broker minimum")
     if spec.max_volume is not None and volume - 1e-12 > spec.max_volume:
         raise OpportunityValuationError("volume exceeds broker maximum")
+    if spec.volume_step is not None:
+        volume_steps = volume / spec.volume_step
+        nearest_step = round(volume_steps)
+        if not math.isclose(volume_steps, nearest_step, rel_tol=1e-9, abs_tol=1e-9):
+            raise OpportunityValuationError("volume is not aligned to broker volume_step")
     if model.account_currency and model.account_currency.upper() != market_context.account_currency.upper():
         raise OpportunityValuationError("cost model account_currency differs from market context")
     if model.quote_currency and model.quote_currency.upper() != spec.quote_currency.upper():
