@@ -186,7 +186,7 @@ def parse_fomc_calendar(html: str) -> list[dict[str, Any]]:
                     source_url=FOMC_URL,
                     event_key=f"fed:fomc:{year}-{month:02d}",
                     event_code="US_FOMC",
-                    name="Federal Reserve FOMC policy decision",
+                    name="FOMC meeting",
                     day=day,
                     impact="high",
                     country="US",
