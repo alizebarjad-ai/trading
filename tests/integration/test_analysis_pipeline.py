@@ -33,7 +33,7 @@ from alembic.config import Config
 from sqlalchemy import Engine, text
 
 from tests.fixtures_news import seed_news
-from tests.fixtures_releases import seed_releases
+from tests.fixtures_releases import seed_macro_calendar, seed_releases
 
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
 
@@ -156,6 +156,7 @@ def seeded(engine: Engine) -> dict[str, str]:
         )
     # Macro (FRED), AAPL fundamentals (SEC) and news visible at AS_OF.
     seed_releases(engine, now=AS_OF)
+    seed_macro_calendar(engine, now=AS_OF)
     seed_news(engine, now=AS_OF, symbols=list(SYMBOLS))
     return ids
 
@@ -175,6 +176,7 @@ def test_analysis_produces_structured_output_for_each_market(
         AgentName.DIRECTION_MODEL.value,
         AgentName.MACRO.value,
         AgentName.NEWS.value,
+        AgentName.EVENT_RISK.value,
         AgentName.PRICE_ACTION.value,
         AgentName.SESSION.value,
         AgentName.SENTIMENT.value,
@@ -185,6 +187,7 @@ def test_analysis_produces_structured_output_for_each_market(
     assert set(report.messages) == expected_agents
     assert report.messages[AgentName.MACRO.value].status is AgentStatus.OK
     assert report.messages[AgentName.NEWS.value].status is AgentStatus.OK
+    assert report.messages[AgentName.EVENT_RISK.value].status is AgentStatus.OK
     assert report.messages[AgentName.SENTIMENT.value].status is AgentStatus.OK
     session = report.messages[AgentName.SESSION.value]
     assert session.status is AgentStatus.OK
@@ -215,6 +218,7 @@ def test_analysis_produces_structured_output_for_each_market(
     assert chief.payload["regime"] == regime.regime.value
     assert "direction_model" in chief.payload["sources"]
     assert chief.payload["model_ref"] == dir_msg.model_ref
+    assert chief.payload["event_risk"]["execution_enforced"] is False
     if symbol == "BTC-USD":
         assert tech.trend_direction == "up"
     if symbol == "AAPL":
@@ -254,6 +258,7 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert [(r[0], r[1]) for r in agent_rows] == [
         (AgentName.CORRELATION.value, "ok"),
         (AgentName.DIRECTION_MODEL.value, "ok"),
+        (AgentName.EVENT_RISK.value, "ok"),
         (AgentName.MACRO.value, "ok"),
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.NEWS.value, "ok"),

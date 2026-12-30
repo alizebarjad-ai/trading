@@ -77,6 +77,7 @@ execution is enabled.
 | Broker contract-size enforcement | `market_context_factory.py`, `market_context.py`, `risk_adapter.py`, single- and multi-symbol engines | INTEGRATED (PRs #36–#38) | verify local migration/spec import and historical effective windows; broker snapshot remains unverified until validated |
 | Dedicated Price Action graph agent | `aat_data.price_action`, `aat_intel.agents.price_action`, graph build; PR #39 | INTEGRATED (context only; excluded from directional vote) | multi-timeframe confluence and zone lifecycle; performance evaluation paused |
 | Independent Price Action strategy | `price_action_structure` generator family; PR #44 | INTEGRATED; not added to H1 research batch | performance evaluation deferred until backtest pause is lifted |
+| Point-in-time News Event Risk Agent | aat_fred.calendar, aat_data.gateway.get_releases, aat_intel.agents.event_risk, LangGraph; current change | INTEGRATED as advisory context only; Normal/Caution/Restricted/Blocked, currency relevance, precise vs date-only event handling, published/received-time eligibility | execution-level entry gating, asset-specific policy calibration and outcome-based thresholds remain pending Phase 7 / later validation |
 | Dedicated Session / ADR graph agent | `aat_data.sessions`, `aat_intel.agents.session`, graph build; PR #43 | INTEGRATED (context only; excluded from directional vote) | explicit London/NY generated families and feature coverage; evaluation paused |
 
 

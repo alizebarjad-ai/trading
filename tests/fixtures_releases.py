@@ -6,9 +6,11 @@ HTTP getter, so the parsers, dedupe and look-ahead rules are exercised end to en
 
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 from aat_fred.series import SERIES
 from aat_fred.sync import sync_series
@@ -157,3 +159,45 @@ def seed_releases(engine: Engine, *, now: datetime) -> None:
 
 def published_day_after(published_at: datetime) -> datetime:
     return published_at.astimezone(UTC)
+
+
+def seed_macro_calendar(engine: Engine, *, now: datetime) -> None:
+    """Seed one official-style future event so analysis integration exercises EventRiskAgent."""
+    scheduled = now.astimezone(UTC) + timedelta(hours=6)
+    payload = {
+        "event_key": "fixture:US_CPI:analysis-pipeline",
+        "event_code": "US_CPI",
+        "name": "US CPI fixture",
+        "date": scheduled.date().isoformat(),
+        "scheduled_at": scheduled.isoformat(),
+        "timezone": "UTC",
+        "time_precision": "minute",
+        "country": "US",
+        "currency": "USD",
+        "category": "inflation",
+        "impact": "high",
+        "source": "fixture_official_calendar",
+        "source_url": "https://example.test/official-calendar",
+        "event_status": "scheduled",
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM market_data.releases WHERE kind = 'macro_calendar'"))
+        conn.execute(
+            text(
+                "INSERT INTO market_data.releases "
+                "(release_id, instrument_id, kind, published_at, received_at, source, source_url, payload, content_hash) "
+                "VALUES (:id, NULL, 'macro_calendar', :published, :received, :source, :url, "
+                "CAST(:payload AS jsonb), :hash)"
+            ),
+            {
+                "id": str(uuid4()),
+                "published": now,
+                "received": now,
+                "source": "fixture_official_calendar",
+                "url": "https://example.test/official-calendar",
+                "payload": encoded,
+                "hash": digest,
+            },
+        )
