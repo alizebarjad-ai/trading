@@ -64,7 +64,7 @@ It is **not yet evidenced as one autonomous end-to-end trading and learning syst
 
 ## Branch divergence
 
-The inspected development refs `feat/forexer-broker-specs` and `feat/backtest-market-context` contain substantial Forexer/market-context work not represented by the inspected main snapshot. Main already contains the FX/gold macro-news increment and CFTC ingestion (see `docs/09-fx-gold-fundamental-intelligence.md`, `aat_fred/cftc.py`, and `aat_intel/agents/macro.py`); the divergent `feat/fx-gold-fundamental-news-intelligence` ref therefore needs a unique-diff review rather than assuming all its changes are missing. All refs must be reviewed for unique commits, migration ordering, and code conflicts before selective integration. Before integration, compare their unique commits and file-level changes against the latest main, inspect migration ordering and dependency changes, then selectively port or merge with conflict review. Do not create another branch solely for this audit.
+That paragraph describes the initial main snapshot before branch reconciliation. On 2026-12-30 the strategy/backtest, FX conversion, history-quality, Forexer research, broker-specification, MT5 exporter and spread-recorder changes were selectively integrated through PRs #3, #4, #19, #22, #23, #28 and #30. The divergent FX/gold macro branch was not merged wholesale because its substantive macro/CFTC code already existed in main; its unique Forexer research/cost changes were integrated through PR #23. The stale execution-safety branch was reviewed and closed without importing older walk-forward or instrument behavior.
 
 ## Verification limits
 
