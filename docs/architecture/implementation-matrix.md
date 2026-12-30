@@ -25,19 +25,19 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED | activate all intended families in discovery and evaluation |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
-| Backtest / validation | strategy-lab backtest and validation modules | IMPLEMENTED | prove Forexer data and realistic nonzero costs per run |
+| Backtest / validation | strategy-lab backtest and validation modules | INTEGRATED (FX/gold research configs, explicit data venue and broker venue, per-symbol cost models) | run evidence-backed Forexer/Bybit backtests; prove nonzero spread, commission, financing, slippage and point-in-time contract coverage |
 | Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | deterministic SHA-256 selection seed and content-derived IDs are now implemented; replace proxy risk/cost and use calibrated net EV |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
-| Forexer MT5 order adapter | feature refs; not proven in inspected main | BLOCKED | review branch code and contract tests; keep live disabled |
+| Forexer broker specifications | `0020_broker_instrument_specs`, `aat_data.gateway`, `market_context_factory`, `tools/mt5/import_specs.py` | CODE INTEGRATED / NOT OPERATIONAL | inspect local Alembic revision, backup, apply migration only after approval, import report, validate effective/received windows; current snapshot is not historical contract evidence |\n| Forexer MT5 order adapter | `libs/execution`, Forexer broker integration still absent | BLOCKED | implement broker submit/modify/cancel/reconcile contract and paper-only validation; keep live disabled |
 | Bybit execution adapter | adapter set must be checked against current code and account mode | DESIGNED | verify implementation, permissions, reconciliation, no withdrawal scope |
 | Trade outcome / learning loop | scattered monitoring and persisted execution outcomes | DESIGNED | complete attribution, drift, retraining candidate, controlled promotion |
 | Dashboard | `apps/dashboard` | IMPLEMENTED (skeleton) | add real agent/ML/opportunity/research/trade-learning views; no synthetic values |
 
 ## Highest-priority integration sequence
 
-1. Source/branch reconciliation for Forexer, contract specs, cost model, and market context.
-2. Exact venue-safe instrument resolution across data, training, and backtest paths.
+1. Validate local migration 0020 and import broker specifications after a verified backup; prove point-in-time coverage.
+2. Complete venue-safe instrument resolution across training and any remaining data paths; preserve separate historical `data_venues` and broker `instrument_venues`.
 3. Realistic costs and fail-closed backtest eligibility.
 4. FX/gold macro/fundamental and specialist agent graph integration.
 5. OOF Meta-Learner lifecycle and model inference integration.
@@ -48,3 +48,14 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 ## Verification policy
 
 No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. This audit intentionally ran no tests.
+
+
+## Branch reconciliation update — 2026-12-30
+
+The primary strategy/backtest, FX conversion, historical-data audit, Forexer
+research configuration, and broker-specification branches have been selectively
+integrated into main (PRs #3, #4, #19, #22, #23, #28). The competing 0019
+migration was resolved by sequencing broker specifications as 0020 after
+gold asset-class migration 0019. The migration and importer have not been run
+against the local database. Read-only MT5 export and bid/ask recording tools
+remain in PR #30 pending CI. No live execution is enabled.
