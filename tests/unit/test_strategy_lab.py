@@ -36,7 +36,7 @@ from aat_strategy_lab.market_context_factory import (
 )
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
-from aat_strategy_lab.research import check_no_lookahead
+from aat_strategy_lab.research import _resolve_research_cost_model, check_no_lookahead
 from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy, scan_source
 from aat_strategy_lab.walkforward import run_walk_forward
 
@@ -847,7 +847,7 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
         quote_currency="JPY",
         rate=150.0,
         timestamp=instant - timedelta(hours=1),
-        received_at=instant - timedelta(minutes=55),
+        received_at=instant + timedelta(days=3650),
         symbol="USD-JPY",
         venue="yahoo",
     )
@@ -1021,3 +1021,36 @@ def test_market_context_factory_selects_forexer_instrument_when_symbol_exists_on
     assert context.cost_for("EUR-USD").venue == "forexer"
     assert context.cost_for("EUR-USD").contract_size == 100000.0
     assert context.cost_for("EUR-USD").lot_step == 0.01
+
+
+def test_research_uses_explicit_market_context_costs_for_gold() -> None:
+    model = CostModel(
+        venue="forexer",
+        asset_class="gold",
+        spread_bps=1.5114,
+        commission_bps=0.5,
+        slippage_base_bps=0.25,
+        slippage_k_sqrt=2.5,
+        contract_size=100.0,
+        lot_step=0.01,
+        min_volume=0.01,
+        max_volume=0.0,
+        quote_currency="USD",
+        account_currency="USD",
+    )
+    context = BacktestMarketContext(
+        instruments={
+            "XAU-USD": InstrumentMarketSpec(symbol="XAU-USD", venue="forexer", quote_currency="USD")
+        },
+        cost_models={("forexer", "XAU-USD"): model},
+        fx_book=HistoricalFXBook([]),
+        account_currency="USD",
+        max_fx_age=timedelta(days=3),
+    )
+    assert _resolve_research_cost_model("gold", ("XAU-USD",), context) is model
+    assert spec_from_family("gold_trend", "trend_following", "gold").asset_class == "gold"
+
+
+def test_forex_research_still_requires_explicit_market_context() -> None:
+    with pytest.raises(ValueError, match="Forex research requires --market-config"):
+        _resolve_research_cost_model("forex", ("EUR-USD",), None)

@@ -215,6 +215,26 @@ def _serialize_json(obj: Any) -> Any:
     return obj
 
 
+def _resolve_research_cost_model(
+    asset_class: str,
+    symbols: tuple[str, ...],
+    market_context: BacktestMarketContext | None,
+) -> CostModel:
+    """Resolve explicit venue costs for any asset class, including gold."""
+    if not symbols:
+        raise ValueError("research requires at least one symbol")
+    if market_context is not None:
+        # The execution engine resolves each symbol's own model from the context.
+        # This first model is the run-level compatibility model for optimizers.
+        return market_context.cost_for(symbols[0])
+    if asset_class.lower() == "forex":
+        raise ValueError(
+            "Forex research requires --market-config with explicit account currency, "
+            "FX venue allowlist and per-symbol cost models"
+        )
+    return load_cost_model(asset_class)
+
+
 def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]:
     as_of = to_utc(config.as_of)
     venue_by_symbol = (
@@ -230,15 +250,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         venue_by_symbol=venue_by_symbol,
     )
     asset_class = dataset.asset_class
-    if asset_class.lower() == "forex":
-        if config.market_context is None:
-            raise ValueError(
-                "Forex research requires --market-config with explicit account currency, "
-                "FX venue allowlist and per-symbol cost models"
-            )
-        cost_model = config.market_context.cost_for(config.symbols[0])
-    else:
-        cost_model = load_cost_model(asset_class)
+    cost_model = _resolve_research_cost_model(asset_class, config.symbols, config.market_context)
     train_ds, oos_ds = _split_is_oos(dataset)
     det_family, stats = hypothesize(train_ds)
     if config.family is not None:
