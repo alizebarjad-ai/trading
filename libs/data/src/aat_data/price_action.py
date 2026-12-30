@@ -238,20 +238,22 @@ def _candle_patterns(bars: Sequence[Bar]) -> list[str]:
 
 
 def _order_block(
-    bars: Sequence[Bar], structure: dict[str, Any], atr: float | None, config: PriceActionConfig
+    bars: Sequence[Bar],
+    atr: float | None,
+    config: PriceActionConfig,
+    latest_break: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    if atr is None or atr <= 0 or len(bars) < 3:
+    if atr is None or atr <= 0 or len(bars) < 3 or latest_break is None:
         return None
     last = bars[-1]
     if abs(float(last.close) - float(last.open)) < config.displacement_atr_multiple * atr:
         return None
-    high_swing, low_swing = structure["latest_swing_high"], structure["latest_swing_low"]
-    direction = None
-    if high_swing is not None and float(last.close) > float(high_swing["price"]):
+    break_type = str(latest_break["type"])
+    if break_type.startswith("bullish_"):
         direction = "demand"
-    elif low_swing is not None and float(last.close) < float(low_swing["price"]):
+    elif break_type.startswith("bearish_"):
         direction = "supply"
-    if direction is None:
+    else:
         return None
     for index in range(len(bars) - 2, max(-1, len(bars) - 7), -1):
         candidate = bars[index]
@@ -279,7 +281,8 @@ def analyze_price_action(
     swings = _swings(visible, cfg.swing_left, cfg.swing_right)
     structure = _structure(swings)
     atr = _atr(visible, cfg.atr_period)
-    order_block = _order_block(visible, structure, atr, cfg)
+    latest_break = _latest_break(visible, swings, structure["trend"])
+    order_block = _order_block(visible, atr, cfg, latest_break)
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
         "as_of": to_utc(as_of).isoformat(),
@@ -287,7 +290,7 @@ def analyze_price_action(
         "window_start": to_utc(visible[0].ts).isoformat(),
         "last_bar_at": to_utc(visible[-1].ts).isoformat(),
         "structure": structure,
-        "latest_break": _latest_break(visible, swings, structure["trend"]),
+        "latest_break": latest_break,
         "liquidity_sweeps": _liquidity_sweeps(visible, cfg.liquidity_lookback),
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
         "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones),

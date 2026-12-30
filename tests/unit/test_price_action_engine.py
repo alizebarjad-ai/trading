@@ -61,7 +61,8 @@ def test_price_action_waits_for_swing_confirmation() -> None:
 def test_price_action_returns_structured_features_only() -> None:
     bars = _bars([10, 11, 12, 11, 10, 11, 13, 14, 13, 12, 14, 15, 14, 13, 15, 16, 15, 14, 16, 17])
     result = analyze_price_action(
-        bars, as_of=bars[-1].ts,
+        bars,
+        as_of=bars[-1].ts,
         config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
     )
     assert result["schema_version"] == "1.0.0"
