@@ -56,6 +56,7 @@ class DuplicateVenueGateway:
 def _config(*, select_venue: bool) -> dict[str, Any]:
     config: dict[str, Any] = {
         "account_currency": "USD",
+        "require_broker_specification": False,
         "max_fx_age_seconds": 3600,
         "fx_timeframe": "1h",
         "fx_venues": ["yahoo"],
@@ -165,6 +166,19 @@ def test_market_context_uses_effective_broker_contract_specification() -> None:
     assert model.max_volume == 50
 
 
+def test_market_context_requires_broker_spec_by_default_for_forex() -> None:
+    config = _config(select_venue=True)
+    config.pop("require_broker_specification")
+    with pytest.raises(MarketContextConfigError, match="does not support broker specifications"):
+        build_market_context_from_gateway(
+            DuplicateVenueGateway(),  # type: ignore[arg-type]
+            symbols=("EUR-USD",),
+            timeframe="1h",
+            as_of=datetime(2026, 12, 29, 12, 0, tzinfo=UTC),
+            config=config,
+        )
+
+
 def test_market_context_requires_effective_broker_spec_when_configured() -> None:
     class MissingSpecGateway(DuplicateVenueGateway):
         def get_instrument_specification(self, **kwargs: Any) -> None:
@@ -245,6 +259,7 @@ def test_market_context_uses_broker_contract_size_for_gold_cfd() -> None:
                     "model": {
                         "venue": "forexer",
                         "asset_class": "gold",
+                        "contract_size": 100,
                         "spread_bps": 1.0,
                         "commission_bps": 0.0,
                         "slippage_base_bps": 0.0,

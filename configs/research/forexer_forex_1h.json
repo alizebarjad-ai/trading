@@ -1,5 +1,6 @@
 {
   "account_currency": "USD",
+  "require_broker_specification": true,
   "max_fx_age_seconds": 432000,
   "fx_timeframe": "4h",
   "fx_venues": [
@@ -27,7 +28,6 @@
         "contract_size": 100000,
         "lot_step": 0.01,
         "min_volume": 0.01,
-        "max_volume": 50,
         "base_currency": "EUR",
         "quote_currency": "USD",
         "account_currency": "USD"
@@ -49,7 +49,6 @@
         "contract_size": 100000,
         "lot_step": 0.01,
         "min_volume": 0.01,
-        "max_volume": 50,
         "base_currency": "GBP",
         "quote_currency": "USD",
         "account_currency": "USD"
@@ -71,7 +70,6 @@
         "contract_size": 100000,
         "lot_step": 0.01,
         "min_volume": 0.01,
-        "max_volume": 50,
         "base_currency": "USD",
         "quote_currency": "JPY",
         "account_currency": "USD"

@@ -89,7 +89,7 @@ def test_rejects_volume_not_aligned_to_broker_step() -> None:
 
 def test_rejects_contract_size_mismatch_instead_of_using_default() -> None:
     context = _context()
-    mismatched_model = replace(context.cost_for("XAU-USD"), contract_size=1.0)
+    mismatched_model = replace(context.cost_for("XAU-USD"), contract_size=50.0)
     context = BacktestMarketContext(
         instruments=context.instruments,
         cost_models={("forexer", "XAU-USD"): mismatched_model},

@@ -243,6 +243,37 @@ def test_gold_strategy_spec_is_allowed_but_cost_model_fails_closed() -> None:
         load_cost_model("gold")
 
 
+@pytest.mark.parametrize("asset_class", ["forex", "gold"])
+def test_forex_and_gold_cost_models_reject_unit_contract_fallback(asset_class: str) -> None:
+    with pytest.raises(CostModelError, match="explicit broker contract_size"):
+        CostModel(
+            venue="forexer",
+            asset_class=asset_class,
+            spread_bps=1.0,
+            commission_bps=0.0,
+            slippage_base_bps=0.0,
+            slippage_k_sqrt=0.0,
+        )
+
+
+def test_gold_backtest_requires_effective_broker_market_context() -> None:
+    bars = make_bars(80)
+    source, params, _ = breakout_source()
+    gold_cost = CostModel(
+        venue="forexer",
+        asset_class="gold",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100.0,
+        lot_step=0.01,
+        min_volume=0.01,
+    )
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest({"XAU-USD": bars}, source, params, gold_cost)
+
+
 def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
     model = load_cost_model("equity")
     assert model.spread_bps > 0
@@ -290,6 +321,8 @@ def test_forex_backtest_requires_point_in_time_market_context() -> None:
     forex_cost = CostModel(
         venue="test",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
@@ -353,6 +386,8 @@ def test_multi_symbol_forex_backtest_rejects_static_fx_rates() -> None:
     forex_cost = CostModel(
         venue="test",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
@@ -597,6 +632,8 @@ def test_cost_model_financing_prefers_swap_and_allows_credits() -> None:
     base = dict(
         venue="test",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
@@ -805,6 +842,8 @@ def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
     model = CostModel(
         venue="forexer",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.0,
         commission_bps=0.2,
         slippage_base_bps=0.1,
@@ -833,6 +872,8 @@ def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() ->
     model = CostModel(
         venue="forexer",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.2,
         commission_bps=0.3,
         slippage_base_bps=0.1,
@@ -861,6 +902,8 @@ def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> 
     model = CostModel(
         venue="forexer",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=1.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
@@ -893,6 +936,8 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
     model = CostModel(
         venue="test",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=0.0,
         commission_bps=0.0,
         slippage_base_bps=0.0,
@@ -902,6 +947,8 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
     second_model = CostModel(
         venue="test",
         asset_class="forex",
+        contract_size=100000.0,
+        lot_step=0.01,
         spread_bps=4.0,
         commission_bps=0.2,
         slippage_base_bps=0.1,
@@ -954,7 +1001,7 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
         venue_symbol="USDJPY=X",
         tick_size=Decimal("0.001"),
         lot_step=Decimal("0.01"),
-        contract_size=Decimal("1"),
+        contract_size=Decimal("100000"),
         min_notional=Decimal("0"),
         base_ccy="USD",
         quote_ccy="JPY",
@@ -1000,6 +1047,7 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
         as_of=instant,
         config={
             "account_currency": "USD",
+            "require_broker_specification": False,
             "max_fx_age_seconds": 7200,
             "fx_timeframe": "1h",
             "fx_venues": ["yahoo"],
@@ -1010,6 +1058,7 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
                     "model": {
                         "venue": "yahoo",
                         "asset_class": "forex",
+                        "contract_size": 100000,
                         "spread_bps": 0.0,
                         "commission_bps": 0.0,
                         "slippage_base_bps": 0.0,
@@ -1023,7 +1072,7 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
     )
     assert gateway.requested_venues == ["yahoo"]
     assert context.cost_for("USD-JPY").venue == "yahoo"
-    assert context.cost_for("USD-JPY").contract_size == 1.0
+    assert context.cost_for("USD-JPY").contract_size == 100000.0
     assert context.cost_for("USD-JPY").lot_step == 0.01
     assert context.cost_for("USD-JPY").base_currency == "USD"
     assert context.cost_for("USD-JPY").quote_currency == "JPY"
@@ -1063,6 +1112,7 @@ def test_market_context_factory_rejects_missing_per_symbol_cost_model() -> None:
             as_of=instant,
             config={
                 "account_currency": "USD",
+                "require_broker_specification": False,
                 "max_fx_age_seconds": 7200,
                 "fx_venues": ["yahoo"],
                 "cost_models": [],
@@ -1113,6 +1163,7 @@ def test_market_context_factory_selects_forexer_instrument_when_symbol_exists_on
         as_of=instant,
         config={
             "account_currency": "USD",
+            "require_broker_specification": False,
             "max_fx_age_seconds": 7200,
             "fx_venues": ["yahoo"],
             "cost_models": [
@@ -1122,6 +1173,7 @@ def test_market_context_factory_selects_forexer_instrument_when_symbol_exists_on
                     "model": {
                         "venue": "forexer",
                         "asset_class": "forex",
+                        "contract_size": 100000,
                         "spread_bps": 1.0,
                         "commission_bps": 0.0,
                         "slippage_base_bps": 0.0,
