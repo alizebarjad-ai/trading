@@ -3,6 +3,7 @@
 Attaches to an already logged-in terminal. Never logs in, places/modifies/
 cancels orders, or exports account balance/equity/passwords.
 """
+
 from __future__ import annotations
 
 import argparse
