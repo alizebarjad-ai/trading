@@ -34,6 +34,7 @@ def test_open_interest_cursor_pagination_and_ordering() -> None:
             },
         },
     ]
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
@@ -46,15 +47,17 @@ def test_open_interest_cursor_pagination_and_ordering() -> None:
 
 
 def test_account_ratio_validates_holder_ratios() -> None:
-    payload = {"retCode": 0, "result": {"list": [
-        {"timestamp": "1760000000000", "buyRatio": "0.61", "sellRatio": "0.39"}
-    ], "nextPageCursor": ""}}
+    payload = {
+        "retCode": 0,
+        "result": {
+            "list": [{"timestamp": "1760000000000", "buyRatio": "0.61", "sellRatio": "0.39"}],
+            "nextPageCursor": "",
+        },
+    }
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
     result = fetch_account_ratio_history("BTCUSDT", get=get)
-    assert result.observations[0].values == {
-        "long_account_ratio": 0.61, "short_account_ratio": 0.39
-    }
+    assert result.observations[0].values == {"long_account_ratio": 0.61, "short_account_ratio": 0.39}
 
 
 def test_account_ratio_rejects_out_of_range_values() -> None:
