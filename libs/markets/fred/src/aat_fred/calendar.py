@@ -667,8 +667,6 @@ def parse_boe_calendar(
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
-
-
 class _OnsCalendarParser(HTMLParser):
     """Read ONS release anchors and their machine-readable date/time attributes."""
 
