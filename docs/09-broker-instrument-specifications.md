@@ -2,7 +2,7 @@
 
 ## Scope
 
-Migration `0019_broker_instrument_specs` adds two append-only, effective-dated
+Migration `0020_broker_instrument_specs` adds two append-only, effective-dated
 tables:
 
 - `market_data.instrument_specs`: broker contract metadata such as digits,
@@ -100,7 +100,7 @@ Backtests using static spread assumptions must identify that limitation.
 ## Operational sequence
 
 1. Back up the local database.
-2. Apply Alembic migration `0019_broker_instrument_specs`.
+2. Apply Alembic migration `0020_broker_instrument_specs`.
 3. Import the MT5 export after the migration:
    `py -m uv run --python 3.13 python tools/mt5/import_specs.py --input <path-to-forexer-mt5-specs.json>`
    The importer reads `DATABASE_URL`, uses the explicit symbol mapping in
