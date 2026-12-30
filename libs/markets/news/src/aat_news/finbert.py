@@ -45,9 +45,7 @@ class FinBERTSentimentModel:
                 import torch
                 from transformers import AutoModelForSequenceClassification, AutoTokenizer
             except ImportError as exc:
-                raise RuntimeError(
-                    "FinBERT requires the optional aat-news[finbert] dependencies"
-                ) from exc
+                raise RuntimeError("FinBERT requires the optional aat-news[finbert] dependencies") from exc
             tokenizer = AutoTokenizer.from_pretrained(
                 model_name,
                 local_files_only=not allow_download,
