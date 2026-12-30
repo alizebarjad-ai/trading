@@ -294,9 +294,10 @@ class MetaLearner:
             "base_models": sorted(set().union(*(r.base_predictions.keys() for r in rows))),
             "feature_names": list(self.config.feature_names),
             "split_boundaries": {
-                "train_end": train_last.timestamp.isoformat() if train_last.timestamp else None,
-                "calibration_end": calibration_last.timestamp.isoformat()
-                if calibration_last.timestamp else None,
+                "train_end": rows[train_end - 1].timestamp.isoformat()
+                if rows[train_end - 1].timestamp else None,
+                "calibration_end": rows[calibration_end - 1].timestamp.isoformat()
+                if rows[calibration_end - 1].timestamp else None,
                 "test_start": test_first.timestamp.isoformat() if test_first.timestamp else None,
             },
             "oof_rows": sum(1 for flag in oof_flags if flag),
