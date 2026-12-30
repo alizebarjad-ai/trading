@@ -956,8 +956,22 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
     )
     context = BacktestMarketContext(
         instruments={
-            "EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="test", quote_currency="JPY"),
-            "GBPJPY": InstrumentMarketSpec(symbol="GBPJPY", venue="test", quote_currency="JPY"),
+            "EURJPY": InstrumentMarketSpec(
+                symbol="EURJPY",
+                venue="test",
+                quote_currency="JPY",
+                contract_size=100000.0,
+                tick_size=0.01,
+                volume_step=0.01,
+            ),
+            "GBPJPY": InstrumentMarketSpec(
+                symbol="GBPJPY",
+                venue="test",
+                quote_currency="JPY",
+                contract_size=100000.0,
+                tick_size=0.01,
+                volume_step=0.01,
+            ),
         },
         cost_models={("test", "EURJPY"): model, ("test", "GBPJPY"): second_model},
         fx_book=HistoricalFXBook(
