@@ -187,7 +187,7 @@ def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[di
 def _fair_value_gaps(bars: Sequence[Bar], max_zones: int) -> list[dict[str, Any]]:
     zones = []
     for i in range(2, len(bars)):
-        first_high, first_low = float(bars[i - 2].high), float(bars[i-2].low)
+        first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
         current_high, current_low = float(bars[i].high), float(bars[i].low)
         if current_low > first_high:
             zone = {"type": "bullish_fvg", "low": first_high, "high": current_low}
@@ -223,14 +223,14 @@ def _candle_patterns(bars: Sequence[Bar]) -> list[str]:
         patterns.append("doji")
     if body > 0 and lower >= 2 * body and lower > upper:
         patterns.append("bullish_pin_bar")
-    if body > 0 and upper >= 2*body and upper > lower:
+    if body > 0 and upper >= 2 * body and upper > lower:
         patterns.append("bearish_pin_bar")
     if len(bars) >= 2:
         previous = bars[-2]
         po, pc = float(previous.open), float(previous.close)
         if po > pc and c > o and o <= pc and c >= po and body > abs(pc - po):
             patterns.append("bullish_engulfing")
-        if po < pc and c < o and o >= pc and c <= po and body > abs(pc-po):
+        if po < pc and c < o and o >= pc and c <= po and body > abs(pc - po):
             patterns.append("bearish_engulfing")
         if h <= float(previous.high) and lo >= float(previous.low):
             patterns.append("inside_bar")
