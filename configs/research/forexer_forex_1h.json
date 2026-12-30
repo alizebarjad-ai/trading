@@ -1,0 +1,95 @@
+{
+  "account_currency": "USD",
+  "max_fx_age_seconds": 259200,
+  "fx_timeframe": "1h",
+  "fx_venues": [
+    "forexer"
+  ],
+  "instrument_venues": {
+    "EUR-USD": "forexer",
+    "GBP-USD": "forexer",
+    "USD-JPY": "forexer"
+  },
+  "cost_models": [
+    {
+      "venue": "forexer",
+      "symbol": "EUR-USD",
+      "model": {
+        "venue": "forexer",
+        "asset_class": "forex",
+        "spread_bps": 0.9451,
+        "commission_bps": 0.5,
+        "slippage_base_bps": 0.25,
+        "slippage_k_sqrt": 2.5,
+        "funding_bps_per_day": 0,
+        "swap_bps_per_day": 0,
+        "reference_participation": 0.01,
+        "contract_size": 100000,
+        "lot_step": 0.01,
+        "min_volume": 0.01,
+        "max_volume": 50,
+        "base_currency": "EUR",
+        "quote_currency": "USD",
+        "account_currency": "USD"
+      }
+    },
+    {
+      "venue": "forexer",
+      "symbol": "GBP-USD",
+      "model": {
+        "venue": "forexer",
+        "asset_class": "forex",
+        "spread_bps": 1.6321,
+        "commission_bps": 0.5,
+        "slippage_base_bps": 0.25,
+        "slippage_k_sqrt": 2.5,
+        "funding_bps_per_day": 0,
+        "swap_bps_per_day": 0,
+        "reference_participation": 0.01,
+        "contract_size": 100000,
+        "lot_step": 0.01,
+        "min_volume": 0.01,
+        "max_volume": 50,
+        "base_currency": "GBP",
+        "quote_currency": "USD",
+        "account_currency": "USD"
+      }
+    },
+    {
+      "venue": "forexer",
+      "symbol": "USD-JPY",
+      "model": {
+        "venue": "forexer",
+        "asset_class": "forex",
+        "spread_bps": 0.6211,
+        "commission_bps": 0.5,
+        "slippage_base_bps": 0.25,
+        "slippage_k_sqrt": 2.5,
+        "funding_bps_per_day": 0,
+        "swap_bps_per_day": 0,
+        "reference_participation": 0.01,
+        "contract_size": 100000,
+        "lot_step": 0.01,
+        "min_volume": 0.01,
+        "max_volume": 50,
+        "base_currency": "USD",
+        "quote_currency": "JPY",
+        "account_currency": "USD"
+      }
+    }
+  ],
+  "cost_estimate_metadata": {
+    "source": "Forexer live-chart spread observations captured by the user's read-only MT5 recorder",
+    "spread_statistic": "observed mean spread in basis points",
+    "observations": {
+      "EUR-USD": 163,
+      "GBP-USD": 230,
+      "USD-JPY": 137
+    },
+    "commission_bps_per_side": 0.5,
+    "commission_status": "provisional assumption; not verified against broker schedule",
+    "slippage_model": "0.25 bps base plus 2.5*sqrt(participation), participation 1%",
+    "financing_status": "zero placeholder for initial intraday research only; overnight results require verified historical swap rates",
+    "historical_spread_status": "live sample mean used as proxy; not historical spread series"
+  }
+}
