@@ -277,6 +277,13 @@ class MetaLearner:
                     }
                 )
 
+        train_end_ts = rows[train_end - 1].timestamp
+        calibration_end_ts = rows[calibration_end - 1].timestamp
+        test_start_ts = test_first.timestamp
+        assert train_end_ts is not None
+        assert calibration_end_ts is not None
+        assert test_start_ts is not None
+
         self._trained = True
         self._model_ref = f"meta:{model_backend}:v2:" + datetime.now(UTC).strftime("%Y%m%d")
         self._training_metrics = {
