@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `c762fac59715a130a4546910f7fb7d84a8abefb2`, inspected 2026-12-30. Includes merged PRs #34–#40.  
+**Snapshot:** main commit `3b9183999fc599083eb0b285046b1a602eb90047`, inspected 2026-12-30. Includes merged PRs #34–#40 and #39 Price Action integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -75,7 +75,8 @@ execution is enabled.
 | Model candidate promotion safety | `aat_ml.train.train_symbol`, `aat_ml.registry` | PR #35 stores HMM/LightGBM as inactive candidates; no automatic activation on training | implement full walk-forward, baseline-relative, regime and after-cost acceptance evidence before promotion |
 | Instrument venue selection in ML training | `aat_ml.train.DEFAULT_INSTRUMENT_VENUES`, `instrument_id_for` | PR #35 maps Bybit BTC/ETH and Forexer FX/XAU explicitly; ambiguous lookups reject | keep venue explicit in all trainers, feature pipelines and research consumers |
 | Broker contract-size enforcement | `market_context_factory.py`, `market_context.py`, `risk_adapter.py`, single- and multi-symbol engines | INTEGRATED (PRs #36–#38) | verify local migration/spec import and historical effective windows; broker snapshot remains unverified until validated |
-| Dedicated Session / Price Action graph agents | `session_adr.py`, `price_action.py`, graph build | NOT INTEGRATED | build dedicated evidence-bearing agents and connect them to LangGraph without giving them execution authority |
+| Dedicated Price Action graph agent | `aat_data.price_action`, `aat_intel.agents.price_action`, graph build; PR #39 | INTEGRATED (context only; excluded from directional vote) | implement independent `price_action_structure` strategy, scoring, multi-timeframe confluence and OOS validation |
+| Dedicated Session / ADR graph agent | `session_levels.py`, session strategy helpers | NOT INTEGRATED | implement independent Session & ADR engine/agent and graph wiring; helpers do not satisfy this requirement |
 
 
 
@@ -85,3 +86,15 @@ execution is enabled.
 - The seeded Bybit cost assumptions are proxies (5 bps spread, 5.5 bps commission per side, modeled slippage), not verified historical spreads or the user's account fee tier. USD/USDT parity and zero Spot funding are explicit assumptions.
 - The H1 batch includes eight strategy families, including ADX Trend, across Forex, Gold and Crypto. The batch has not yet been run against the user's local database in this session.
 - Forex/Gold backtests before contract-size PnL correction are invalid for profitability assessment and must be regenerated. Do not re-extract historical bars.
+
+
+## PR #39 Price Action status — 2026-12-30
+
+| Capability | Main-branch evidence | Status | Remaining proof |
+|---|---|---|---|
+| Causal Price Action Engine | `libs/data/src/aat_data/price_action.py` | INTEGRATED | validate all features across Forexer FX, XAU and Bybit; expand MTF and zone lifecycle |
+| PriceActionAgent in LangGraph | `libs/intelligence/src/aat_intel/agents/price_action.py`, `graph/build.py` | INTEGRATED as contextual-only evidence | calibrate feature usefulness before any directional vote; currently explicitly excluded |
+| Independent Price Action strategy | `price_action_structure` required by governing specification | NOT IMPLEMENTED | add generated strategy, configurable scoring and OOS walk-forward evidence |
+| Session & ADR specialist agent | current session utilities/helpers | NOT INTEGRATED | independent engine, agent, session/ADR filters and generated families |
+
+PR #39 CI passed, including integration tests proving the agent is present in the analysis graph and its output is not used as a directional vote. This does not prove trading edge or complete Phase 2.
