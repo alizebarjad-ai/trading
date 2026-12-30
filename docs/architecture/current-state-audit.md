@@ -175,3 +175,17 @@ This closes the initial engine/agent integration milestone only. The governing s
 ## Independent Price Action strategy — PR #44 — 2026-12-30
 
 The `price_action_structure` family is now distinct from the legacy `price_action` template. It uses right-bar-confirmed swings, close-through BOS, prior-range liquidity sweeps, FVG retests and candle confirmation. Weighted scores are evidence values, never calibrated probabilities. Structural/ATR stops, cooldown and time/structure exits are implemented. The legacy template remains for artifact compatibility; the existing H1 batch configuration was deliberately not changed in PR #44. Multi-timeframe confluence and OOS performance evidence remain open.
+
+
+## User-directed backtest pause — 2026-12-30
+
+The user explicitly instructed that backtest work stop until all remaining non-backtest development phases are complete. This instruction supersedes the earlier execution order recorded in this audit.
+
+During the pause:
+- Do not execute backtests or walk-forward research.
+- Do not modify the backtest engine or research batch configuration.
+- Do not re-extract existing Forexer, Gold or Bybit history.
+- Continue with non-backtest phases: Session strategy families, economic event calendar and official BOJ sources, gold ETF/supply-demand data, derivatives/cross-market context, OOF Meta-Learner lifecycle, agent/strategy discovery integration, and trade-outcome learning/monitoring.
+- After those phases are complete, remind the user to return to backtest corrections and validation.
+
+PR #38 and PR #40 were merged by another process after the pause request. Those merges do not override the user's instruction. Live execution remains disabled.

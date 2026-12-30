@@ -23,13 +23,13 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44 | INTEGRATED (context-only agent + independent strategy template) | MTF confluence, zone lifecycle, active research batch wiring and OOS validation |
 | Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
-| ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI/backtest validation pending | validate indicator parity against an independent reference, then evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
+| ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (9 approved families including legacy `price_action` and new `price_action_structure`; active H1 batch remains 8 families) | London momentum and New York continuation are not yet independent generated families; new Price Action family is not yet in the H1 batch |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
-| Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED (Forexer/Bybit configs, explicit venue, PIT FX, purge/embargo, G1–G12, effective Forex/Gold specs and contract-sized PnL) | regenerate OOS reports after PnL correction; verify actual local broker cost/spec coverage |
+| Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED at code level; not revalidated against local data | PAUSED at the user's direction until all other development phases are complete; no backtest runs, research-batch changes or backtest-engine edits during the pause |
 
 | Contract-sized realized/unrealized PnL and financing | `engine.py`, `portfolio_engine.py`; PR #38 | INTEGRATED with regression coverage in both engines | regenerate Forex/Gold performance reports produced before the correction |
-| Bybit BTC/ETH Spot research configuration | `configs/research/bybit_crypto_spot_1h.json`, `market_context_factory.py`, `run_forexer_h1_research.ps1`; PR #40 | INTEGRATED; provisional costs | run OOS/walk-forward on existing Bybit history; stress costs and validate fee assumptions before interpreting results |
+| Bybit BTC/ETH Spot research configuration | `configs/research/bybit_crypto_spot_1h.json`, `market_context_factory.py`, `run_forexer_h1_research.ps1`; PR #40 | INTEGRATED; provisional costs | OOS/walk-forward and fee stress are deferred until the user resumes backtest work; no re-extraction |
 | Opportunity Engine | `opportunity_engine.py`, `economics.py`, `market_context.py` | PARTIALLY HARDENED (PR #33 merged) | economics helper validates broker costs, contract size, volume step and PIT FX; not yet connected to runtime opportunity ranking; legacy EV path and calibrated-probability evidence remain blockers |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
@@ -39,16 +39,16 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Trade outcome / learning loop | scattered monitoring and persisted execution outcomes | DESIGNED | complete attribution, drift, retraining candidate, controlled promotion |
 | Dashboard | `apps/dashboard` | IMPLEMENTED (skeleton) | add real agent/ML/opportunity/research/trade-learning views; no synthetic values |
 
-## Highest-priority integration sequence
+## Highest-priority non-backtest development sequence
 
-1. Wire the Opportunity Engine's now-explicit reward/loss/cost/currency inputs to instrument-specific spread, commission, financing, slippage and account-currency conversion; reject uncalibrated probability inputs and validate the full opportunity-to-risk path.
-2. Prove each Forexer/Bybit backtest uses the intended historical venue, exact instrument identity and point-in-time cost observations. Do not re-extract existing Forexer history.
-3. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
-4. Add dedicated Session and Price Action agents to the analysis graph, with evidence, timestamps, uncertainty and explicit degraded/abstain behavior.
-5. Complete OOF Meta-Learner training, calibration, registry, inference and promotion gates.
-6. ADX trend family has been added to the approved generator catalogue with Wilder-smoothed directional movement, configurable strength threshold and exits. Next: CI and independent indicator-parity validation, then cost-aware walk-forward evaluation; promote London momentum and New York continuation helpers into explicit generated families.
-7. Complete trade-outcome attribution, drift monitoring, retraining proposals and controlled promotion.
-8. Separately verify local migration 0020 and broker-spec import using a fresh backup if historical broker metadata is needed; this is not permission to re-extract bars or enable live trading.
+1. Complete independent Session strategy families: London momentum, New York continuation and session reversal, without changing or executing the research batch.
+2. Complete the economic event calendar for CPI, NFP, GDP and central-bank decisions with source timestamps, publication-time semantics and point-in-time eligibility; add official BOJ coverage.
+3. Complete structured gold fundamental context: ETF flows, supply/demand and official source lineage.
+4. Extend derivatives and cross-market context, including crypto funding/open interest/liquidations and relevant FX/Gold positioning and correlation features.
+5. Complete OOF Meta-Learner training, calibration, registry, inference, drift monitoring and controlled candidate promotion.
+6. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
+7. Complete trade-outcome attribution, paper-operation controls, drift detection and retraining proposals; keep live execution disabled.
+8. Only after the preceding non-backtest phases are complete, remind the user to resume backtest corrections and validation. Do not run backtests, modify research batches or change the backtest engine before that resumption.
 
 ## Verification policy
 
@@ -75,8 +75,9 @@ execution is enabled.
 | Model candidate promotion safety | `aat_ml.train.train_symbol`, `aat_ml.registry` | PR #35 stores HMM/LightGBM as inactive candidates; no automatic activation on training | implement full walk-forward, baseline-relative, regime and after-cost acceptance evidence before promotion |
 | Instrument venue selection in ML training | `aat_ml.train.DEFAULT_INSTRUMENT_VENUES`, `instrument_id_for` | PR #35 maps Bybit BTC/ETH and Forexer FX/XAU explicitly; ambiguous lookups reject | keep venue explicit in all trainers, feature pipelines and research consumers |
 | Broker contract-size enforcement | `market_context_factory.py`, `market_context.py`, `risk_adapter.py`, single- and multi-symbol engines | INTEGRATED (PRs #36–#38) | verify local migration/spec import and historical effective windows; broker snapshot remains unverified until validated |
-| Dedicated Price Action graph agent | `aat_data.price_action`, `aat_intel.agents.price_action`, graph build; PR #39 | INTEGRATED (context only; excluded from directional vote) | implement independent `price_action_structure` strategy, scoring, multi-timeframe confluence and OOS validation |
-| Dedicated Session / ADR graph agent | `session_levels.py`, session strategy helpers | NOT INTEGRATED | implement independent Session & ADR engine/agent and graph wiring; helpers do not satisfy this requirement |
+| Dedicated Price Action graph agent | `aat_data.price_action`, `aat_intel.agents.price_action`, graph build; PR #39 | INTEGRATED (context only; excluded from directional vote) | multi-timeframe confluence and zone lifecycle; performance evaluation paused |
+| Independent Price Action strategy | `price_action_structure` generator family; PR #44 | INTEGRATED; not added to H1 research batch | performance evaluation deferred until backtest pause is lifted |
+| Dedicated Session / ADR graph agent | `aat_data.sessions`, `aat_intel.agents.session`, graph build; PR #43 | INTEGRATED (context only; excluded from directional vote) | explicit London/NY generated families and feature coverage; evaluation paused |
 
 
 
@@ -110,3 +111,11 @@ PR #39 CI passed, including integration tests proving the agent is present in th
 | Session-specific generated strategies | existing session helpers and Asia/session ADR templates | PARTIAL | independent London momentum, New York continuation and session reversal families |
 
 Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/property tests, integration tests and dashboard build. These checks do not prove profitability. The H1 research batch has not been run on the user's local database in this session; no data was re-extracted.
+
+
+## User-directed backtest pause — 2026-12-30
+
+- The user explicitly requested that all backtest work stop until the remaining non-backtest development phases are complete.
+- Do not run backtests, modify the research batch configuration, change the backtest engine, or re-extract historical data during this pause.
+- PR #38 and PR #40 were merged into main by another process after the stop request. No further backtest work is authorized by those merges.
+- After the remaining phases are complete, remind the user to return to backtest corrections and validation. Live execution remains disabled.
