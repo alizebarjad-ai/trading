@@ -217,11 +217,17 @@ def _serialize_json(obj: Any) -> Any:
 
 def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]:
     as_of = to_utc(config.as_of)
+    venue_by_symbol = (
+        {symbol: config.market_context.instrument_for(symbol).venue for symbol in config.symbols}
+        if config.market_context is not None
+        else None
+    )
     dataset = load_dataset(
         engine,
         symbols=list(config.symbols),
         timeframe=config.timeframe,
         as_of=as_of,
+        venue_by_symbol=venue_by_symbol,
     )
     asset_class = dataset.asset_class
     if asset_class.lower() == "forex":
