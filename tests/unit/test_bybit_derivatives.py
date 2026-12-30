@@ -35,7 +35,6 @@ def test_open_interest_cursor_pagination_and_ordering() -> None:
         },
     ]
 
-
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
