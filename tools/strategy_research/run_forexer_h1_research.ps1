@@ -42,7 +42,7 @@ if ($Asset -in @("all", "gold")) {
 foreach ($market in $markets) {
     foreach ($family in $families) {
         Write-Host "[RUN] $($market.Name) / $family"
-        $args = @(
+        $commandArgs = @(
             "-m", "uv", "run", "--python", "3.13", "--package", "aat-strategy-lab",
             "python", "-m", "aat_strategy_lab", "research",
             "--symbols", $market.Symbols,
@@ -56,7 +56,7 @@ foreach ($market in $markets) {
             "--reports-root", "reports/strategy_runs/forexer_research",
             "--no-llm"
         )
-        & py @args 2>&1 | Tee-Object -FilePath $log -Append
+        & py @commandArgs 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE -ne 0) {
             throw "Research failed for $($market.Name) / $family (exit $LASTEXITCODE). Log: $log"
         }
