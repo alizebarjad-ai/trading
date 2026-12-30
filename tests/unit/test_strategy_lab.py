@@ -111,7 +111,6 @@ def test_adx_trend_family_generates_causal_directional_signals() -> None:
     assert signals[-1]["rationale_code"] == "adx_trend_long"
 
 
-
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
