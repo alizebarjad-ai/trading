@@ -843,11 +843,15 @@ def parse_eurostat_calendar(
         if author != "estat":
             continue
         types = item.get("types")
-        release_types = [
-            str(entry.get("label") or "")
-            for entry in types
-            if isinstance(entry, dict) and entry.get("label")
-        ] if isinstance(types, list) else []
+        release_types = (
+            [
+                str(entry.get("label") or "")
+                for entry in types
+                if isinstance(entry, dict) and entry.get("label")
+            ]
+            if isinstance(types, list)
+            else []
+        )
         if release_types and not any(label.casefold() == "data release" for label in release_types):
             continue
 
@@ -871,7 +875,9 @@ def parse_eurostat_calendar(
         all_day = bool(item.get("allDay", False))
         record_id = str(item.get("recordid") or "")
         slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")
-        event_key = f"eurostat:{record_id}" if record_id else f"eurostat:{event_code}:{local_start.date()}:{slug}"
+        event_key = (
+            f"eurostat:{record_id}" if record_id else f"eurostat:{event_code}:{local_start.date()}:{slug}"
+        )"
         event = _base_event(
             source="eurostat",
             source_url=source_url,
