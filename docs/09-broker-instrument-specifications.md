@@ -8,16 +8,18 @@ tables:
 - `market_data.instrument_specs`: broker contract metadata such as digits,
   point, tick size/value, volume limits/step, stop/freeze levels, calculation
   mode, contract size, and profit/margin currencies.
-- `market_data.instrument_costs`: commission and financing terms. Unknown
-  commission or swap values are represented by SQL NULL, never by zero.
+- `market_data.instrument_costs`: commission and financing observations.
+  Commission remains NULL when the terminal does not expose it. Raw swap
+  values may be stored as unverified observations; an unverified zero must
+  never be treated as confirmed zero-cost financing.
 
 Existing `market_data.instruments`, `market_data.bars`, and
-`market_data.spreads` are not rewritten. The migration extends the instrument
-asset-class check to include `gold`, so XAUUSD is not misclassified as an FX
-pair. Existing Yahoo rows remain Yahoo rows. A canonical symbol can exist at
-multiple venues; research configuration must select the exact venue with
-`instrument_venues`. Downgrade is intentionally blocked while a gold instrument
-remains registered.
+`market_data.spreads` are not rewritten. The preceding migration
+`0019_gold_asset_class` registers `gold` as an asset class, so XAUUSD is not
+misclassified as an FX pair. This migration only adds broker specification and
+cost tables. Existing Yahoo rows remain Yahoo rows. A canonical symbol can
+exist at multiple venues; research configuration selects the broker with
+`instrument_venues` and the historical OHLC source with `data_venues`.
 
 ## Point-in-time rules
 
@@ -84,19 +86,20 @@ The read-only MT5 export supplied for this integration reported:
 - The terminal-level trading permission and expert-trading permission were
   disabled at export time. No live execution should be enabled from this data.
 
-The broker's XAUUSD base-currency field was reported as USD, with USD profit
-and margin currencies. Do not model this CFD as an ordinary XAU/USD FX pair
-or force an XAU base currency into the general instrument table without a
-separate verified mapping.
+MT5 reports `currency_base=USD` for this CFD, while the canonical market
+instrument is `XAU-USD` with USD quote currency. The generic FX base-currency
+column is left NULL for gold; the raw MT5 field is retained for audit. Do not
+model this CFD as an ordinary XAU/USD currency pair.
 
 ## Historical spread status
 
-The existing `market_data.spreads` table is retained. The local database
-inspection on 2026-12-29 found zero observations for all seeded instruments.
-The MT5 export contains only a live bid/ask snapshot, not historical spread
-history. Therefore this work does not claim historical Forexer spread
-coverage and does not silently substitute the snapshot for historical data.
-Backtests using static spread assumptions must identify that limitation.
+The existing `market_data.spreads` table is retained. The local database inspection on 2026-12-29 found zero persisted observations
+for all seeded instruments. The initial Forexer cost configurations use a
+separate live-chart sample, not historical spread coverage from this table.
+The MT5 specification export contains only a current bid/ask snapshot.
+Therefore this work does not claim historical Forexer spread coverage and
+does not silently substitute a current snapshot for historical data. Backtests
+using static spread assumptions must identify that limitation.
 
 ## Operational sequence
 
