@@ -152,9 +152,14 @@ def test_rejects_missing_point_in_time_fx_path() -> None:
     context = BacktestMarketContext(
         instruments={
             "XAU-USD": InstrumentMarketSpec(
-                symbol="XAU-USD", venue="forexer", quote_currency="EUR",
-                contract_size=100.0, volume_step=0.01, min_volume=0.01,
-                max_volume=50.0, profit_currency="EUR",
+                symbol="XAU-USD",
+                venue="forexer",
+                quote_currency="EUR",
+                contract_size=100.0,
+                volume_step=0.01,
+                min_volume=0.01,
+                max_volume=50.0,
+                profit_currency="EUR",
             )
         },
         cost_models={
