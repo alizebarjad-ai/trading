@@ -59,13 +59,17 @@ def normalize_tick(tick: Any, *, received_at: datetime) -> dict[str, Any] | None
 def resolve_instruments(engine: Any) -> dict[str, str]:
     """Resolve the four expected canonical instruments at venue=forexer."""
     with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT symbol, instrument_id FROM market_data.instruments "
-                "WHERE venue = :venue AND symbol = ANY(:symbols)"
-            ),
-            {"venue": VENUE, "symbols": list(SYMBOLS.values())},
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT symbol, instrument_id FROM market_data.instruments "
+                    "WHERE venue = :venue AND symbol = ANY(:symbols)"
+                ),
+                {"venue": VENUE, "symbols": list(SYMBOLS.values())},
+            )
+            .mappings()
+            .all()
+        )
     found = {str(row["symbol"]): str(row["instrument_id"]) for row in rows}
     missing = sorted(set(SYMBOLS.values()) - set(found))
     if missing:
