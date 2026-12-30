@@ -113,7 +113,7 @@ using static spread assumptions must identify that limitation.
    Yahoo rows or importing the live quote as historical spread.
 4. Keep commission unknown and financing unverified until broker documentation
    or actual demo execution evidence resolves the terms.
-5. Collect timestamped bid/ask observations into `market_data.spreads`.
+5. Collect timestamped bid/ask observations into `market_data.spreads` with the read-only `tools/mt5/record_market_data.py` recorder. It requires terminal algo trading and account expert trading to remain disabled; it has not been run as part of this integration.
 6. Enable broker-specific research only after exact venue selection, effective
    specification coverage, historical FX coverage, and explicit cost coverage
    are validated.
