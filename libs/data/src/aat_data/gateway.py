@@ -61,6 +61,7 @@ class NewsRecord:
     impact_horizon: str | None
     contradictions: list[str]
     model_ref: str | None
+    sentiment_confidence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -231,6 +232,9 @@ class DataGateway:
                 topics=list(r["topics"] or []),
                 event_class=r["event_class"],
                 sentiment=float(r["sentiment"]) if r["sentiment"] is not None else None,
+                sentiment_confidence=(
+                    float(r["sentiment_confidence"]) if r["sentiment_confidence"] is not None else None
+                ),
                 impact_horizon=r["impact_horizon"],
                 contradictions=[str(c) for c in (r["contradictions"] or [])],
                 model_ref=r["model_ref"],

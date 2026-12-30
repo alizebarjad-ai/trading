@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import math
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -225,6 +226,7 @@ def analyze_pending(
     engine: Engine,
     *,
     llm: Any | None = None,
+    finbert: Any | None = None,
 ) -> int:
     """Analyze all news items that have no row in intel.news_analysis yet."""
     symbols = _symbols(engine)
@@ -248,12 +250,32 @@ def analyze_pending(
             result = analyze_text(r["title"], body, symbols=symbols, trust_score=trust)
             if llm is not None:
                 result = _llm_enrich(llm, title=r["title"], body=body, fallback=result, symbols=symbols)
+            if finbert is not None:
+                try:
+                    scored = finbert.score(r["title"], body)
+                    model_sentiment = float(scored.sentiment)
+                    model_confidence = float(scored.confidence)
+                    if (
+                        math.isfinite(model_sentiment)
+                        and -1.0 <= model_sentiment <= 1.0
+                        and math.isfinite(model_confidence)
+                        and 0.0 <= model_confidence <= 1.0
+                    ):
+                        result = replace(
+                            result,
+                            sentiment=round(model_sentiment, 4),
+                            sentiment_confidence=round(model_confidence, 4),
+                            model_ref=f"{result.model_ref}+{scored.model_ref}",
+                        )
+                except Exception:
+                    # Keep deterministic/LLM fallback if optional local FinBERT is unavailable.
+                    pass
             conn.execute(
                 text(
                     "INSERT INTO intel.news_analysis "
-                    "(news_id, importance, instruments, topics, event_class, sentiment, impact_horizon, "
-                    "contradictions, model_ref) "
-                    "VALUES (:id, :imp, :inst, :topics, :ec, :sent, :hor, '{}'::uuid[], :ref) "
+                    "(news_id, importance, instruments, topics, event_class, sentiment, sentiment_confidence, "
+                    "impact_horizon, contradictions, model_ref) "
+                    "VALUES (:id, :imp, :inst, :topics, :ec, :sent, :sent_conf, :hor, '{}'::uuid[], :ref) "
                     "ON CONFLICT (news_id) DO NOTHING"
                 ),
                 {
@@ -263,6 +285,7 @@ def analyze_pending(
                     "topics": result.topics,
                     "ec": result.event_class,
                     "sent": result.sentiment,
+                    "sent_conf": result.sentiment_confidence,
                     "hor": result.impact_horizon,
                     "ref": result.model_ref,
                 },
@@ -323,6 +346,7 @@ def sync_news(
     get: HttpGet = http_get,
     limit: int = DEFAULT_LIMIT,
     llm: Any | None = None,
+    finbert: Any | None = None,
     throttle_s: float = 1.0,
 ) -> NewsSyncResult:
     """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
@@ -375,7 +399,7 @@ def sync_news(
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))
-    analyzed = analyze_pending(engine, llm=llm)
+    analyzed = analyze_pending(engine, llm=llm, finbert=finbert)
     return NewsSyncResult(
         feeds=feeds,
         fetched=fetched,

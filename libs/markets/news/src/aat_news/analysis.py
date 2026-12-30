@@ -242,6 +242,7 @@ class AnalysisResult:
     sentiment: float
     impact_horizon: str
     model_ref: str
+    sentiment_confidence: float | None = None
 
 
 def analyze_text(title: str, body: str, *, symbols: list[str], trust_score: float) -> AnalysisResult:

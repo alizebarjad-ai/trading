@@ -10,6 +10,9 @@ dependencies = [
   "sqlalchemy>=2.0",
 ]
 
+[project.optional-dependencies]
+finbert = ["torch>=2.2", "transformers>=4.40"]
+
 [tool.uv.sources]
 aat-core = { workspace = true }
 aat-data = { workspace = true }
