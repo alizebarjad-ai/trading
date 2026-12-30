@@ -16,8 +16,8 @@ from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_strategy_lab.data import load_dataset
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
-from aat_strategy_lab.market_context_factory import build_market_context_from_gateway
 from aat_strategy_lab.generator import generate_strategy_code, spec_from_family, validate_params
+from aat_strategy_lab.market_context_factory import build_market_context_from_gateway
 from sqlalchemy import Engine, text
 
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
