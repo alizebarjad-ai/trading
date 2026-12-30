@@ -106,27 +106,43 @@ def test_rejects_contract_size_mismatch_instead_of_using_default() -> None:
 def test_requires_point_in_time_fx_for_non_account_profit_currency() -> None:
     context = _context()
     spec = InstrumentMarketSpec(
-        symbol="XAU-USD", venue="forexer", quote_currency="EUR",
-        contract_size=100.0, volume_step=0.01, min_volume=0.01,
-        max_volume=50.0, profit_currency="EUR",
+        symbol="XAU-USD",
+        venue="forexer",
+        quote_currency="EUR",
+        contract_size=100.0,
+        volume_step=0.01,
+        min_volume=0.01,
+        max_volume=50.0,
+        profit_currency="EUR",
     )
     context = BacktestMarketContext(
         instruments={"XAU-USD": spec},
         cost_models={("forexer", "XAU-USD"): replace(context.cost_for("XAU-USD"), quote_currency="EUR")},
-        fx_book=HistoricalFXBook([
-            FXRatePoint(
-                base="EUR", quote="USD", rate=1.1,
-                timestamp=AS_OF - timedelta(minutes=5),
-                received_at=AS_OF - timedelta(minutes=4),
-            )
-        ]),
+        fx_book=HistoricalFXBook(
+            [
+                FXRatePoint(
+                    base="EUR",
+                    quote="USD",
+                    rate=1.1,
+                    timestamp=AS_OF - timedelta(minutes=5),
+                    received_at=AS_OF - timedelta(minutes=4),
+                )
+            ]
+        ),
         account_currency="USD",
         max_fx_age=timedelta(hours=2),
     )
     result = build_market_costed_opportunity(
-        market_context=context, instrument="XAU-USD", direction="long",
-        entry_price=2000.0, stop_loss=1990.0, take_profit=2020.0,
-        volume=0.02, probability=0.6, as_of=AS_OF, holding_days=0.0,
+        market_context=context,
+        instrument="XAU-USD",
+        direction="long",
+        entry_price=2000.0,
+        stop_loss=1990.0,
+        take_profit=2020.0,
+        volume=0.02,
+        probability=0.6,
+        as_of=AS_OF,
+        holding_days=0.0,
     )
     assert result.valuation_currency == "USD"
     assert result.expected_value > 0
@@ -141,19 +157,34 @@ def test_rejects_missing_point_in_time_fx_path() -> None:
                 max_volume=50.0, profit_currency="EUR",
             )
         },
-        cost_models={("forexer", "XAU-USD"): CostModel(
-            venue="forexer", asset_class="gold", spread_bps=2.0,
-            commission_bps=0.0, slippage_base_bps=0.0,
-            slippage_k_sqrt=0.0, contract_size=100.0,
-            lot_step=0.01, min_volume=0.01, max_volume=50.0,
-        )},
+        cost_models={
+            ("forexer", "XAU-USD"): CostModel(
+                venue="forexer",
+                asset_class="gold",
+                spread_bps=2.0,
+                commission_bps=0.0,
+                slippage_base_bps=0.0,
+                slippage_k_sqrt=0.0,
+                contract_size=100.0,
+                lot_step=0.01,
+                min_volume=0.01,
+                max_volume=50.0,
+            )
+        },
         fx_book=HistoricalFXBook([]),
         account_currency="USD",
         max_fx_age=timedelta(hours=2),
     )
     with pytest.raises(OpportunityValuationError, match="FX conversion failed"):
         build_market_costed_opportunity(
-            market_context=context, instrument="XAU-USD", direction="long",
-            entry_price=2000.0, stop_loss=1990.0, take_profit=2020.0,
-            volume=0.02, probability=0.6, as_of=AS_OF, holding_days=0.0,
+            market_context=context,
+            instrument="XAU-USD",
+            direction="long",
+            entry_price=2000.0,
+            stop_loss=1990.0,
+            take_profit=2020.0,
+            volume=0.02,
+            probability=0.6,
+            as_of=AS_OF,
+            holding_days=0.0,
         )
