@@ -88,9 +88,18 @@ def test_rejects_volume_not_aligned_to_broker_step() -> None:
 
 
 def test_rejects_contract_size_mismatch_instead_of_using_default() -> None:
+    context = _context()
+    mismatched_model = replace(context.cost_for("XAU-USD"), contract_size=1.0)
+    context = BacktestMarketContext(
+        instruments=context.instruments,
+        cost_models={("forexer", "XAU-USD"): mismatched_model},
+        fx_book=context.fx_book,
+        account_currency=context.account_currency,
+        max_fx_age=context.max_fx_age,
+    )
     with pytest.raises(OpportunityValuationError, match="contract_size differs"):
         build_market_costed_opportunity(
-            market_context=_context(contract_size=1.0),
+            market_context=context,
             instrument="XAU-USD",
             direction="long",
             entry_price=2000.0,
