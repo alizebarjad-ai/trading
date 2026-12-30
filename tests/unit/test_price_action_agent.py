@@ -62,7 +62,7 @@ def test_price_action_agent_emits_causal_features_not_trade_signal() -> None:
     message = PriceActionAgent()(_context())
     assert message.agent is AgentName.PRICE_ACTION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "price_action_engine:1.1.0"
+    assert message.model_ref == "price_action_engine:1.2.0"
     assert message.payload["directional_vote_input"] is False
     assert message.payload["confidence_semantics"] == "feature_completeness_only"
     assert message.payload["provenance"]["future_bars_excluded"] is True

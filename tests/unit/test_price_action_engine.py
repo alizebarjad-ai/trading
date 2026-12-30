@@ -65,7 +65,7 @@ def test_price_action_returns_structured_features_only() -> None:
         as_of=bars[-1].ts,
         config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
     )
-    assert result["schema_version"] == "1.1.0"
+    assert result["schema_version"] == "1.2.0"
     assert result["structure"]["trend"] in {"bullish", "bearish", "neutral"}
     assert "latest_break" in result and "liquidity_sweeps" in result
     assert "fair_value_gaps" in result and "supply_demand_zones" in result
@@ -154,3 +154,44 @@ def test_price_action_exposes_candle_metrics_and_uncalibrated_score_state() -> N
     assert 0.0 <= result["candle_metrics"]["close_location"] <= 1.0
     assert result["candle_metrics"]["body_atr"] is not None
     assert result["scoring"]["available"] is False
+
+
+def test_supply_demand_zones_are_bos_anchored_and_track_lifecycle() -> None:
+    bars = _bars([10, 12, 11, 10, 10.5, 10.2, 12.8, 10.8])
+    config = PriceActionConfig(
+        swing_left=1,
+        swing_right=1,
+        atr_period=2,
+        displacement_atr_multiple=1.0,
+        zone_lookback=40,
+    )
+    result = analyze_price_action(bars, as_of=bars[-1].ts, config=config)
+    demand = [zone for zone in result["supply_demand_zones"] if zone["type"] == "demand"]
+    assert demand
+    zone = demand[-1]
+    assert zone["status"] == "mitigated"
+    assert zone["touches"] >= 1
+    assert 0.0 < zone["penetration_ratio"] < 1.0
+    assert zone["source_count"] >= 1
+    assert zone["displacement_atr_max"] >= 1.0
+    assert zone["width_atr"] > 0
+    assert result["zone_lifecycle"]["mitigated"] >= 1
+
+
+def test_supply_demand_zone_becomes_invalidated_after_close_through_zone() -> None:
+    bars = _bars([10, 12, 11, 10, 10.5, 10.2, 12.8, 10.8, 9.5])
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            displacement_atr_multiple=1.0,
+            zone_lookback=40,
+        ),
+    )
+    demand = [zone for zone in result["supply_demand_zones"] if zone["type"] == "demand"]
+    assert demand
+    assert demand[-1]["status"] == "invalidated"
+    assert result["zone_lifecycle"]["invalidated"] >= 1
