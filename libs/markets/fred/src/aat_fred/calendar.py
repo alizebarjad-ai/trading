@@ -879,7 +879,7 @@ def parse_eurostat_calendar(
         slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")
         event_key = (
             f"eurostat:{record_id}" if record_id else f"eurostat:{event_code}:{local_start.date()}:{slug}"
-        )"
+        )
         event = _base_event(
             source="eurostat",
             source_url=source_url,
