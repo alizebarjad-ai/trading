@@ -141,10 +141,10 @@ def test_correlation_matrix_and_top_pairs() -> None:
     assert payload.cross_market["contagion"]["total_pairs"] == 3
     assert payload.window_bars == 60  # 90 bars -> 60-return window
     assert payload.last_bar_ts == AS_OF
-    assert payload.matrix_ref.startswith("corr:1h:")
+    assert payload.matrix_ref.startswith("corr:v2:1h:")
     assert 0.0 < msg.confidence <= 1.0
     assert msg.evidence[0].kind == "correlation_matrix"
-    assert msg.model_ref == "correlation_pearson:v1"
+    assert msg.model_ref == "correlation_pearson_cross_market:v2"
 
 
 def test_regime_conditioned_comes_from_upstream_regime_agent() -> None:

@@ -38,7 +38,7 @@ the strategy, risk-kernel or execution controls.
   backfills fetched today cannot leak into historical backtests.
 - **Official economic calendars**: the Federal Reserve FOMC calendar, BLS annual
   release schedule (CPI, Employment Situation/NFP, PPI, JOLTS and related releases),
-  BEA schedule (GDP estimates and Personal Income and Outlays/PCE), and BOJ meeting,
+  BEA schedule (GDP estimates and Personal Income and Outlays/PCE), Eurostat euro-indicator calendar (HICP flash/final inflation, GDP, unemployment, producer prices, industrial production and retail trade), and BOJ meeting,
   Outlook Report, Summary of Opinions and minutes schedules are ingested. ONS
   upcoming and cancelled release lists include UK CPI/PPI, GDP, labour market,
   retail sales and other high-value macro releases. Source
@@ -101,9 +101,7 @@ journalctl -u aat-market-macro-sync.service -n 100 --no-pager
 
 ## Explicit limitations / next integrations
 
-- Official US, Japan, ECB and BOE policy/economic calendars are connected.
-  Eurozone and UK inflation, labour and GDP release calendars remain a separate
-  source integration; policy meeting dates do not substitute for those releases.
+- Official US, Japan, ECB, BOE, ONS and Eurostat calendars are connected. The Eurostat parser retains dataset codes and reference periods; all-day entries are not assigned invented release minutes. Actual-value and market-consensus surprise ingestion remains a separate integration.
 - The UK and Japan series are short-term rate proxies, not official policy-rate
   target series. They must be labeled as proxies in every report.
 - News coverage uses Google News RSS queries; source-quality scoring and
