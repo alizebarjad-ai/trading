@@ -228,3 +228,20 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">Consumer price in
     assert len(events) == 1
     assert events[0]["event_status"] == "cancelled"
     assert events[0]["event_key"] == "ons:UK_CPI:consumer-price-inflation-uk-june-2027"
+
+
+def test_ons_calendar_ignores_duplicate_time_series_entries() -> None:
+    body = """<ol>
+<li><a href="/releases/gdp-monthly-estimate-uk-june-2027"
+data-gtm-release-title="GDP monthly estimate, UK: June 2027"
+data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estimate</a>
+<span>Confirmed</span></li>
+<li><a href="/releases/gdp-monthly-estimate-uk-june-2027-time-series"
+data-gtm-release-title="GDP monthly estimate, UK: June 2027 time series"
+data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estimate time series</a>
+<span>Confirmed</span></li>
+</ol>"""
+    events = parse_ons_calendar(body)
+    assert len(events) == 1
+    assert events[0]["event_code"] == "UK_GDP"
+    assert "time series" not in events[0]["name"].casefold()

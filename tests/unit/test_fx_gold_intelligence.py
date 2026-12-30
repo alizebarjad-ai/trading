@@ -7,7 +7,7 @@ from uuid import uuid4
 from aat_data.gateway import Release
 from aat_intel.agents.macro import compute_asset_context
 from aat_news.analysis import analyze_text
-from aat_news.rss import CENTRAL_BANK_FEEDS, TRUST, fetch_central_bank_feed, google_news_url
+from aat_news.rss import CENTRAL_BANK_FEEDS, TRUST, fetch_central_bank_feed, google_news_url, parse_rss
 
 
 def _release(series_id: str, day: date, value: float) -> Release:
@@ -107,6 +107,8 @@ def test_gold_macro_context_includes_cftc_managed_money_positioning() -> None:
 
 
 def test_official_central_bank_feeds_are_configured_with_higher_trust() -> None:
+    assert CENTRAL_BANK_FEEDS["boj_press"] == "https://www.boj.or.jp/en/rss/whatsnew.xml"
+    assert CENTRAL_BANK_FEEDS["boj_statistics"] == "https://www.boj.or.jp/en/rss/statistics.xml"
     for source, expected_url in CENTRAL_BANK_FEEDS.items():
         url, body = fetch_central_bank_feed(
             source,
@@ -115,3 +117,21 @@ def test_official_central_bank_feeds_are_configured_with_higher_trust() -> None:
         assert url == expected_url
         assert body.startswith("<rss>")
         assert TRUST[source] > TRUST["google_news"]
+
+
+def test_boj_official_rss_preserves_published_release_timestamp() -> None:
+    body = """<rss version="2.0"><channel><item>
+<title>Statistics: Monetary Base (November 2026)</title>
+<link>https://www.boj.or.jp/en/statistics/boj/other/mb/mb2611.htm</link>
+<pubDate>Tue, 01 Dec 2026 08:50:00 +0900</pubDate>
+<description>Monthly monetary base statistics.</description>
+</item></channel></rss>"""
+    items = parse_rss(
+        body,
+        source="boj_statistics",
+        now=datetime(2026, 12, 2, tzinfo=UTC),
+        source_url=CENTRAL_BANK_FEEDS["boj_statistics"],
+    )
+    assert len(items) == 1
+    assert items[0].published_at == datetime(2026, 11, 30, 23, 50, tzinfo=UTC)
+    assert items[0].trust_score == 0.95

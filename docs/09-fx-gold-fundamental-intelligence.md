@@ -22,8 +22,9 @@ the strategy, risk-kernel or execution controls.
 - **Official central-bank RSS**: Federal Reserve monetary-policy press
   releases, ECB press releases and Bank of England news are ingested directly
   from their official domains with higher source trust than aggregator results.
-  Bank of Japan communications are currently covered through targeted Google
-  News queries; a verified official BOJ RSS endpoint has not been added.
+  Bank of Japan communications are ingested from its official English-language
+  "What's New" and Statistics RSS feeds. Google News remains a supplementary
+  discovery channel, not the primary source for BOJ announcements.
 - **Google News RSS**: asset-aware searches for each FX pair and gold, including
   central-bank decisions, CPI, employment, USD drivers, bullion and gold demand.
   Original article URLs are retained. Google News is an aggregator, not a

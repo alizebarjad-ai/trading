@@ -26,6 +26,8 @@ CENTRAL_BANK_FEEDS: dict[str, str] = {
     "fed_press": "https://www.federalreserve.gov/feeds/press_monetary.xml",
     "ecb_press": "https://www.ecb.europa.eu/rss/press.html",
     "boe_news": "https://www.bankofengland.co.uk/rss/news",
+    "boj_press": "https://www.boj.or.jp/en/rss/whatsnew.xml",
+    "boj_statistics": "https://www.boj.or.jp/en/rss/statistics.xml",
 }
 
 TRUST: dict[str, float] = {
@@ -33,6 +35,8 @@ TRUST: dict[str, float] = {
     "fed_press": 0.95,
     "ecb_press": 0.95,
     "boe_news": 0.95,
+    "boj_press": 0.95,
+    "boj_statistics": 0.95,
     "google_news": 0.50,
 }
 

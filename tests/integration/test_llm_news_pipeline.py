@@ -223,13 +223,14 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
                 "federalreserve.gov",
                 "ecb.europa.eu",
                 "bankofengland.co.uk",
+                "boj.or.jp",
             )
         ):
             return 200, rss_xml([])
         return 200, body
 
     res = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
-    assert res.feeds == 5
+    assert res.feeds == 7
     assert res.inserted == 1
     # Punctuation is normalized, so the second title is an exact duplicate.
     assert res.duplicates_exact == 1
@@ -296,6 +297,7 @@ def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: 
                 "federalreserve.gov",
                 "ecb.europa.eu",
                 "bankofengland.co.uk",
+                "boj.or.jp",
             )
         ):
             return 200, rss_xml([])

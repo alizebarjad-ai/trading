@@ -713,6 +713,8 @@ class _OnsCalendarParser(HTMLParser):
 
 def _ons_rule(title: str) -> tuple[str, str, str, list[str]] | None:
     lowered = title.casefold()
+    if "time series" in lowered:
+        return None
     if "consumer price inflation" in lowered or "consumer price indices" in lowered:
         return "UK_CPI", "high", "inflation", ["CPI", "CPIH", "core_inflation"]
     if "producer price inflation" in lowered:
@@ -855,8 +857,16 @@ def sync_official_calendars(
     )
     for release_type, default_status in (("type-upcoming", "scheduled"), ("type-cancelled", "cancelled")):
         for page in range(1, ONS_MAX_PAGES + 1):
-            params = {"release-type": release_type, "limit": "100", "page": str(page)}
-            page_url = f"{ONS_URL}?release-type={release_type}&limit=100&page={page}"
+            params = {
+                "release-type": release_type,
+                "limit": "100",
+                "page": str(page),
+                "sort": "date-oldest",
+                "highlight": "true",
+            }
+            page_url = (
+                f"{ONS_URL}?release-type={release_type}&limit=100&page={page}&sort=date-oldest&highlight=true"
+            )
             fetch_source(
                 f"ons:{release_type}:{page}",
                 ONS_URL,
