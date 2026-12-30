@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -96,7 +97,7 @@ def test_requires_point_in_time_fx_for_non_account_profit_currency() -> None:
     )
     context = BacktestMarketContext(
         instruments={"XAU-USD": spec},
-        cost_models=context.cost_models,
+        cost_models={("forexer", "XAU-USD"): replace(context.cost_for("XAU-USD"), quote_currency="EUR")},
         fx_book=HistoricalFXBook([
             FXRatePoint(
                 base="EUR", quote="USD", rate=1.1,
