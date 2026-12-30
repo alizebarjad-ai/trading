@@ -267,6 +267,17 @@ def _chief_message(
                 "cash_flow": fundamental.payload.get("cash_flow", {}),
                 "sector_rank": fundamental.payload.get("sector_rank"),
             }
+        event_risk = results.get(AgentName.EVENT_RISK.value)
+        if event_risk is not None and event_risk.status is AgentStatus.OK:
+            payload["event_risk"] = {
+                "policy_version": event_risk.payload.get("policy_version"),
+                "state": event_risk.payload.get("state"),
+                "new_entries_allowed": event_risk.payload.get("new_entries_allowed"),
+                "execution_enforced": event_risk.payload.get("execution_enforced", False),
+                "next_event": event_risk.payload.get("next_event"),
+                "relevant_events": event_risk.payload.get("relevant_events", []),
+                "position_management": event_risk.payload.get("position_management"),
+            }
         news = results.get(AgentName.NEWS.value)
         if news is not None and news.status is AgentStatus.OK:
             events = news.payload.get("events", [])
@@ -463,6 +474,7 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     every asset class; fundamental (SEC) is added for equities only (docs/04 §4).
     """
     from aat_intel.agents.direction import DirectionModelAgent
+    from aat_intel.agents.event_risk import EventRiskAgent
     from aat_intel.agents.fundamental import FundamentalAgent
     from aat_intel.agents.macro import MacroAgent
     from aat_intel.agents.news import NewsAgent
@@ -480,6 +492,7 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
         DirectionModelAgent(),
         MacroAgent(),
         NewsAgent(),
+        EventRiskAgent(),
         SentimentAgent(),
     ]
     if asset_class == "equity":
