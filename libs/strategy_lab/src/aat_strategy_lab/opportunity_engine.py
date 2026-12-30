@@ -22,6 +22,7 @@ class Opportunity:
     probability: float
     expected_value: float
     expected_risk: float
+    valuation_currency: str
     confidence: float
     uncertainty: float
     entry_hypothesis: str
@@ -45,11 +46,21 @@ class RankedOpportunity:
 def compute_expected_value(
     probability: float,
     payoff: float,
-    cost: float = 0.0,
+    expected_loss: float | None = None,
+    cost: float | None = None,
 ) -> float:
-    """EV = p * payoff - (1-p) * risk - cost."""
-    risk = abs(payoff) * 0.5  # simplified risk estimate
-    ev = probability * payoff - (1.0 - probability) * risk - cost
+    """Net EV in one explicitly shared valuation unit; missing economics fail closed."""
+    values = (probability, payoff, expected_loss, cost)
+    if any(value is None or not math.isfinite(float(value)) for value in values):
+        raise ValueError("probability, payoff, expected_loss and cost must be finite and explicit")
+    assert expected_loss is not None and cost is not None
+    if not 0.0 <= probability <= 1.0:
+        raise ValueError("probability must be between 0 and 1")
+    if payoff <= 0.0 or expected_loss <= 0.0:
+        raise ValueError("payoff and expected_loss must be positive")
+    if cost < 0.0:
+        raise ValueError("cost cannot be negative")
+    ev = probability * payoff - (1.0 - probability) * expected_loss - cost
     return round(ev, 6)
 
 
@@ -152,7 +163,9 @@ def build_opportunity(
     direction: str,
     probability: float,
     payoff: float,
-    cost: float = 0.0,
+    cost: float | None = None,
+    expected_loss: float | None = None,
+    valuation_currency: str = "",
     confidence: float = 0.5,
     model_agreement: float = 1.0,
     entry_hypothesis: str = "",
@@ -171,15 +184,34 @@ def build_opportunity(
     Pass as_of and/or decision_ref to scope the deterministic ID to a decision
     timestamp or upstream decision. Identical inputs produce the same ID.
     """
-    ev = compute_expected_value(probability, payoff, cost)
-    risk = abs(payoff) * 0.5
+    if not instrument.strip() or direction not in {"long", "short"}:
+        raise ValueError("instrument and a valid long/short direction are required")
+    if not valuation_currency.strip():
+        raise ValueError("valuation_currency is required for comparable monetary economics")
+    if stop_loss is None or take_profit is None:
+        raise ValueError("explicit stop_loss and take_profit are required")
+    if direction == "long" and take_profit <= stop_loss:
+        raise ValueError("long opportunities require take_profit above stop_loss")
+    if direction == "short" and take_profit >= stop_loss:
+        raise ValueError("short opportunities require take_profit below stop_loss")
+    if not math.isfinite(float(confidence)) or not 0.0 <= confidence <= 1.0:
+        raise ValueError("confidence must be finite and between 0 and 1")
+    if not math.isfinite(float(model_agreement)) or not 0.0 <= model_agreement <= 1.0:
+        raise ValueError("model_agreement must be finite and between 0 and 1")
+    if not math.isfinite(float(stop_loss)) or not math.isfinite(float(take_profit)):
+        raise ValueError("stop_loss and take_profit must be finite")
+    ev = compute_expected_value(probability, payoff, expected_loss, cost)
+    assert expected_loss is not None and cost is not None
+    risk = expected_loss
     uncertainty = compute_uncertainty([probability, 1.0 - probability], model_agreement)
     identity = {
         "instrument": instrument,
         "direction": direction,
         "probability": round(probability, 6),
         "payoff": round(payoff, 8),
+        "expected_loss": round(expected_loss, 8),
         "cost": round(cost, 8),
+        "valuation_currency": valuation_currency.strip().upper(),
         "confidence": round(confidence, 6),
         "model_agreement": round(model_agreement, 6),
         "entry_hypothesis": entry_hypothesis,
@@ -204,6 +236,7 @@ def build_opportunity(
         probability=round(probability, 6),
         expected_value=ev,
         expected_risk=round(risk, 6),
+        valuation_currency=valuation_currency.strip().upper(),
         confidence=round(confidence, 4),
         uncertainty=uncertainty,
         entry_hypothesis=entry_hypothesis,
