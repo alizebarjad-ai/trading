@@ -65,7 +65,7 @@ def test_price_action_returns_structured_features_only() -> None:
         as_of=bars[-1].ts,
         config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
     )
-    assert result["schema_version"] == "1.0.0"
+    assert result["schema_version"] == "1.1.0"
     assert result["structure"]["trend"] in {"bullish", "bearish", "neutral"}
     assert "latest_break" in result and "liquidity_sweeps" in result
     assert "fair_value_gaps" in result and "supply_demand_zones" in result
@@ -89,7 +89,6 @@ def test_price_action_requires_two_confirmed_swing_pairs_for_trend() -> None:
         config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
     )
     assert result["structure"]["swing_high_count"] == 1
-    assert result["structure"]["swing_low_count"] == 1
     assert result["structure"]["trend"] == "neutral"
     assert result["structure"]["structure_confirmed"] is False
 

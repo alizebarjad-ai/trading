@@ -50,7 +50,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
     assert all(
         m.agent_version == "1.0.0"
         for name, m in messages.items()
-        if name not in {AgentName.MACRO.value, AgentName.CORRELATION.value}
+        if name not in {AgentName.MACRO.value, AgentName.CORRELATION.value, AgentName.PRICE_ACTION.value}
     )
 
     chief = result["chief_message"]
