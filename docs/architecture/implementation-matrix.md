@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** PR #35 head `ee3ab88ea935155ed2c130015db0730cb9d1274f`, inspected 2026-12-30. This includes the governing-specification alignment changes pending merge.  
+**Snapshot:** main commit `c762fac59715a130a4546910f7fb7d84a8abefb2`, inspected 2026-12-30. Includes merged PRs #34–#40.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -26,7 +26,10 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI/backtest validation pending | validate indicator parity against an independent reference, then evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (8 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR, ADX trend) | London momentum and New York continuation exist only as helper signals, not generated strategy families |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
-| Backtest / validation | strategy-lab engine, walkforward, market_context_factory, costs | INTEGRATED (Forexer/Bybit configs, explicit data/broker venue, PIT FX, purge/embargo and G1–G12) | remove contract_size=1.0 fallbacks; prove broker cost/spec coverage and run independently evidenced OOS research |
+| Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED (Forexer/Bybit configs, explicit venue, PIT FX, purge/embargo, G1–G12, effective Forex/Gold specs and contract-sized PnL) | regenerate OOS reports after PnL correction; verify actual local broker cost/spec coverage |
+
+| Contract-sized realized/unrealized PnL and financing | `engine.py`, `portfolio_engine.py`; PR #38 | INTEGRATED with regression coverage in both engines | regenerate Forex/Gold performance reports produced before the correction |
+| Bybit BTC/ETH Spot research configuration | `configs/research/bybit_crypto_spot_1h.json`, `market_context_factory.py`, `run_forexer_h1_research.ps1`; PR #40 | INTEGRATED; provisional costs | run OOS/walk-forward on existing Bybit history; stress costs and validate fee assumptions before interpreting results |
 | Opportunity Engine | `opportunity_engine.py`, `economics.py`, `market_context.py` | PARTIALLY HARDENED (PR #33 merged) | economics helper validates broker costs, contract size, volume step and PIT FX; not yet connected to runtime opportunity ranking; legacy EV path and calibrated-probability evidence remain blockers |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
@@ -66,11 +69,19 @@ execution is enabled.
 
 ## Governing specification / Phase 1 corrections — 2026-12-30
 
-| Capability | Code / evidence | Main-branch status after PR #35 | Gap / next proof |
+| Capability | Code / evidence | Main-branch status after PR #40 | Gap / next proof |
 |---|---|---|---|
 | Point-in-time macro release eligibility | `aat_data.gateway.DataGateway.get_releases`; `aat_fred.sync` payload flag | PR #35 filters explicit `usable_for_point_in_time=false` releases | ALFRED API-key coverage is still required for true historical vintages; estimated fallback must remain excluded from PIT decisions |
 | Model candidate promotion safety | `aat_ml.train.train_symbol`, `aat_ml.registry` | PR #35 stores HMM/LightGBM as inactive candidates; no automatic activation on training | implement full walk-forward, baseline-relative, regime and after-cost acceptance evidence before promotion |
 | Instrument venue selection in ML training | `aat_ml.train.DEFAULT_INSTRUMENT_VENUES`, `instrument_id_for` | PR #35 maps Bybit BTC/ETH and Forexer FX/XAU explicitly; ambiguous lookups reject | keep venue explicit in all trainers, feature pipelines and research consumers |
-| Broker contract-size enforcement | `aat_strategy_lab.costs.CostModel`, `engine.py`, `economics.py` | PARTIAL | remove default/fallback contract size 1.0 for FX/Gold and validate against effective, received broker specifications |
+| Broker contract-size enforcement | `market_context_factory.py`, `market_context.py`, `risk_adapter.py`, single- and multi-symbol engines | INTEGRATED (PRs #36–#38) | verify local migration/spec import and historical effective windows; broker snapshot remains unverified until validated |
 | Dedicated Session / Price Action graph agents | `session_adr.py`, `price_action.py`, graph build | NOT INTEGRATED | build dedicated evidence-bearing agents and connect them to LangGraph without giving them execution authority |
 
+
+
+## PR #40 multi-market research update — 2026-12-30
+
+- Bybit Spot BTC/ETH now has an explicit per-symbol venue/cost configuration; crypto backtests and research fail closed without a point-in-time Market Context.
+- The seeded Bybit cost assumptions are proxies (5 bps spread, 5.5 bps commission per side, modeled slippage), not verified historical spreads or the user's account fee tier. USD/USDT parity and zero Spot funding are explicit assumptions.
+- The H1 batch includes eight strategy families, including ADX Trend, across Forex, Gold and Crypto. The batch has not yet been run against the user's local database in this session.
+- Forex/Gold backtests before contract-size PnL correction are invalid for profitability assessment and must be regenerated. Do not re-extract historical bars.
