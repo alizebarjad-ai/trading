@@ -164,8 +164,7 @@ def build_market_context_from_gateway(
 
     instruments = _instrument_map(gateway, symbols, preferred_venues=preferred_venues)
     default_require_broker_spec = any(
-        instrument.asset_class.strip().lower() in {"forex", "gold"}
-        for instrument in instruments.values()
+        instrument.asset_class.strip().lower() in {"forex", "gold"} for instrument in instruments.values()
     )
     require_broker_spec = config.get("require_broker_specification", default_require_broker_spec)
     if not isinstance(require_broker_spec, bool):
