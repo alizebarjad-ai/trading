@@ -298,6 +298,7 @@ def test_historical_data_venue_resolution_rejects_ambiguity() -> None:
     with pytest.raises(ValueError, match="configure data_venues"):
         resolve_dataset_instruments(gateway.instruments, symbols=["EUR-USD"])
 
+
 def test_market_context_uses_canonical_metadata_for_bybit_spot_crypto() -> None:
     instrument = Instrument(
         instrument_id="bybit-btcusd",
