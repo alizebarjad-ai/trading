@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 from aat_core.db.session import make_engine
+from aat_data.gateway import DataGateway
 from aat_fred.sync import sync_series
 from alembic import command
 from alembic.config import Config
