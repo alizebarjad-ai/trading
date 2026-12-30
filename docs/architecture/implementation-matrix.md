@@ -19,11 +19,12 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context) | full CPI/NFP/GDP/central-bank event calendar, BOJ primary RSS, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
 | News / sentiment | `agents/news.py`, `sentiment.py`, news pipeline | INTEGRATED | event impact validation and source freshness/quality |
-| Session analysis | strategy blocks and session utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |
-| Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |
+| Session analysis | `session_levels.py`, `asia_range_breakout_signal`, `london_momentum_signal`, `new_york_continuation_signal`, `session_reversal_signal`, `session_adr` | IMPLEMENTED (research utilities); Asia breakout and session ADR are declared strategy families | London/NY helpers are not independent generated strategy families; add explicit London/NY strategies, session-specific backtest cohorts and a dedicated graph agent |
+| Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration; verify evidence references and causal structure features |
 | Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
-| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED | activate all intended families in discovery and evaluation |
+| ADX / Directional Movement | no ADX implementation found in `aat_data.features`, strategy blocks or generator templates | NOT_STARTED | implement causal +DI/-DI/ADX with warm-up/zero-range handling, tests and a parameterized trend-strength strategy family |
+| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (7 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR) | ADX is not a family/feature; London momentum and New York continuation exist only as helper signals, not generated strategy families |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab backtest and validation modules | INTEGRATED (FX/gold research configs, explicit data venue and broker venue, per-symbol cost models) | run evidence-backed Forexer/Bybit backtests; prove nonzero spread, commission, financing, slippage and point-in-time contract coverage |
 | Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | deterministic SHA-256 selection seed and content-derived IDs are now implemented; replace proxy risk/cost and use calibrated net EV |
@@ -42,7 +43,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 3. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
 4. Add dedicated Session and Price Action agents to the analysis graph, with evidence, timestamps, uncertainty and explicit degraded/abstain behavior.
 5. Complete OOF Meta-Learner training, calibration, registry, inference and promotion gates.
-6. Expand strategy discovery so every declared family (including ADX/trend, Asia/London/New York sessions, breakout and price action) is generated and evaluated rather than merely listed.
+6. Add ADX as a real indicator and trend-strength strategy family; promote London momentum and New York continuation helpers into explicit generated strategy families, then run each through the same cost-aware validation gates.
 7. Complete trade-outcome attribution, drift monitoring, retraining proposals and controlled promotion.
 8. Separately verify local migration 0020 and broker-spec import using a fresh backup if historical broker metadata is needed; this is not permission to re-extract bars or enable live trading.
 
