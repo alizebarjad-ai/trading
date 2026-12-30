@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
 from aat_crypto.bybit import VenueError
 from aat_crypto.derivatives import (
     fetch_account_ratio_history,
