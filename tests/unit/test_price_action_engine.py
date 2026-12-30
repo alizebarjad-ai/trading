@@ -79,3 +79,81 @@ def test_price_action_rejects_invalid_ohlc() -> None:
     bars[-1] = Bar(ts=last.ts, open=last.open, high=Decimal("1"), low=last.low, close=last.close)
     with pytest.raises(ValueError, match="invalid OHLC"):
         analyze_price_action(bars, as_of=bars[-1].ts)
+
+
+def test_price_action_requires_two_confirmed_swing_pairs_for_trend() -> None:
+    bars = _bars([10, 12, 11, 9, 10, 11])
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+    )
+    assert result["structure"]["swing_high_count"] == 1
+    assert result["structure"]["swing_low_count"] == 1
+    assert result["structure"]["trend"] == "neutral"
+    assert result["structure"]["structure_confirmed"] is False
+
+
+def test_price_action_bos_exposes_closed_bar_quality_and_atr_distance() -> None:
+    bars = _bars([10, 12, 11, 10, 10.5, 10.2, 12.8])
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+    )
+    event = result["latest_break"]
+    assert event is not None
+    assert event["type"] in {"bullish_bos", "bullish_choch"}
+    assert event["confirmed_by"] == "closed_bar_close"
+    assert event["break_distance_atr"] > 0
+    assert event["displacement_atr"] >= 0
+    assert 0.0 <= event["close_location"] <= 1.0
+
+
+def test_fair_value_gap_tracks_fill_ratio_touches_and_age() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (9.5, 10.0, 9.0, 9.5),
+        (10.5, 11.0, 10.0, 10.5),
+        (12.5, 13.0, 12.0, 12.5),
+        (12.2, 12.5, 11.5, 12.0),
+        (11.5, 12.0, 10.5, 11.0),
+        (11.0, 11.5, 10.2, 10.8),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(o)),
+            high=Decimal(str(h)),
+            low=Decimal(str(lo)),
+            close=Decimal(str(c)),
+            volume=Decimal("100"),
+        )
+        for index, (o, h, lo, c) in enumerate(values)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+    )
+    zone = next(
+        item for item in result["fair_value_gaps"] if item["created_at"] == bars[2].ts.isoformat()
+    )
+    assert zone["type"] == "bullish_fvg"
+    assert zone["status"] == "mitigated"
+    assert zone["fill_ratio"] == pytest.approx(0.9)
+    assert zone["touches"] >= 1
+    assert zone["age_bars"] == 3
+    assert zone["size_atr"] > 0
+
+
+def test_price_action_exposes_candle_metrics_and_uncalibrated_score_state() -> None:
+    bars = _bars([10 + i * 0.5 for i in range(20)])
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(atr_period=5),
+    )
+    assert 0.0 <= result["candle_metrics"]["close_location"] <= 1.0
+    assert result["candle_metrics"]["body_atr"] is not None
+    assert result["scoring"]["available"] is False

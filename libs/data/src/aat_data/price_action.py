@@ -14,7 +14,7 @@ from typing import Any
 
 from aat_data.canonical import Bar, to_utc
 
-PRICE_ACTION_SCHEMA_VERSION = "1.0.0"
+PRICE_ACTION_SCHEMA_VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)
@@ -86,7 +86,7 @@ def _swings(bars: Sequence[Bar], left: int, right: int) -> list[dict[str, Any]]:
     for i in range(left, len(bars) - right):
         high, low = highs[i], lows[i]
         if high >= max(highs[i - left : i]) and high > max(highs[i + 1 : i + right + 1]):
-            label = "HH" if last_high is None or high > last_high else "LH"
+            label = "H" if last_high is None else "HH" if high > last_high else "LH"
             last_high = high
             found.append(
                 {
@@ -99,7 +99,7 @@ def _swings(bars: Sequence[Bar], left: int, right: int) -> list[dict[str, Any]]:
                 }
             )
         if low <= min(lows[i - left : i]) and low < min(lows[i + 1 : i + right + 1]):
-            label = "HL" if last_low is None or low > last_low else "LL"
+            label = "L" if last_low is None else "HL" if low > last_low else "LL"
             last_low = low
             found.append(
                 {
@@ -113,42 +113,69 @@ def _swings(bars: Sequence[Bar], left: int, right: int) -> list[dict[str, Any]]:
             )
     return sorted(found, key=lambda item: (item["index"], item["kind"]))
 
-
 def _structure(swings: list[dict[str, Any]]) -> dict[str, Any]:
     highs = [s for s in swings if s["kind"] == "high"]
     lows = [s for s in swings if s["kind"] == "low"]
-    high_label = highs[-1]["label"] if highs else None
-    low_label = lows[-1]["label"] if lows else None
-    trend = (
-        "bullish"
-        if high_label == "HH" and low_label == "HL"
-        else ("bearish" if high_label == "LH" and low_label == "LL" else "neutral")
-    )
+    higher_high = len(highs) >= 2 and float(highs[-1]["price"]) > float(highs[-2]["price"])
+    higher_low = len(lows) >= 2 and float(lows[-1]["price"]) > float(lows[-2]["price"])
+    lower_high = len(highs) >= 2 and float(highs[-1]["price"]) < float(highs[-2]["price"])
+    lower_low = len(lows) >= 2 and float(lows[-1]["price"]) < float(lows[-2]["price"])
+    trend = "bullish" if higher_high and higher_low else "bearish" if lower_high and lower_low else "neutral"
     return {
         "trend": trend,
         "latest_swing_high": highs[-1] if highs else None,
         "latest_swing_low": lows[-1] if lows else None,
         "swing_count": len(swings),
+        "swing_high_count": len(highs),
+        "swing_low_count": len(lows),
+        "structure_confirmed": trend in {"bullish", "bearish"},
     }
 
-
-def _latest_break(bars: Sequence[Bar], swings: list[dict[str, Any]], trend: str) -> dict[str, Any] | None:
+def _latest_break(
+    bars: Sequence[Bar], swings: list[dict[str, Any]], trend: str, atr: float | None
+) -> dict[str, Any] | None:
     if len(bars) < 2:
         return None
     previous_close, close = float(bars[-2].close), float(bars[-1].close)
     latest_ts = to_utc(bars[-1].ts)
     confirmed = [s for s in swings if datetime.fromisoformat(s["confirmed_at"]) <= latest_ts]
     highs, lows = [s for s in confirmed if s["kind"] == "high"], [s for s in confirmed if s["kind"] == "low"]
+    high, low = float(bars[-1].high), float(bars[-1].low)
+    open_price = float(bars[-1].open)
+    span = max(high - low, 1e-12)
+    close_location = min(1.0, max(0.0, (close - low) / span))
+    displacement_atr = abs(close - open_price) / atr if atr and atr > 0 else None
     if highs and previous_close <= float(highs[-1]["price"]) < close:
-        kind = "bullish_choch" if trend == "bearish" else "bullish_bos"
-        return {"type": kind, "level": float(highs[-1]["price"]), "at": latest_ts.isoformat()}
+        level = float(highs[-1]["price"])
+        return {
+            "type": "bullish_choch" if trend == "bearish" else "bullish_bos",
+            "direction": "bullish",
+            "level": level,
+            "at": latest_ts.isoformat(),
+            "confirmed_by": "closed_bar_close",
+            "break_distance_atr": (close - level) / atr if atr and atr > 0 else None,
+            "displacement_atr": displacement_atr,
+            "close_location": round(close_location, 6),
+            "close_quality": round(close_location, 6),
+            "prior_structure": trend,
+        }
     if lows and previous_close >= float(lows[-1]["price"]) > close:
-        kind = "bearish_choch" if trend == "bullish" else "bearish_bos"
-        return {"type": kind, "level": float(lows[-1]["price"]), "at": latest_ts.isoformat()}
+        level = float(lows[-1]["price"])
+        return {
+            "type": "bearish_choch" if trend == "bullish" else "bearish_bos",
+            "direction": "bearish",
+            "level": level,
+            "at": latest_ts.isoformat(),
+            "confirmed_by": "closed_bar_close",
+            "break_distance_atr": (level - close) / atr if atr and atr > 0 else None,
+            "displacement_atr": displacement_atr,
+            "close_location": round(close_location, 6),
+            "close_quality": round(1.0 - close_location, 6),
+            "prior_structure": trend,
+        }
     return None
 
-
-def _liquidity_sweeps(bars: Sequence[Bar], lookback: int) -> list[dict[str, Any]]:
+def _liquidity_sweeps(bars: Sequence[Bar], lookback: int, atr: float | None) -> list[dict[str, Any]]:
     if len(bars) < lookback + 1:
         return []
     prior, current = bars[-lookback - 1 : -1], bars[-1]
@@ -157,86 +184,145 @@ def _liquidity_sweeps(bars: Sequence[Bar], lookback: int) -> list[dict[str, Any]
     high, low, close = float(current.high), float(current.low), float(current.close)
     events = []
     if high > prior_high and close < prior_high:
-        events.append({"type": "buy_side_liquidity_sweep", "level": prior_high})
+        events.append(
+            {
+                "type": "buy_side_liquidity_sweep",
+                "level": prior_high,
+                "at": to_utc(current.ts).isoformat(),
+                "sweep_distance_atr": (high - prior_high) / atr if atr and atr > 0 else None,
+                "reclaim_distance_atr": (prior_high - close) / atr if atr and atr > 0 else None,
+            }
+        )
     if low < prior_low and close > prior_low:
-        events.append({"type": "sell_side_liquidity_sweep", "level": prior_low})
+        events.append(
+            {
+                "type": "sell_side_liquidity_sweep",
+                "level": prior_low,
+                "at": to_utc(current.ts).isoformat(),
+                "sweep_distance_atr": (prior_low - low) / atr if atr and atr > 0 else None,
+                "reclaim_distance_atr": (close - prior_low) / atr if atr and atr > 0 else None,
+            }
+        )
     return events
-
 
 def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[dict[str, Any]]:
     result = []
     for kind in ("high", "low"):
-        points = [s for s in swings if s["kind"] == kind]
+        points = [s for s in swings if s["kind"] == kind][-8:]
         if len(points) < 2:
             continue
-        first, second = points[-2], points[-1]
-        midpoint = (float(first["price"]) + float(second["price"])) / 2.0
-        distance = abs(float(first["price"]) - float(second["price"])) / midpoint * 10_000
-        if distance <= tolerance_bps:
-            result.append(
-                {
-                    "type": "equal_highs" if kind == "high" else "equal_lows",
-                    "level": midpoint,
-                    "distance_bps": round(distance, 4),
-                    "confirmed_at": second["confirmed_at"],
-                }
-            )
+        cluster: list[dict[str, Any]] = []
+        for anchor in reversed(points):
+            anchor_price = float(anchor["price"])
+            candidate = [
+                point
+                for point in points
+                if abs(float(point["price"]) - anchor_price) / anchor_price * 10_000 <= tolerance_bps
+            ]
+            if len(candidate) >= 2:
+                cluster = candidate
+                break
+        if not cluster:
+            continue
+        level = sum(float(point["price"]) for point in cluster) / len(cluster)
+        first = min(cluster, key=lambda point: point["index"])
+        last = max(cluster, key=lambda point: point["index"])
+        result.append(
+            {
+                "type": "equal_highs" if kind == "high" else "equal_lows",
+                "level": level,
+                "distance_bps": round(
+                    max(abs(float(point["price"]) - level) / level * 10_000 for point in cluster), 4
+                ),
+                "touches": len(cluster),
+                "first_pivot_at": first["pivot_at"],
+                "confirmed_at": last["confirmed_at"],
+            }
+        )
     return result
 
-
-def _fair_value_gaps(bars: Sequence[Bar], max_zones: int) -> list[dict[str, Any]]:
+def _fair_value_gaps(
+    bars: Sequence[Bar], max_zones: int, atr: float | None
+) -> list[dict[str, Any]]:
     zones = []
     for i in range(2, len(bars)):
         first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
         current_high, current_low = float(bars[i].high), float(bars[i].low)
-        zone: dict[str, Any]
         if current_low > first_high:
-            zone = {"type": "bullish_fvg", "low": first_high, "high": current_low}
+            zone_type, zone_low, zone_high = "bullish_fvg", first_high, current_low
         elif current_high < first_low:
-            zone = {"type": "bearish_fvg", "low": current_high, "high": first_low}
+            zone_type, zone_low, zone_high = "bearish_fvg", current_high, first_low
         else:
             continue
+        width = zone_high - zone_low
         later = bars[i + 1 :]
-        if zone["type"] == "bullish_fvg":
-            penetrated = any(float(b.low) < zone["high"] for b in later)
-            filled = any(float(b.low) <= zone["low"] for b in later)
+        touches = sum(
+            1
+            for bar in later
+            if float(bar.low) <= zone_high and float(bar.high) >= zone_low
+        )
+        if zone_type == "bullish_fvg":
+            deepest = min((float(bar.low) for bar in later), default=zone_high)
+            fill_ratio = min(1.0, max(0.0, (zone_high - deepest) / width))
+            invalidated = any(float(bar.close) < zone_low for bar in later)
         else:
-            penetrated = any(float(b.high) > zone["low"] for b in later)
-            filled = any(float(b.high) >= zone["high"] for b in later)
-        zone.update(
+            deepest = max((float(bar.high) for bar in later), default=zone_low)
+            fill_ratio = min(1.0, max(0.0, (deepest - zone_low) / width))
+            invalidated = any(float(bar.close) > zone_high for bar in later)
+        status = "invalidated" if invalidated else "filled" if fill_ratio >= 1.0 else "mitigated" if fill_ratio > 0 else "open"
+        zones.append(
             {
+                "type": zone_type,
+                "low": zone_low,
+                "high": zone_high,
                 "created_at": to_utc(bars[i].ts).isoformat(),
-                "status": "filled" if filled else "mitigated" if penetrated else "open",
+                "status": status,
+                "fill_ratio": round(fill_ratio, 6),
+                "touches": touches,
+                "age_bars": len(bars) - i - 1,
+                "size_atr": width / atr if atr and atr > 0 else None,
             }
         )
-        zones.append(zone)
     return zones[-max_zones:]
 
-
-def _candle_patterns(bars: Sequence[Bar]) -> list[str]:
+def _candle_patterns(bars: Sequence[Bar], atr: float | None) -> tuple[list[str], dict[str, float | str | None]]:
     if not bars:
-        return []
+        return [], {}
     current = bars[-1]
     o, h, lo, c = map(float, (current.open, current.high, current.low, current.close))
-    body, upper, lower, span = abs(c - o), h - max(o, c), min(o, c) - lo, h - lo
+    body, upper, lower, span = abs(c - o), h - max(o, c), min(o, c) - lo, max(h - lo, 1e-12)
+    close_location = min(1.0, max(0.0, (c - lo) / span))
+    body_ratio = body / span
+    upper_ratio, lower_ratio = upper / span, lower / span
     patterns = []
-    if span > 0 and body / span <= 0.1:
+    if body_ratio <= 0.1:
         patterns.append("doji")
     if body > 0 and lower >= 2 * body and lower > upper:
-        patterns.append("bullish_pin_bar")
+        patterns.extend(["bullish_pin_bar", "bullish_rejection"])
     if body > 0 and upper >= 2 * body and upper > lower:
-        patterns.append("bearish_pin_bar")
+        patterns.extend(["bearish_pin_bar", "bearish_rejection"])
+    if atr and atr > 0 and body / atr >= 1.0 and body_ratio >= 0.7:
+        patterns.append("strong_momentum_bullish" if c > o else "strong_momentum_bearish")
     if len(bars) >= 2:
         previous = bars[-2]
-        po, pc = float(previous.open), float(previous.close)
+        po, ph, pl, pc = map(float, (previous.open, previous.high, previous.low, previous.close))
         if po > pc and c > o and o <= pc and c >= po and body > abs(pc - po):
             patterns.append("bullish_engulfing")
         if po < pc and c < o and o >= pc and c <= po and body > abs(pc - po):
             patterns.append("bearish_engulfing")
-        if h <= float(previous.high) and lo >= float(previous.low):
+        if h <= ph and lo >= pl:
             patterns.append("inside_bar")
-    return patterns
-
+        if h > ph and lo < pl:
+            patterns.append("outside_bar")
+    metrics: dict[str, float | str | None] = {
+        "direction": "bullish" if c > o else "bearish" if c < o else "neutral",
+        "body_to_range": round(body_ratio, 6),
+        "upper_wick_to_range": round(upper_ratio, 6),
+        "lower_wick_to_range": round(lower_ratio, 6),
+        "close_location": round(close_location, 6),
+        "body_atr": body / atr if atr and atr > 0 else None,
+    }
+    return patterns, metrics
 
 def _order_block(
     bars: Sequence[Bar],
@@ -247,7 +333,8 @@ def _order_block(
     if atr is None or atr <= 0 or len(bars) < 3 or latest_break is None:
         return None
     last = bars[-1]
-    if abs(float(last.close) - float(last.open)) < config.displacement_atr_multiple * atr:
+    displacement = abs(float(last.close) - float(last.open)) / atr
+    if displacement < config.displacement_atr_multiple:
         return None
     break_type = str(latest_break["type"])
     if break_type.startswith("bullish_"):
@@ -260,15 +347,31 @@ def _order_block(
         candidate = bars[index]
         bullish = float(candidate.close) > float(candidate.open)
         if (direction == "demand" and not bullish) or (direction == "supply" and bullish):
+            zone_low, zone_high = float(candidate.low), float(candidate.high)
+            later = bars[index + 1 :]
+            touches = sum(
+                1
+                for bar in later
+                if float(bar.low) <= zone_high and float(bar.high) >= zone_low
+            )
+            invalidated = any(
+                float(bar.close) < zone_low if direction == "demand" else float(bar.close) > zone_high
+                for bar in later
+            )
+            status = "invalidated" if invalidated else "mitigated" if touches else "open"
             return {
                 "type": direction,
-                "low": float(candidate.low),
-                "high": float(candidate.high),
+                "low": zone_low,
+                "high": zone_high,
                 "source_bar_at": to_utc(candidate.ts).isoformat(),
                 "confirmed_at": to_utc(last.ts).isoformat(),
+                "break_type": break_type,
+                "displacement_atr": round(displacement, 6),
+                "touches": touches,
+                "age_bars": len(bars) - index - 1,
+                "status": status,
             }
     return None
-
 
 def analyze_price_action(
     bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
@@ -282,8 +385,9 @@ def analyze_price_action(
     swings = _swings(visible, cfg.swing_left, cfg.swing_right)
     structure = _structure(swings)
     atr = _atr(visible, cfg.atr_period)
-    latest_break = _latest_break(visible, swings, structure["trend"])
+    latest_break = _latest_break(visible, swings, structure["trend"], atr)
     order_block = _order_block(visible, atr, cfg, latest_break)
+    candle_patterns, candle_metrics = _candle_patterns(visible, atr)
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
         "as_of": to_utc(as_of).isoformat(),
@@ -292,16 +396,22 @@ def analyze_price_action(
         "last_bar_at": to_utc(visible[-1].ts).isoformat(),
         "structure": structure,
         "latest_break": latest_break,
-        "liquidity_sweeps": _liquidity_sweeps(visible, cfg.liquidity_lookback),
+        "liquidity_sweeps": _liquidity_sweeps(visible, cfg.liquidity_lookback, atr),
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
-        "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones),
+        "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones, atr),
         "order_block": order_block,
         "supply_demand_zones": [order_block] if order_block is not None else [],
-        "candle_patterns": _candle_patterns(visible),
+        "candle_patterns": candle_patterns,
+        "candle_metrics": candle_metrics,
+        "scoring": {
+            "available": False,
+            "reason": "feature weights require out-of-sample calibration",
+        },
         "atr": atr,
         "provenance": {
             "bar_timestamp_semantics": "candle_close_time",
             "future_bars_excluded": True,
+            "closed_bars_only": True,
             "swing_confirmation_bars": cfg.swing_right,
         },
     }
