@@ -176,6 +176,7 @@ def test_analysis_produces_structured_output_for_each_market(
         AgentName.MACRO.value,
         AgentName.NEWS.value,
         AgentName.PRICE_ACTION.value,
+        AgentName.SESSION.value,
         AgentName.SENTIMENT.value,
         AgentName.CORRELATION.value,
     }
@@ -185,6 +186,10 @@ def test_analysis_produces_structured_output_for_each_market(
     assert report.messages[AgentName.MACRO.value].status is AgentStatus.OK
     assert report.messages[AgentName.NEWS.value].status is AgentStatus.OK
     assert report.messages[AgentName.SENTIMENT.value].status is AgentStatus.OK
+    session = report.messages[AgentName.SESSION.value]
+    assert session.status is AgentStatus.OK
+    assert session.payload["directional_vote_input"] is False
+    assert session.payload["provenance"]["future_bars_excluded"] is True
     price_action = report.messages[AgentName.PRICE_ACTION.value]
     assert price_action.status is AgentStatus.OK
     assert price_action.payload["directional_vote_input"] is False
@@ -253,6 +258,7 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.NEWS.value, "ok"),
         (AgentName.PRICE_ACTION.value, "ok"),
+        (AgentName.SESSION.value, "ok"),
         (AgentName.SENTIMENT.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]

@@ -1,0 +1,82 @@
+"""Session and ADR Agent: time-zone-aware session context, not a directional vote."""
+from __future__ import annotations
+
+from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import AgentMessage, EvidenceRef
+from aat_data.sessions import SessionConfig, analyze_sessions
+
+from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
+
+AGENT_VERSION = "1.0.0"
+MIN_BARS = 24
+LOOKBACK_BARS = 520
+
+
+class SessionAgent:
+    name = AgentName.SESSION.value
+    version = AGENT_VERSION
+
+    def __call__(self, ctx: AgentContext) -> AgentMessage:
+        if ctx.gateway is None:
+            return degraded_message(
+                agent=AgentName.SESSION,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason="no data source",
+                horizon="intraday",
+            )
+        bars = load_bars(ctx, count=LOOKBACK_BARS)
+        if len(bars) < MIN_BARS:
+            return degraded_message(
+                agent=AgentName.SESSION,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason=f"insufficient history: {len(bars)} bars (need {MIN_BARS})",
+                horizon="intraday",
+            )
+        try:
+            payload = analyze_sessions(
+                bars,
+                as_of=ctx.as_of,
+                config=SessionConfig(),
+                include_intraday_sessions=ctx.timeframe != "1d",
+            )
+        except (TypeError, ValueError) as exc:
+            return degraded_message(
+                agent=AgentName.SESSION,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason=f"session analysis unavailable: {exc}",
+                horizon="intraday",
+            )
+        adr_samples = int(payload["adr_samples"])
+        session_count = len(payload["active_sessions"])
+        confidence = min(0.95, 0.4 + min(adr_samples, 14) * 0.025 + min(session_count, 3) * 0.05)
+        last_ts = bars[-1].ts
+        evidence = [
+            EvidenceRef(
+                kind="bar_window",
+                ref=f"{ctx.instrument_id}:{ctx.timeframe}:{payload['window_start']}..{payload['last_bar_at']}",
+                published_at=last_ts,
+                note=f"{len(bars)} closed bars; timezone-aware session and ADR context",
+            )
+        ]
+        return agent_message(
+            agent=AgentName.SESSION,
+            version=AGENT_VERSION,
+            ctx=ctx,
+            status=AgentStatus.OK,
+            confidence=round(confidence, 4),
+            horizon="intraday" if ctx.timeframe != "1d" else "days",
+            payload={
+                **payload,
+                "directional_vote_input": False,
+                "confidence_semantics": "feature_completeness_only",
+            },
+            evidence=evidence,
+            rationale=(
+                f"active_sessions={','.join(payload['active_sessions']) or 'none'}; "
+                f"adr_samples={adr_samples}"
+            ),
+            model_ref="session_engine:1.0.0",
+        )

@@ -141,6 +141,7 @@ class AgentName(StrEnum):
     FUNDAMENTAL = "fundamental_agent"
     TECHNICAL = "technical_agent"
     PRICE_ACTION = "price_action_agent"
+    SESSION = "session_agent"
     DIRECTION_MODEL = "direction_model_agent"
     NEWS = "news_agent"
     SENTIMENT = "sentiment_agent"

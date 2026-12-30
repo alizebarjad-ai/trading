@@ -315,6 +315,23 @@ def _chief_message(
                 "candle_patterns": price_action.payload.get("candle_patterns", []),
                 "directional_vote_input": False,
             }
+        session = results.get(AgentName.SESSION.value)
+        if session is not None and session.status is AgentStatus.OK:
+            payload["sessions"] = {
+                "schema_version": session.payload.get("schema_version"),
+                "current_trading_day": session.payload.get("current_trading_day"),
+                "active_sessions": session.payload.get("active_sessions", []),
+                "session_overlaps": session.payload.get("session_overlaps", {}),
+                "session_levels": session.payload.get("session_levels", {}),
+                "current_day_range": session.payload.get("current_day_range"),
+                "previous_day": session.payload.get("previous_day"),
+                "adr": session.payload.get("adr"),
+                "adr_samples": session.payload.get("adr_samples", 0),
+                "adr_consumed_fraction": session.payload.get("adr_consumed_fraction"),
+                "remaining_adr": session.payload.get("remaining_adr"),
+                "session_detail_available": session.payload.get("session_detail_available", False),
+                "directional_vote_input": False,
+            }
         sentiment = results.get(AgentName.SENTIMENT.value)
         if sentiment is not None and sentiment.status is AgentStatus.OK:
             payload["sentiment"] = {
@@ -450,12 +467,14 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     from aat_intel.agents.news import NewsAgent
     from aat_intel.agents.price_action import PriceActionAgent
     from aat_intel.agents.regime import MarketRegimeAgent
+    from aat_intel.agents.session import SessionAgent
     from aat_intel.agents.sentiment import SentimentAgent
     from aat_intel.agents.technical import TechnicalAgent
 
     agents: list[AgentCallable] = [
         TechnicalAgent(),
         PriceActionAgent(),
+        SessionAgent(),
         MarketRegimeAgent(),
         DirectionModelAgent(),
         MacroAgent(),
