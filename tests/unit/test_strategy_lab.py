@@ -1042,6 +1042,7 @@ def test_research_uses_explicit_market_context_costs_for_gold() -> None:
         max_fx_age=timedelta(days=3),
     )
     assert _resolve_research_cost_model("gold", ("XAU-USD",), context) is model
+    assert spec_from_family("gold_trend", "trend_following", "gold").asset_class == "gold"
 
 
 def test_forex_research_still_requires_explicit_market_context() -> None:
