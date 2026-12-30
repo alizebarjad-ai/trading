@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 from uuid import uuid4
 
@@ -49,6 +50,72 @@ def _evaluate(**overrides: Any) -> Evaluation:
     }
     args.update(overrides)
     return evaluate_backtest_entry(**args)
+
+
+def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> None:
+    from types import SimpleNamespace
+
+    import aat_strategy_lab.risk_adapter as adapter
+
+    captured: dict[str, Any] = {}
+
+    def capture(_intent: Any, _policy: Any, context: Any) -> Any:
+        captured["instrument"] = context.instrument
+        return SimpleNamespace(approved_quantity=None)
+
+    monkeypatch.setattr(adapter, "evaluate_rules", capture)
+    forex = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100000,
+        lot_step=0.01,
+    )
+    spec = adapter.InstrumentMarketSpec(
+        symbol="EUR-USD",
+        venue="forexer",
+        quote_currency="USD",
+        contract_size=100000,
+        tick_size=0.00001,
+        min_notional=250.0,
+        volume_step=0.01,
+    )
+    _evaluate(cost_model=forex, instrument_spec=spec)
+    instrument = captured["instrument"]
+    assert instrument.contract_size == Decimal("100000")
+    assert instrument.tick_size == Decimal("0.00001")
+    assert instrument.lot_step == Decimal("0.01")
+    assert instrument.min_notional == Decimal("250.0")
+
+
+def test_backtest_risk_kernel_rejects_broker_spec_cost_model_mismatch() -> None:
+    import pytest
+    from aat_strategy_lab.market_context import InstrumentMarketSpec
+
+    forex = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100000,
+        lot_step=0.01,
+    )
+    spec = InstrumentMarketSpec(
+        symbol="EUR-USD",
+        venue="forexer",
+        quote_currency="USD",
+        contract_size=1000,
+        tick_size=0.00001,
+        min_notional=0.0,
+        volume_step=0.01,
+    )
+    with pytest.raises(ValueError, match="contract_size conflicts"):
+        _evaluate(cost_model=forex, instrument_spec=spec)
 
 
 def test_backtest_risk_kernel_enforces_hard_per_trade_risk_floor() -> None:

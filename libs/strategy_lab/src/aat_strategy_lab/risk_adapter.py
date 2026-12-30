@@ -7,6 +7,7 @@ touch persistence, broker adapters, or live execution.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -19,6 +20,7 @@ from aat_risk.policy import DEFAULT_ALLOWED_FAMILIES_BY_REGIME, RiskPolicy
 from aat_risk.rules import Evaluation, evaluate_rules
 
 from aat_strategy_lab.costs import CostModel
+from aat_strategy_lab.market_context import InstrumentMarketSpec
 
 
 def _stable_uuid(value: str) -> UUID:
@@ -48,6 +50,7 @@ def evaluate_backtest_entry(
     fx_rate: float,
     open_positions: list[dict[str, Any]],
     allowed_symbols: tuple[str, ...],
+    instrument_spec: InstrumentMarketSpec | None = None,
 ) -> Evaluation:
     """Run the same R001-R020 policy pipeline used by the execution risk service."""
     selected_family = family or str(params.get("strategy_family", "mean_reversion"))
@@ -72,15 +75,48 @@ def evaluate_backtest_entry(
     instrument_uuid = uuid5(NAMESPACE_URL, f"aat-instrument:{symbol}")
     entry_price = Decimal(str(signal["entry_price"]))
     stop_price = Decimal(str(signal["stop_price"]))
+    if instrument_spec is not None:
+        if instrument_spec.symbol.strip().upper() != symbol.strip().upper():
+            raise ValueError("risk instrument specification symbol mismatch")
+        if instrument_spec.venue.strip().lower() != cost_model.venue.strip().lower():
+            raise ValueError("risk instrument specification venue mismatch")
+        if (
+            instrument_spec.contract_size is None
+            or instrument_spec.contract_size <= 0
+            or instrument_spec.tick_size is None
+            or instrument_spec.tick_size <= 0
+            or instrument_spec.volume_step is None
+            or instrument_spec.volume_step <= 0
+        ):
+            raise ValueError(
+                "risk instrument specification requires positive contract_size, tick_size and volume_step"
+            )
+        if not math.isclose(
+            float(instrument_spec.contract_size), cost_model.contract_size, rel_tol=1e-9, abs_tol=1e-12
+        ):
+            raise ValueError("risk instrument contract_size conflicts with cost model")
+        if not math.isclose(
+            float(instrument_spec.volume_step), cost_model.lot_step, rel_tol=1e-9, abs_tol=1e-12
+        ):
+            raise ValueError("risk instrument volume_step conflicts with cost model lot_step")
+        contract_size = Decimal(str(instrument_spec.contract_size))
+        tick_size = Decimal(str(instrument_spec.tick_size))
+        lot_step = Decimal(str(instrument_spec.volume_step))
+        min_notional = Decimal(str(instrument_spec.min_notional))
+    else:
+        contract_size = Decimal(str(cost_model.contract_size))
+        tick_size = Decimal("0.00000001")
+        lot_step = Decimal(str(cost_model.lot_step))
+        min_notional = Decimal("0")
     spread = max(Decimal(str(cost_model.spread_bps)), Decimal("0.000001"))
     half_spread = entry_price * spread / Decimal("20000")
     instrument = InstrumentInfo(
         symbol=symbol,
         asset_class=cost_model.asset_class,
-        contract_size=Decimal(str(cost_model.contract_size)),
-        tick_size=Decimal("0.00000001"),
-        lot_step=Decimal(str(cost_model.lot_step)),
-        min_notional=Decimal("0"),
+        contract_size=contract_size,
+        tick_size=tick_size,
+        lot_step=lot_step,
+        min_notional=min_notional,
         tradable=True,
         spread_bps=spread,
         bid=entry_price - half_spread,
