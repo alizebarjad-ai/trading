@@ -10,6 +10,7 @@ from aat_strategy_lab.blocks import PARAM_RANGES
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.engine import run_backtest
 from aat_strategy_lab.generator import validate_params
+from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def _perturb(template: str, params: dict[str, Any], name: str, delta: float) -> dict[str, Any] | None:
@@ -46,8 +47,16 @@ def run_sensitivity(
     base_expectancy: float,
     initial_equity: float = 10000.0,
     max_drop: float = 0.5,
+    market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
-    base = run_backtest(bars_by_symbol, source, base_params, cost_model, initial_equity=initial_equity)
+    base = run_backtest(
+        bars_by_symbol,
+        source,
+        base_params,
+        cost_model,
+        initial_equity=initial_equity,
+        market_context=market_context,
+    )
     base_exp = float(base.metrics["expectancy"]) if base_expectancy == 0.0 else base_expectancy
     variations: list[dict[str, Any]] = []
     all_positive = True
@@ -59,7 +68,12 @@ def run_sensitivity(
             if trial_params is None:
                 continue
             result = run_backtest(
-                bars_by_symbol, source, trial_params, cost_model, initial_equity=initial_equity
+                bars_by_symbol,
+                source,
+                trial_params,
+                cost_model,
+                initial_equity=initial_equity,
+                market_context=market_context,
             )
             exp = float(result.metrics["expectancy"])
             positive = exp > 0

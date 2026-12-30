@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
+from aat_data.gateway import FXRateObservation, Instrument
 from aat_strategy_lab.costs import (
     CostModel,
     CostModelError,
@@ -27,6 +28,11 @@ from aat_strategy_lab.generator import (
     spec_from_family,
     validate_params,
     write_artifact,
+)
+from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
+from aat_strategy_lab.market_context_factory import (
+    MarketContextConfigError,
+    build_market_context_from_gateway,
 )
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
@@ -153,7 +159,7 @@ def test_position_sizing_includes_contract_size_and_cost_buffer() -> None:
     assert all(with_cost_entries[ts] <= no_cost_entries[ts] for ts in common)
 
 
-def test_forex_backtest_requires_explicit_fx_conversion() -> None:
+def test_forex_backtest_requires_point_in_time_market_context() -> None:
     bars = make_bars(80)
     source, params, _ = breakout_source()
     forex_cost = CostModel(
@@ -164,8 +170,16 @@ def test_forex_backtest_requires_explicit_fx_conversion() -> None:
         slippage_base_bps=0.0,
         slippage_k_sqrt=0.0,
     )
-    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
         run_backtest({"EUR-USD": bars}, source, params, forex_cost)
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest(
+            {"EUR-USD": bars},
+            source,
+            params,
+            forex_cost,
+            fx_rate=1.0,
+        )
 
 
 def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
@@ -208,7 +222,7 @@ def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
     assert simultaneous[1].qty < simultaneous[0].qty
 
 
-def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
+def test_multi_symbol_forex_backtest_rejects_static_fx_rates() -> None:
     bars = make_bars(100)
     source, params, _ = breakout_source()
     forex_cost = CostModel(
@@ -219,10 +233,21 @@ def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
         slippage_base_bps=0.0,
         slippage_k_sqrt=0.0,
     )
-    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
-        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
-    with pytest.raises(ValueError, match="missing quote-to-account FX rate"):
-        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0})
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest(
+            {"EUR-USD": bars, "GBP-USD": bars},
+            source,
+            params,
+            forex_cost,
+        )
+    with pytest.raises(ValueError, match="point-in-time BacktestMarketContext"):
+        run_backtest(
+            {"EUR-USD": bars, "GBP-USD": bars},
+            source,
+            params,
+            forex_cost,
+            fx_rate={"EUR-USD": 1.0, "GBP-USD": 1.0},
+        )
 
 
 def test_stress_cost_model_preserves_instrument_specifications() -> None:
@@ -662,7 +687,329 @@ def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
     )
     models = {("forexer", "EURUSD"): model}
     assert resolve_instrument_cost_model(models, venue="Forexer", symbol="eurusd") is model
+    # Lookup normalizes both the requested pair and the configured mapping keys.
+    lowercase_key_models = {(" FOREXer ", " eurusd "): model}
+    assert resolve_instrument_cost_model(lowercase_key_models, venue="forexer", symbol="EURUSD") is model
+    with pytest.raises(CostModelError, match="multiple cost models"):
+        resolve_instrument_cost_model(
+            {("forexer", "EURUSD"): model, (" FOREXER ", " eurusd "): model},
+            venue="forexer",
+            symbol="EURUSD",
+        )
     with pytest.raises(CostModelError):
         resolve_instrument_cost_model(models, venue="yahoo", symbol="EURUSD")
     with pytest.raises(CostModelError):
         resolve_instrument_cost_model(models, venue="forexer", symbol="GBPUSD")
+
+
+def test_backtest_market_context_resolves_symbol_costs_and_point_in_time_fx() -> None:
+    first = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    second = first + timedelta(hours=1)
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.2,
+        commission_bps=0.3,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
+    context = BacktestMarketContext(
+        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="forexer", quote_currency="JPY")},
+        cost_models={("forexer", "eurjpy"): model},
+        fx_book=HistoricalFXBook(
+            [
+                FXRatePoint("USD", "JPY", 150.0, first, first),
+                FXRatePoint("USD", "JPY", 160.0, second, second),
+            ]
+        ),
+        account_currency="USD",
+        max_fx_age=timedelta(hours=2),
+    )
+
+    assert context.cost_for("EURJPY") is model
+    assert context.fx_rate_for("EURJPY", as_of=first) == pytest.approx(1.0 / 150.0)
+    assert context.fx_rate_for("EURJPY", as_of=second) == pytest.approx(1.0 / 160.0)
+
+
+def test_backtest_market_context_fails_closed_for_missing_cost_or_stale_fx() -> None:
+    instant = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    context = BacktestMarketContext(
+        instruments={"EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="Forexer", quote_currency="JPY")},
+        cost_models={("forexer", "eurjpy"): model},
+        fx_book=HistoricalFXBook([FXRatePoint("USD", "JPY", 150.0, instant - timedelta(hours=3), instant)]),
+        account_currency="USD",
+        max_fx_age=timedelta(minutes=30),
+    )
+    with pytest.raises(FXConversionError):
+        context.fx_rate_for("EURJPY", as_of=instant)
+
+    missing_cost = BacktestMarketContext(
+        instruments=context.instruments,
+        cost_models={},
+        fx_book=context.fx_book,
+        account_currency="USD",
+        max_fx_age=timedelta(minutes=30),
+    )
+    with pytest.raises(CostModelError):
+        missing_cost.cost_for("EURJPY")
+
+
+def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol_costs() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    change_ts = bars[180].ts
+    second_model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=4.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
+    context = BacktestMarketContext(
+        instruments={
+            "EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="test", quote_currency="JPY"),
+            "GBPJPY": InstrumentMarketSpec(symbol="GBPJPY", venue="test", quote_currency="JPY"),
+        },
+        cost_models={("test", "EURJPY"): model, ("test", "GBPJPY"): second_model},
+        fx_book=HistoricalFXBook(
+            [
+                FXRatePoint("USD", "JPY", 150.0, bars[0].ts, bars[0].ts),
+                FXRatePoint("USD", "JPY", 160.0, change_ts, change_ts),
+            ]
+        ),
+        account_currency="USD",
+        max_fx_age=timedelta(days=400),
+    )
+    result = run_backtest(
+        {"EURJPY": bars, "GBPJPY": bars},
+        source,
+        params,
+        model,
+        market_context=context,
+    )
+    assert result.trades
+    assert result.cost_model["per_symbol"]["EURJPY"]["spread_bps"] == 0.0
+    assert result.cost_model["per_symbol"]["GBPJPY"]["spread_bps"] == 4.0
+    for trade in result.trades:
+        entry_fx = context.fx_rate_for(trade.symbol, as_of=trade.entry_ts)
+        exit_fx = context.fx_rate_for(trade.symbol, as_of=trade.exit_ts)
+        quote_pnl = (
+            trade.qty * (trade.exit_price - trade.entry_price)
+            if trade.side == "long"
+            else trade.qty * (trade.entry_price - trade.exit_price)
+        )
+        assert trade.fx_rate == pytest.approx(entry_fx)
+        assert trade.pnl == pytest.approx(quote_pnl * exit_fx)
+
+
+def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history() -> None:
+    instant = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    instrument = Instrument(
+        instrument_id="fx-usdjpy",
+        symbol="USD-JPY",
+        asset_class="forex",
+        venue="yahoo",
+        venue_symbol="USDJPY=X",
+        tick_size=Decimal("0.001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("0"),
+        base_ccy="USD",
+        quote_ccy="JPY",
+    )
+    observation = FXRateObservation(
+        base_currency="USD",
+        quote_currency="JPY",
+        rate=150.0,
+        timestamp=instant - timedelta(hours=1),
+        received_at=instant - timedelta(minutes=55),
+        symbol="USD-JPY",
+        venue="yahoo",
+    )
+
+    class FakeGateway:
+        def __init__(self) -> None:
+            self.requested_venues: list[str] = []
+
+        def list_instruments(self) -> list[Instrument]:
+            return [instrument]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[FXRateObservation]:
+            self.requested_venues.append(str(kwargs["venue"]))
+            return [observation] if kwargs["venue"] == "yahoo" else []
+
+        def get_bars(self, **kwargs: Any) -> list[Bar]:
+            return [
+                Bar(
+                    ts=instant,
+                    open=Decimal("150"),
+                    high=Decimal("151"),
+                    low=Decimal("149"),
+                    close=Decimal("150"),
+                    volume=Decimal("1000"),
+                )
+            ]
+
+    gateway = FakeGateway()
+    context = build_market_context_from_gateway(
+        gateway,  # type: ignore[arg-type]
+        symbols=("USD-JPY",),
+        timeframe="1h",
+        as_of=instant,
+        config={
+            "account_currency": "USD",
+            "max_fx_age_seconds": 7200,
+            "fx_timeframe": "1h",
+            "fx_venues": ["yahoo"],
+            "cost_models": [
+                {
+                    "venue": "yahoo",
+                    "symbol": "USD-JPY",
+                    "model": {
+                        "venue": "yahoo",
+                        "asset_class": "forex",
+                        "spread_bps": 0.0,
+                        "commission_bps": 0.0,
+                        "slippage_base_bps": 0.0,
+                        "slippage_k_sqrt": 0.0,
+                        "min_volume": 0.01,
+                        "max_volume": 100.0,
+                    },
+                }
+            ],
+        },
+    )
+    assert gateway.requested_venues == ["yahoo"]
+    assert context.cost_for("USD-JPY").venue == "yahoo"
+    assert context.cost_for("USD-JPY").contract_size == 1.0
+    assert context.cost_for("USD-JPY").lot_step == 0.01
+    assert context.cost_for("USD-JPY").base_currency == "USD"
+    assert context.cost_for("USD-JPY").quote_currency == "JPY"
+    assert context.cost_for("USD-JPY").account_currency == "USD"
+    assert context.cost_for("USD-JPY").min_volume == 0.01
+    assert context.fx_rate_for("USD-JPY", as_of=instant) == pytest.approx(1 / 150.0)
+
+
+def test_market_context_factory_rejects_missing_per_symbol_cost_model() -> None:
+    instant = datetime(2026, 12, 25, 12, 0, tzinfo=UTC)
+    instrument = Instrument(
+        instrument_id="fx-usdjpy",
+        symbol="USD-JPY",
+        asset_class="forex",
+        venue="yahoo",
+        venue_symbol="USDJPY=X",
+        tick_size=Decimal("0.001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("0"),
+        base_ccy="USD",
+        quote_ccy="JPY",
+    )
+
+    class FakeGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return [instrument]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[FXRateObservation]:
+            return []
+
+    with pytest.raises(MarketContextConfigError, match="missing explicit cost model"):
+        build_market_context_from_gateway(
+            FakeGateway(),  # type: ignore[arg-type]
+            symbols=("USD-JPY",),
+            timeframe="1h",
+            as_of=instant,
+            config={
+                "account_currency": "USD",
+                "max_fx_age_seconds": 7200,
+                "fx_venues": ["yahoo"],
+                "cost_models": [],
+            },
+        )
+
+
+def test_market_context_factory_selects_forexer_instrument_when_symbol_exists_on_multiple_venues() -> None:
+    instant = datetime(2026, 12, 29, 12, 0, tzinfo=UTC)
+    yahoo = Instrument(
+        instrument_id="yahoo-eurusd",
+        symbol="EUR-USD",
+        asset_class="forex",
+        venue="yahoo",
+        venue_symbol="EURUSD=X",
+        tick_size=Decimal("0.0001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("0"),
+        base_ccy="EUR",
+        quote_ccy="USD",
+    )
+    forexer = Instrument(
+        instrument_id="forexer-eurusd",
+        symbol="EUR-USD",
+        asset_class="forex",
+        venue="forexer",
+        venue_symbol="EURUSD",
+        tick_size=Decimal("0.00001"),
+        lot_step=Decimal("0.01"),
+        contract_size=Decimal("100000"),
+        min_notional=Decimal("0"),
+        base_ccy="EUR",
+        quote_ccy="USD",
+    )
+
+    class FakeGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return [yahoo, forexer]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[FXRateObservation]:
+            return []
+
+    context = build_market_context_from_gateway(
+        FakeGateway(),  # type: ignore[arg-type]
+        symbols=("EUR-USD",),
+        timeframe="1h",
+        as_of=instant,
+        config={
+            "account_currency": "USD",
+            "max_fx_age_seconds": 7200,
+            "fx_venues": ["yahoo"],
+            "cost_models": [
+                {
+                    "venue": "forexer",
+                    "symbol": "EUR-USD",
+                    "model": {
+                        "venue": "forexer",
+                        "asset_class": "forex",
+                        "spread_bps": 1.0,
+                        "commission_bps": 0.0,
+                        "slippage_base_bps": 0.0,
+                        "slippage_k_sqrt": 0.0,
+                        "min_volume": 0.01,
+                        "max_volume": 50.0,
+                    },
+                }
+            ],
+        },
+    )
+
+    assert context.instruments["EUR-USD"].venue == "forexer"
+    assert context.cost_for("EUR-USD").venue == "forexer"
+    assert context.cost_for("EUR-USD").contract_size == 100000.0
+    assert context.cost_for("EUR-USD").lot_step == 0.01
