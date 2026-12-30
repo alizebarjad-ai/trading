@@ -98,8 +98,13 @@ def test_backtest_risk_kernel_rejects_broker_spec_cost_model_mismatch() -> None:
         slippage_base_bps=0.0, slippage_k_sqrt=0.0, contract_size=100000, lot_step=0.01,
     )
     spec = InstrumentMarketSpec(
-        symbol="EUR-USD", venue="forexer", quote_currency="USD", contract_size=1000,
-        tick_size=0.00001, min_notional=0.0, volume_step=0.01,
+        symbol="EUR-USD",
+        venue="forexer",
+        quote_currency="USD",
+        contract_size=1000,
+        tick_size=0.00001,
+        min_notional=0.0,
+        volume_step=0.01,
     )
     with pytest.raises(ValueError, match="contract_size conflicts"):
         _evaluate(cost_model=forex, instrument_spec=spec)
