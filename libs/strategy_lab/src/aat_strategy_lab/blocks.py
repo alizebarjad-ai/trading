@@ -17,6 +17,7 @@ ALLOWED_FAMILIES = (
     "asia_range_breakout",
     "price_action",
     "session_adr",
+    "adx_trend",
 )
 ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto", "gold")
 ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
@@ -34,6 +35,7 @@ ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
     ),
     "session_adr": ("session_levels", "adr_consumed", "session_overlap", "atr_stop", "time_stop"),
     "mean_reversion": ("rsi_reversion", "sma_filter", "atr_stop", "time_stop"),
+    "adx_trend": ("adx", "directional_movement", "atr_stop", "time_stop"),
 }
 
 PARAM_RANGES: dict[str, dict[str, Any]] = {
@@ -83,6 +85,15 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
         "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.002},
     },
+    "adx_trend": {
+        "adx_period": {"type": "int", "low": 7, "high": 30, "default": 14, "step": 1},
+        "adx_threshold": {"type": "float", "low": 15.0, "high": 40.0, "default": 25.0, "step": 1.0},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 1.0, "high": 4.0, "default": 2.0, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 3.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 5, "high": 60, "default": 30, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
     "mean_reversion": {
         "rsi_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
         "oversold": {"type": "float", "low": 15.0, "high": 40.0, "default": 30.0, "step": 1.0},
@@ -104,6 +115,7 @@ FAMILY_TO_TEMPLATE = {
     "asia_range_breakout": "asia_range",
     "price_action": "price_action",
     "session_adr": "session_adr",
+    "adx_trend": "adx_trend",
 }
 
 
