@@ -564,7 +564,6 @@ def sync_calendar(engine: Engine, *, get: HttpGet = http_get, now: datetime | No
     return _persist_events(engine, parse_fomc_calendar(body), now_utc)
 
 
-
 ECB_URL = "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
 BOE_URL = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
 
@@ -606,7 +605,11 @@ def parse_ecb_calendar(
                 timezone="Europe/Frankfurt",
                 time_precision="date",
                 reference_period=day.strftime("%Y-%m"),
-                related_indicators=["deposit_facility_rate", "main_refinancing_rate", "marginal_lending_rate"],
+                related_indicators=[
+                    "deposit_facility_rate",
+                    "main_refinancing_rate",
+                    "marginal_lending_rate",
+                ],
             )
         )
     unique = {event["event_key"]: event for event in events}
