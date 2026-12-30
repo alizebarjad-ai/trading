@@ -23,8 +23,8 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration; verify evidence references and causal structure features |
 | Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
-| ADX / Directional Movement | no ADX implementation found in `aat_data.features`, strategy blocks or generator templates | NOT_STARTED | implement causal +DI/-DI/ADX with warm-up/zero-range handling, tests and a parameterized trend-strength strategy family |
-| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (7 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR) | ADX is not a family/feature; London momentum and New York continuation exist only as helper signals, not generated strategy families |
+| ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI/backtest validation pending | validate indicator parity against an independent reference, then evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
+| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (8 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR, ADX trend) | London momentum and New York continuation exist only as helper signals, not generated strategy families |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab backtest and validation modules | INTEGRATED (FX/gold research configs, explicit data venue and broker venue, per-symbol cost models) | run evidence-backed Forexer/Bybit backtests; prove nonzero spread, commission, financing, slippage and point-in-time contract coverage |
 | Opportunity Engine | `opportunity_engine.py` | IMPLEMENTED (heuristic) | deterministic SHA-256 selection seed and content-derived IDs are now implemented; replace proxy risk/cost and use calibrated net EV |
@@ -43,7 +43,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 3. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
 4. Add dedicated Session and Price Action agents to the analysis graph, with evidence, timestamps, uncertainty and explicit degraded/abstain behavior.
 5. Complete OOF Meta-Learner training, calibration, registry, inference and promotion gates.
-6. Add ADX as a real indicator and trend-strength strategy family; promote London momentum and New York continuation helpers into explicit generated strategy families, then run each through the same cost-aware validation gates.
+6. ADX trend family has been added to the approved generator catalogue with Wilder-smoothed directional movement, configurable strength threshold and exits. Next: CI and independent indicator-parity validation, then cost-aware walk-forward evaluation; promote London momentum and New York continuation helpers into explicit generated families.
 7. Complete trade-outcome attribution, drift monitoring, retraining proposals and controlled promotion.
 8. Separately verify local migration 0020 and broker-spec import using a fresh backup if historical broker metadata is needed; this is not permission to re-extract bars or enable live trading.
 

@@ -72,6 +72,123 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
     return generate_strategy_code(spec), params, spec.template
 
 
+def test_adx_trend_family_generates_causal_directional_signals() -> None:
+    spec = spec_from_family("adx_trend_test", "adx_trend", "forex")
+    assert spec.template == "adx_trend"
+    assert spec.params["adx_period"] == 14
+    with pytest.raises(ValueError, match="outside"):
+        validate_params("adx_trend", {"adx_threshold": 45.0})
+
+    strategy = instantiate_strategy(generate_strategy_code(spec), {})
+    state: dict[str, Any] = {}
+    closes: list[float] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    signals: list[dict[str, Any]] = []
+    for index in range(50):
+        close = 100.0 + index
+        closes.append(close)
+        highs.append(close + 0.5)
+        lows.append(close - 0.5)
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "state": state,
+                "in_position": False,
+            }
+        )
+        if signal is not None:
+            signals.append(signal)
+
+    assert state["adx_ready"] is True
+    assert state["adx"] == pytest.approx(100.0)
+    assert state["plus_di"] > state["minus_di"]
+    assert signals
+    assert signals[-1]["direction"] == "long"
+    assert signals[-1]["rationale_code"] == "adx_trend_long"
+
+
+def test_adx_matches_independent_batch_wilder_reference() -> None:
+    period = 7
+    spec = spec_from_family("adx_reference", "adx_trend", "forex")
+    params = {**spec.params, "adx_period": period, "adx_threshold": 15.0}
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    state: dict[str, Any] = {}
+    closes: list[float] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    previous_close: float | None = None
+    previous_high: float | None = None
+    previous_low: float | None = None
+    true_ranges: list[float] = []
+    plus_moves: list[float] = []
+    minus_moves: list[float] = []
+    smoothed_tr = smoothed_plus = smoothed_minus = 0.0
+    dx_values: list[float] = []
+    reference_adx: float | None = None
+
+    for index in range(100):
+        close = 100.0 + 0.13 * index + 2.4 * math.sin(index / 4.1)
+        high = close + 0.7 + 0.15 * math.sin(index / 2.7)
+        low = close - 0.6 - 0.12 * math.cos(index / 3.3)
+        closes.append(close)
+        highs.append(high)
+        lows.append(low)
+        strategy.on_bar(
+            {
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "state": state,
+                "in_position": False,
+            }
+        )
+
+        if previous_close is not None and previous_high is not None and previous_low is not None:
+            up = high - previous_high
+            down = previous_low - low
+            plus_moves.append(up if up > down and up > 0.0 else 0.0)
+            minus_moves.append(down if down > up and down > 0.0 else 0.0)
+            true_ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
+
+            count = len(true_ranges)
+            if count == period:
+                smoothed_tr = sum(true_ranges)
+                smoothed_plus = sum(plus_moves)
+                smoothed_minus = sum(minus_moves)
+            elif count > period:
+                smoothed_tr += true_ranges[-1] - smoothed_tr / period
+                smoothed_plus += plus_moves[-1] - smoothed_plus / period
+                smoothed_minus += minus_moves[-1] - smoothed_minus / period
+
+            if count >= period and smoothed_tr > 0.0:
+                plus_di = 100.0 * smoothed_plus / smoothed_tr
+                minus_di = 100.0 * smoothed_minus / smoothed_tr
+                total = plus_di + minus_di
+                dx = 100.0 * abs(plus_di - minus_di) / total if total else 0.0
+                dx_values.append(dx)
+                if len(dx_values) == period:
+                    reference_adx = sum(dx_values) / period
+                elif len(dx_values) > period and reference_adx is not None:
+                    reference_adx += (dx - reference_adx) / period
+
+            if count >= period:
+                assert state["plus_di"] == pytest.approx(100.0 * smoothed_plus / smoothed_tr)
+                assert state["minus_di"] == pytest.approx(100.0 * smoothed_minus / smoothed_tr)
+            if reference_adx is not None:
+                assert state["adx_ready"] is True
+                assert state["adx"] == pytest.approx(reference_adx, abs=1e-10)
+
+        previous_close, previous_high, previous_low = close, high, low
+
+    assert reference_adx is not None
+    assert state["adx_ready"] is True
+
+
 def test_generator_is_deterministic_and_passes_ast_scan() -> None:
     spec = spec_from_family("det", "trend_following", "equity")
     code1 = generate_strategy_code(spec)
