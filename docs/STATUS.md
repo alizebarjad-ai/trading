@@ -229,7 +229,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 6. Forexer، Market Context و FX/Gold intelligence در شاخه‌های توسعه‌ای واگرا نیز کار دارند؛ ادغام کورکورانه ممنوع است. وضعیت main و شاخه‌های توسعه باید پیش از انتقال تغییرات دوباره مقایسه شود.
 
 محدودیت‌های باز:
-- Forexer data path و آداپتر MT5 در main باید با شاخه‌های موجود reconcile شوند.
+- مسیر داده Forexer، انتخاب مستقل Venue داده و بروکر، migration مشخصات و importer فقط‌خواندنی MT5 در main ادغام شده‌اند؛ آداپتر ارسال سفارش MT5 هنوز پیاده‌سازی/تأیید نشده است.
 - هزینه‌های واقعی spread/commission/swap/slippage باید از داده و قرارداد بروکر اثبات شوند.
 - FX/Gold fundamental coverage، OOF Meta-Learner، opportunity economics و trade learning loop نیازمند تکمیل‌اند.
 - هیچ بک‌تست تازه، تست دستی، انتقال داده یا فعال‌سازی Live در این ممیزی انجام نشده است.
@@ -243,6 +243,17 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 بررسی مستقیم کد main تأیید کرد که بخش مهمی از FX/Gold Macro Intelligence از قبل در main ادغام شده است: `aat_fred/cftc.py` دریافت CFTC Gold COT را پیاده می‌کند و `aat_intel/agents/macro.py` داده‌های CFTC را با فیلتر point-in-time به‌عنوان positioning context غیرجهت‌دار مصرف می‌کند. Macro Agent همچنین اختلاف نرخ کوتاه‌مدت FX و تغییرات ۲۰روزه real yields، broad USD و VIX برای طلا را محاسبه می‌کند. محدودیت‌های ثبت‌شده در `docs/09-fx-gold-fundamental-intelligence.md` همچنان پابرجاست: تقویم کامل CPI/NFP/GDP، منبع رسمی BOJ، جریان ETF طلا و داده ساختاریافته عرضه/تقاضا کامل نیستند. بنابراین شاخه واگرای FX/Gold نباید بدون مقایسه تغییرات منحصربه‌فرد با main ادغام شود.
 
 
-### مانع ادغام Migration مشخصات Forexer — 2026-12-30
+### رفع تعارض Migration مشخصات Forexer — 2026-12-30
 
-در main، migration با revision `0019_gold_asset_class` از `0018_idempotency_claims` منشعب شده است. شاخه `feat/forexer-broker-specs` نیز migration مستقلی با revision `0019_broker_instrument_specs` و همان down_revision دارد و constraint مربوط به gold را دوباره تغییر می‌دهد. این دو revision را نمی‌توان مستقیم با هم ادغام کرد. انتقال صحیح باید migration جدید `0020_broker_instrument_specs` با down_revision برابر `0019_gold_asset_class` بسازد و بخش تکراری تغییر constraint طلا را حذف کند. تا بررسی revision فعلی دیتابیس محلی و backup، هیچ migration اجرا نشود.
+تعارض دو revision شماره 0019 در PR #28 حل شد. migration نهایی `0020_broker_instrument_specs` با `down_revision = 0019_gold_asset_class` در main قرار دارد؛ بخش تکراری تغییر constraint طلا حذف شده است. این migration فقط جداول مشخصات و هزینه بروکر را اضافه می‌کند و هنوز روی `aat_dev` اجرا نشده است. importer گزارش MT5 نیز ادغام شده، اما نه اجرا شده و نه داده‌ای وارد پایگاه داده شده است. پیش از اجرا باید revision واقعی دیتابیس و backup بررسی شود.
+
+
+### وضعیت ادغام شاخه‌ها — 2026-12-30
+
+- PR #3، #4، #19، #22، #23 و #28 در main ادغام شده‌اند. این زنجیره شامل بک‌تست/Risk Kernel، تبدیل FX point-in-time، انتخاب Venue داده و بروکر، ممیزی تاریخچه، تنظیمات پژوهش Forexer و طلا، و مشخصات قراردادی Forexer است.
+- PR #22 ابزارهای inventory و ممیزی کیفیت تاریخچه را اضافه کرد؛ هیچ تاریخچه‌ای دوباره استخراج یا منتقل نشد.
+- PR #23 هفت خانواده پژوهش را با تنظیمات Forexer پوشش می‌دهد، اما spread/commission/swap همچنان باید با شواهد بروکر تأیید شوند. اجرای پژوهش یا بک‌تست محلی از این ادغام نتیجه نمی‌شود.
+- PR #28 migration شماره 0020، خواندن point-in-time مشخصات، importer گزارش MT5 و جداسازی `data_venues` از `instrument_venues` را اضافه کرد. migration و importer هنوز اجرا نشده‌اند.
+- ابزارهای فقط‌خواندنی export مشخصات MT5 و ثبت bid/ask در PR #30 در انتظار CI و ادغام‌اند.
+- شاخه قدیمی execution-safety به دلیل تکراری‌بودن اجزای اصلی و عقب‌بودن منطق walk-forward بسته شد؛ هیچ کد قدیمی آن به main بازگردانده نشد.
+- هیچ معامله زنده، migration محلی، import گزارش یا اجرای recorder انجام نشده است.
