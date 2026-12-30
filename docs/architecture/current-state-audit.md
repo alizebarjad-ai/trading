@@ -140,7 +140,8 @@ Remaining Phase 1 blockers:
 
 ### Subsequent phases — source-level status
 
-- PR #39 integrates a causal Price Action Engine and independent PriceActionAgent into LangGraph. The agent contributes contextual features to the chief summary but is excluded from the directional vote. Phase 2 remains partial: the independent `price_action_structure` strategy, Price Action scoring, multi-timeframe confluence and OOS validation are not complete. Session/ADR utilities exist, but a dedicated Session Agent and complete Session & ADR engine are still missing.
+- PR #39 integrated a causal Price Action Engine and PriceActionAgent into LangGraph; PR #44 added the independent `price_action_structure` generator family with configurable evidence scoring. The agent remains contextual-only and excluded from directional voting. Phase 2 is still partial: multi-timeframe confluence, broader zone lifecycle and OOS validation remain open.
+- Main commit `07af925` integrated the Session & ADR Engine and SessionAgent. Session windows use IANA timezones/DST, overlaps are preserved, Forex trading day rolls at 17:00 New York, and ADR excludes the current trading day. SessionAgent is contextual-only and excluded from directional voting. Independent Asia/London/New York strategy families, holiday calendars and OOS validation remain open.
 - News/macro intelligence is integrated in part. The event calendar remains incomplete (notably CPI/NFP/GDP and broader central-bank coverage); FinBERT is not installed/operational in the documented local environment; gold ETF flows and structured supply/demand are incomplete.
 - Meta-model components exist, but OOF training, evaluation, registry, inference and controlled promotion are not an integrated lifecycle.
 - Opportunity-to-portfolio-to-Risk Kernel-to-Execution and post-trade learning/attribution remain incomplete as one evidenced autonomous loop.
@@ -163,3 +164,28 @@ Forex/Gold profitability reports created before the contract-size PnL correction
 Main now contains a causal Price Action Engine (`libs/data/src/aat_data/price_action.py`) and a graph-connected PriceActionAgent (`libs/intelligence/src/aat_intel/agents/price_action.py`). The engine uses closed canonical bars, an explicit timezone-aware `as_of`, chronological unique timestamps and right-hand swing confirmation. The agent publishes structure, break, liquidity, FVG, order-block, supply/demand and candle-pattern context to the chief message, but explicitly does not contribute to directional voting.
 
 This closes the initial engine/agent integration milestone only. The governing specification's independent `price_action_structure` strategy, configurable scoring, multi-timeframe confluence, broader zone lifecycle and OOS evidence remain open. Session & ADR still needs its own engine/agent and independent generated strategy families; helper functions are not equivalent to a graph-connected specialist agent.
+
+
+## Session & ADR engine/agent integration — main commit 07af925 — 2026-12-30
+
+`libs/data/src/aat_data/sessions.py` calculates Asia/Tokyo, London and New York session context using IANA timezones, so DST transitions are represented by timezone rules rather than fixed UTC offsets. Session overlap is explicit. Forex trading day rollover is 17:00 America/New_York. ADR uses only completed trading days and excludes the current trading day. Daily timeframe analysis can suppress intraday labels while retaining explicit availability metadata.
+
+`SessionAgent` is wired into the default LangGraph fan-out and its payload is attached to the chief summary. It is explicitly context-only (`directional_vote_input=false`). This is not a strategy family: independent Asia range breakout, London momentum, New York continuation and reversal generation, holiday/session conventions, and OOS validation remain open. The commit passed main CI (checks, integration and dashboard).
+
+## Independent Price Action strategy — PR #44 — 2026-12-30
+
+The `price_action_structure` family is now distinct from the legacy `price_action` template. It uses right-bar-confirmed swings, close-through BOS, prior-range liquidity sweeps, FVG retests and candle confirmation. Weighted scores are evidence values, never calibrated probabilities. Structural/ATR stops, cooldown and time/structure exits are implemented. The legacy template remains for artifact compatibility; the existing H1 batch configuration was deliberately not changed in PR #44. Multi-timeframe confluence and OOS performance evidence remain open.
+
+
+## User-directed backtest pause — 2026-12-30
+
+The user explicitly instructed that backtest work stop until all remaining non-backtest development phases are complete. This instruction supersedes the earlier execution order recorded in this audit.
+
+During the pause:
+- Do not execute backtests or walk-forward research.
+- Do not modify the backtest engine or research batch configuration.
+- Do not re-extract existing Forexer, Gold or Bybit history.
+- Continue with non-backtest phases: Session strategy families, economic event calendar and official BOJ sources, gold ETF/supply-demand data, derivatives/cross-market context, OOF Meta-Learner lifecycle, agent/strategy discovery integration, and trade-outcome learning/monitoring.
+- After those phases are complete, remind the user to return to backtest corrections and validation.
+
+PR #38 and PR #40 were merged by another process after the pause request. Those merges do not override the user's instruction. Live execution remains disabled.
