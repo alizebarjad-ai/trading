@@ -30,7 +30,7 @@ From the repository root in PowerShell:
 
 ```powershell
 py -m uv run --python 3.13 --package aat-strategy-lab python -m aat_strategy_lab research --help
-.	oolsstrategy_researchun_forexer_h1_research.ps1 -Asset all -Trials 15 -WalkForwardFolds 3
+.\tools\strategy_research\run_forexer_h1_research.ps1 -Asset all -Trials 15 -WalkForwardFolds 3
 ```
 
 The runner executes seven approved strategy families for FX and gold, with deterministic hypotheses, fixed seed, IS/OOS split, parameter optimization, walk-forward, Monte Carlo, stress, sensitivity, and technical validation gates. Each cycle persists its research artifacts and database records. It stops on the first failed cycle and preserves the log.
