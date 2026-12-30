@@ -149,7 +149,17 @@ def _run_symbol(
         held = index - position.entry_index
         elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
         financing = (
-            position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+            position.qty
+
+            * contract_size
+
+            * position.entry_price
+
+            * position.daily_financing_bps
+
+            / 10000.0
+
+            * elapsed_days
         )
         # Positive rates are charges; negative swap rates are credits.
         pnl_quote -= financing
@@ -302,7 +312,17 @@ def _run_symbol(
                 unrealized_quote = position.qty * contract_size * (position.entry_price - c)
             elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
             accrued_financing_quote = (
-                position.qty * contract_size * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+                position.qty
+
+                * contract_size
+
+                * position.entry_price
+
+                * position.daily_financing_bps
+
+                / 10000.0
+
+                * elapsed_days
             )
             mark += (unrealized_quote - accrued_financing_quote) * bar_fx
 
