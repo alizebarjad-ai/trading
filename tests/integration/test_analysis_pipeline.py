@@ -258,8 +258,8 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
         (AgentName.MARKET_REGIME.value, "ok"),
         (AgentName.NEWS.value, "ok"),
         (AgentName.PRICE_ACTION.value, "ok"),
-        (AgentName.SESSION.value, "ok"),
         (AgentName.SENTIMENT.value, "ok"),
+        (AgentName.SESSION.value, "ok"),
         (AgentName.TECHNICAL.value, "ok"),
     ]
     # Latency is recorded for every agent run.
