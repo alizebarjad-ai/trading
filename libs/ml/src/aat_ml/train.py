@@ -62,10 +62,7 @@ def _engine() -> Engine:
 
 def instrument_id_for(engine: Engine, symbol: str, *, venue: str | None = None) -> str | None:
     """Resolve one canonical instrument; never choose an arbitrary venue match."""
-    query = (
-        "SELECT instrument_id, venue FROM market_data.instruments "
-        "WHERE upper(symbol) = upper(:s)"
-    )
+    query = "SELECT instrument_id, venue FROM market_data.instruments WHERE upper(symbol) = upper(:s)"
     params: dict[str, str] = {"s": symbol}
     if venue is not None:
         query += " AND lower(venue) = lower(:v)"
@@ -77,9 +74,7 @@ def instrument_id_for(engine: Engine, symbol: str, *, venue: str | None = None) 
         return None
     if len(rows) != 1:
         venues = sorted({str(row["venue"]) for row in rows})
-        raise ValueError(
-            f"ambiguous instrument {symbol!r}: venues={venues}; configure an explicit venue"
-        )
+        raise ValueError(f"ambiguous instrument {symbol!r}: venues={venues}; configure an explicit venue")
     return str(rows[0]["instrument_id"])
 
 
@@ -196,8 +191,7 @@ def train_all(
     now = datetime.now(UTC)
     entries: list[dict[str, Any]] = []
     venue_overrides = {
-        key.strip().upper(): value.strip().lower()
-        for key, value in (instrument_venues or {}).items()
+        key.strip().upper(): value.strip().lower() for key, value in (instrument_venues or {}).items()
     }
     venue_map = {**DEFAULT_INSTRUMENT_VENUES, **venue_overrides}
     for symbol in symbols:
@@ -218,9 +212,7 @@ def train_all(
     }
     if report_path is not None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
-        report_path.write_text(
-            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-        )
+        report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report
 
 
