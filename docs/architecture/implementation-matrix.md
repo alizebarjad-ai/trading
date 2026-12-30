@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main at `fbb02a100dfc69b9fcbaf588f71475ba69786acd`, inspected 2026-12-30.  
+**Snapshot:** main at `1e9bcd0972cde14fbe45d503e294c9dc6c5b45a2`, inspected 2026-12-30.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -37,14 +37,14 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 
 ## Highest-priority integration sequence
 
-1. Validate local migration 0020 and import broker specifications after a verified backup; prove point-in-time coverage.
-2. Complete venue-safe instrument resolution across training and any remaining data paths; preserve separate historical `data_venues` and broker `instrument_venues`.
-3. Realistic costs and fail-closed backtest eligibility.
-4. FX/gold macro/fundamental and specialist agent graph integration.
-5. OOF Meta-Learner lifecycle and model inference integration.
-6. Strategy hypothesis generation using agent/ML evidence and all declared families.
-7. Opportunity economics based on calibrated distributions, executable prices, and portfolio capacity.
-8. Trade outcome capture, drift detection, retraining proposals, and controlled promotion.
+1. Replace the Opportunity Engine's proxy risk and zero-cost defaults with explicit, validated reward, loss, spread, commission, financing, slippage and account-currency economics; reject incomplete inputs.
+2. Prove each Forexer/Bybit backtest uses the intended historical venue, exact instrument identity and point-in-time cost observations. Do not re-extract existing Forexer history.
+3. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
+4. Add dedicated Session and Price Action agents to the analysis graph, with evidence, timestamps, uncertainty and explicit degraded/abstain behavior.
+5. Complete OOF Meta-Learner training, calibration, registry, inference and promotion gates.
+6. Expand strategy discovery so every declared family (including ADX/trend, Asia/London/New York sessions, breakout and price action) is generated and evaluated rather than merely listed.
+7. Complete trade-outcome attribution, drift monitoring, retraining proposals and controlled promotion.
+8. Separately verify local migration 0020 and broker-spec import using a fresh backup if historical broker metadata is needed; this is not permission to re-extract bars or enable live trading.
 
 ## Verification policy
 
@@ -54,8 +54,8 @@ No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class,
 ## Branch reconciliation update — 2026-12-30
 
 The primary strategy/backtest, FX conversion, historical-data audit, Forexer
-research configuration, and broker-specification branches have been selectively
-integrated into main (PRs #3, #4, #19, #22, #23, #28). The competing 0019
+research configuration, broker-specification, MT5 exporter and read-only spread
+recorder work have been integrated into main (PRs #3, #4, #19, #22, #23, #28, #30). The competing 0019
 migration was resolved by sequencing broker specifications as 0020 after
 gold asset-class migration 0019. The migration and importer have not been run
 against the local database. Read-only MT5 export and bid/ask recording tools are integrated by PR #30,
