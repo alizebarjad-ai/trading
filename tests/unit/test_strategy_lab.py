@@ -839,7 +839,8 @@ def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history(
         quote_currency="JPY",
         rate=150.0,
         timestamp=instant - timedelta(hours=1),
-        received_at=instant - timedelta(minutes=55),
+        # Simulate a historical backfill imported long after the candle closed.
+        received_at=instant + timedelta(days=3650),
         symbol="USD-JPY",
         venue="yahoo",
     )
