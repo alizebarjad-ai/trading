@@ -5,7 +5,6 @@ from __future__ import annotations
 import random
 
 import pytest
-
 from aat_strategy_lab.cross_market import contagion_risk, cross_market_summary, lead_lag
 
 

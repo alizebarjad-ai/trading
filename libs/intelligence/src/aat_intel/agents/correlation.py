@@ -25,8 +25,9 @@ from aat_core.contracts.agent import (
     TopPair,
 )
 
-from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
 from aat_data.cross_market import cross_market_summary
+
+from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
 
 AGENT_VERSION = "1.0.0"
 WINDOW_BARS = 60
