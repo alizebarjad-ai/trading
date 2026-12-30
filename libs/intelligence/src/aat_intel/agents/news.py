@@ -90,6 +90,7 @@ class NewsAgent:
                     impact_horizon=horizon,
                     event_class=rec.event_class or "general",
                     historical_analog=analog,
+                    sentiment_confidence=rec.sentiment_confidence,
                 )
             )
             contradictions.update(rec.contradictions)

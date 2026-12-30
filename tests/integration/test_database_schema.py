@@ -69,7 +69,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
             f"{r[0]}.{r[1]}"
             for r in conn.execute(text("SELECT table_schema, table_name FROM information_schema.tables"))
         }
-    assert rev == "0020_broker_instrument_specs"
+    assert rev == "0021_news_sentiment_confidence"
     assert {
         "market_data.instrument_specs",
         "market_data.instrument_costs",
@@ -195,7 +195,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0020_broker_instrument_specs"
+    assert body["database"]["schema_revision"] == "0021_news_sentiment_confidence"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 

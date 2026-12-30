@@ -197,6 +197,7 @@ class NewsEvent(Contract):
     impact_horizon: str = Field(pattern="^(intraday|days|weeks)$")
     event_class: str
     historical_analog: HistoricalAnalog | None = None
+    sentiment_confidence: float | None = Field(default=None, ge=0, le=1)
 
 
 class NewsPayload(Contract):
@@ -214,6 +215,8 @@ class SentimentPayload(Contract):
     dispersion: float = Field(ge=0)
     sources: list[str] = Field(default_factory=list)
     anomaly: bool = False
+    model_confidence: float | None = Field(default=None, ge=0, le=1)
+    model_coverage: float = Field(default=0.0, ge=0, le=1)
 
 
 class DirectionalProbabilities(Contract):

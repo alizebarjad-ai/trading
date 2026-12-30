@@ -46,7 +46,18 @@ def main(argv: list[str] | None = None) -> int:
 
     engine = _engine()
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
-    result = sync_news(engine, symbols=symbols, now=datetime.now(UTC), limit=args.limit)
+    finbert = None
+    if os.environ.get("AAT_FINBERT_ENABLED", "").strip().lower() in {"1", "true", "yes"}:
+        try:
+            from aat_news.finbert import load_finbert_from_environment
+
+            finbert = load_finbert_from_environment()
+        except Exception as exc:
+            print(
+                f"[WARN] FinBERT unavailable; using deterministic fallback: {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
+    result = sync_news(engine, symbols=symbols, now=datetime.now(UTC), limit=args.limit, finbert=finbert)
     print(
         f"[{'OK' if not result.errors else 'PARTIAL'}] feeds={result.feeds} fetched={result.fetched} "
         f"inserted={result.inserted} exact_dups={result.duplicates_exact} "

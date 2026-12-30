@@ -40,6 +40,7 @@ def _rec(
     horizon: str = "days",
     contradictions: list[str] | None = None,
     published_at: datetime | None = None,
+    sentiment_confidence: float | None = None,
 ) -> NewsRecord:
     return NewsRecord(
         news_id=str(uuid4()),
@@ -58,6 +59,7 @@ def _rec(
         impact_horizon=horizon,
         contradictions=contradictions or [],
         model_ref=MODEL_REF,
+        sentiment_confidence=sentiment_confidence,
     )
 
 
@@ -197,7 +199,7 @@ def test_simhash_near_duplicates() -> None:
 def test_news_agent_returns_events_with_analog_and_contradictions() -> None:
     contradiction_id = str(uuid4())
     recs = [
-        _rec(sentiment=0.4, contradictions=[contradiction_id]),
+        _rec(sentiment=0.4, contradictions=[contradiction_id], sentiment_confidence=0.92),
         _rec(sentiment=-0.3, event_class="general"),
     ]
     impact = EventImpact(
@@ -219,6 +221,7 @@ def test_news_agent_returns_events_with_analog_and_contradictions() -> None:
         mean_return=0.012, hit_rate=0.62, sample_size=42
     )
     assert payload.events[1].historical_analog is None
+    assert payload.events[0].sentiment_confidence == 0.92
     assert payload.contradictions == [contradiction_id]
     assert payload.window_days == 7
     assert msg.evidence and msg.evidence[0].kind == "news"
@@ -241,7 +244,10 @@ def test_news_and_sentiment_agents_degrade_without_news_or_symbol() -> None:
 
 
 def test_sentiment_agent_aggregates_weighted_score_and_flags_anomaly() -> None:
-    recs = [_rec(sentiment=0.6, importance=0.8), _rec(sentiment=0.5, importance=0.7)]
+    recs = [
+        _rec(sentiment=0.6, importance=0.8, sentiment_confidence=0.9),
+        _rec(sentiment=0.5, importance=0.7, sentiment_confidence=0.8),
+    ]
     msg = SentimentAgent()(_ctx(FakeGateway(recs)))
     assert msg.status is AgentStatus.OK
     assert msg.agent is AgentName.SENTIMENT
@@ -250,6 +256,8 @@ def test_sentiment_agent_aggregates_weighted_score_and_flags_anomaly() -> None:
     assert payload.dispersion >= 0.0
     assert payload.sources == ["test_feed"]
     assert payload.anomaly is True  # |score| >= 0.5
+    assert payload.model_confidence == 0.85
+    assert payload.model_coverage == 1.0
     mixed = [_rec(sentiment=0.8), _rec(sentiment=-0.8)]
     normal = SentimentPayload.model_validate(SentimentAgent()(_ctx(FakeGateway(mixed))).payload)
     assert abs(normal.score) < 0.1

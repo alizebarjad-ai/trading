@@ -67,7 +67,17 @@ class SentimentAgent:
         anomaly = abs(score) >= ANOMALY_SCORE or dispersion >= ANOMALY_DISPERSION
         coverage = min(1.0, len(scored) / 10.0)
         confidence = round(0.2 + 0.6 * coverage, 4)
-        payload = SentimentPayload(score=score, dispersion=dispersion, sources=sources, anomaly=anomaly)
+        model_scores = [r.sentiment_confidence for r in scored if r.sentiment_confidence is not None]
+        model_confidence = round(sum(model_scores) / len(model_scores), 4) if model_scores else None
+        model_coverage = round(len(model_scores) / len(scored), 4)
+        payload = SentimentPayload(
+            score=score,
+            dispersion=dispersion,
+            sources=sources,
+            anomaly=anomaly,
+            model_confidence=model_confidence,
+            model_coverage=model_coverage,
+        )
         evidence = [
             EvidenceRef(
                 kind="news",

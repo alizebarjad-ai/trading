@@ -61,6 +61,7 @@ class NewsRecord:
     impact_horizon: str | None
     contradictions: list[str]
     model_ref: str | None
+    sentiment_confidence: float | None = None
 
 
 @dataclass(frozen=True)
@@ -210,7 +211,7 @@ class DataGateway:
         sql = (
             "SELECT n.news_id, n.source, n.source_url, n.title, n.body, n.published_at, "
             "n.received_at, n.trust_score, a.importance, a.instruments, a.topics, a.event_class, "
-            "a.sentiment, a.impact_horizon, a.contradictions, a.model_ref "
+            "a.sentiment, a.sentiment_confidence, a.impact_horizon, a.contradictions, a.model_ref "
             "FROM intel.news_items n LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
             f"WHERE {' AND '.join(clauses)} ORDER BY n.published_at DESC LIMIT :limit"
         )
@@ -231,6 +232,9 @@ class DataGateway:
                 topics=list(r["topics"] or []),
                 event_class=r["event_class"],
                 sentiment=float(r["sentiment"]) if r["sentiment"] is not None else None,
+                sentiment_confidence=(
+                    float(r["sentiment_confidence"]) if r["sentiment_confidence"] is not None else None
+                ),
                 impact_horizon=r["impact_horizon"],
                 contradictions=[str(c) for c in (r["contradictions"] or [])],
                 model_ref=r["model_ref"],

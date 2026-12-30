@@ -229,7 +229,13 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
             return 200, rss_xml([])
         return 200, body
 
-    res = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
+    class FakeFinBERT:
+        def score(self, title: str, text: str):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(sentiment=0.72, confidence=0.94, model_ref="finbert:fixture:v1")
+
+    res = sync_news(engine, symbols=["AAPL"], now=NOW, get=get, finbert=FakeFinBERT())
     assert res.feeds == 7
     assert res.inserted == 1
     # Punctuation is normalized, so the second title is an exact duplicate.
@@ -241,7 +247,8 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
             conn.execute(
                 text(
                     "SELECT n.title, n.trust_score, a.instruments, a.event_class, a.sentiment, a.importance, "
-                    "a.impact_horizon FROM intel.news_items n JOIN intel.news_analysis a ON a.news_id = n.news_id"
+                    "a.impact_horizon, a.sentiment_confidence FROM intel.news_items n "
+                    "JOIN intel.news_analysis a ON a.news_id = n.news_id"
                 )
             )
             .mappings()
@@ -254,6 +261,9 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
     assert float(row["sentiment"]) > 0
     assert float(row["importance"]) == 0.75
     assert row["impact_horizon"] == "days"
+    assert float(row["sentiment_confidence"]) == 0.94
+    visible = DataGateway(engine).get_news(as_of=NOW, symbol="AAPL")
+    assert visible and visible[0].sentiment_confidence == pytest.approx(0.94)
 
     # Re-running the same feed inserts nothing (exact content_hash duplicate).
     again = sync_news(engine, symbols=["AAPL"], now=NOW, get=get)
