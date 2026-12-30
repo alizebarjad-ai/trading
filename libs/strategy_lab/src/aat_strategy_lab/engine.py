@@ -382,10 +382,15 @@ def run_backtest(
     if market_context is not None and set(symbols) - set(market_context.instruments):
         missing = sorted(set(symbols) - set(market_context.instruments))
         raise ValueError(f"market context is missing instruments: {missing}")
-    if cost_model.asset_class.lower() in {"forex", "gold"} and market_context is None:
+    asset_class = cost_model.asset_class.strip().lower()
+    if asset_class in {"forex", "gold", "crypto"} and market_context is None:
+        metadata = (
+            "effective broker contract specifications"
+            if asset_class in {"forex", "gold"}
+            else "explicit venue-specific instrument and cost metadata"
+        )
         raise ValueError(
-            f"{cost_model.asset_class.lower()} backtests require a point-in-time BacktestMarketContext "
-            "with effective broker contract specifications"
+            f"{asset_class} backtests require a point-in-time BacktestMarketContext with {metadata}"
         )
     if len(symbols) > 1:
         from aat_strategy_lab.portfolio_engine import run_portfolio_backtest

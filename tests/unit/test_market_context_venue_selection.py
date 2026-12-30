@@ -297,3 +297,70 @@ def test_historical_data_venue_resolution_rejects_ambiguity() -> None:
     gateway = DuplicateVenueGateway()
     with pytest.raises(ValueError, match="configure data_venues"):
         resolve_dataset_instruments(gateway.instruments, symbols=["EUR-USD"])
+
+
+def test_market_context_uses_canonical_metadata_for_bybit_spot_crypto() -> None:
+    instrument = Instrument(
+        instrument_id="bybit-btcusd",
+        symbol="BTC-USD",
+        asset_class="crypto",
+        venue="bybit",
+        venue_symbol="BTCUSDT",
+        tick_size=Decimal("0.01"),
+        lot_step=Decimal("0.00001"),
+        contract_size=Decimal("1"),
+        min_notional=Decimal("10"),
+        base_ccy="BTC",
+        quote_ccy="USD",
+    )
+
+    class BybitGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return [instrument]
+
+        def get_fx_rate_observations(self, **kwargs: Any) -> list[Any]:
+            return []
+
+    context = build_market_context_from_gateway(
+        BybitGateway(),  # type: ignore[arg-type]
+        symbols=("BTC-USD",),
+        timeframe="1h",
+        as_of=datetime(2026, 12, 30, 12, 0, tzinfo=UTC),
+        config={
+            "account_currency": "USD",
+            "require_broker_specification": False,
+            "max_fx_age_seconds": 3600,
+            "fx_timeframe": "1h",
+            "fx_venues": ["bybit"],
+            "instrument_venues": {"BTC-USD": "bybit"},
+            "cost_models": [
+                {
+                    "venue": "bybit",
+                    "symbol": "BTC-USD",
+                    "model": {
+                        "venue": "bybit",
+                        "asset_class": "crypto",
+                        "spread_bps": 5.0,
+                        "commission_bps": 5.5,
+                        "slippage_base_bps": 3.0,
+                        "slippage_k_sqrt": 12.0,
+                        "funding_bps_per_day": 0.0,
+                        "contract_size": 1.0,
+                        "lot_step": 0.00001,
+                        "min_volume": 0.00001,
+                        "base_currency": "BTC",
+                        "quote_currency": "USD",
+                        "account_currency": "USD",
+                    },
+                }
+            ],
+        },
+    )
+
+    spec = context.instrument_for("BTC-USD")
+    assert spec.venue == "bybit"
+    assert spec.contract_size == 1.0
+    assert spec.tick_size == 0.01
+    assert spec.volume_step == 0.00001
+    assert spec.min_notional == 10.0
+    assert context.cost_for("BTC-USD").daily_financing_bps == 0.0

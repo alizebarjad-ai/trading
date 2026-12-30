@@ -228,10 +228,10 @@ def _resolve_research_cost_model(
         # The execution engine resolves each symbol's own model from the context.
         # This first model is the run-level compatibility model for optimizers.
         return market_context.cost_for(symbols[0])
-    if asset_class.lower() == "forex":
+    if asset_class.lower() in {"forex", "gold", "crypto"}:
         raise ValueError(
-            "Forex research requires --market-config with explicit account currency, "
-            "FX venue allowlist and per-symbol cost models"
+            f"{asset_class.title()} research requires --market-config with explicit account currency, "
+            "venue allowlist and per-symbol cost models"
         )
     return load_cost_model(asset_class)
 

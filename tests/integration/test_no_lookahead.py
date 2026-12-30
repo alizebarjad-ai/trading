@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from aat_data.canonical import Bar
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
-from aat_strategy_lab.costs import load_cost_model
 from aat_strategy_lab.data import load_dataset
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
 from aat_strategy_lab.generator import generate_strategy_code, spec_from_family, validate_params
+from aat_strategy_lab.market_context_factory import build_market_context_from_gateway
 from sqlalchemy import Engine, text
 
 TEST_DB_URL = os.environ.get("AAT_TEST_DATABASE_URL")
@@ -94,8 +96,26 @@ def test_future_bars_are_invisible_and_do_not_change_backtest(engine: Engine) ->
     params = validate_params(
         spec.template, {"lookback": 12, "ema_exit": 12, "risk_per_trade": 0.01, "max_bars": 15}
     )
-    cost = load_cost_model("crypto")
-    before = run_backtest(ds_before.bars_by_symbol, source, params, cost, data_version=ds_before.data_version)
+    market_config = json.loads(Path("configs/research/bybit_crypto_spot_1h.json").read_text(encoding="utf-8"))
+    market_config["instrument_venues"] = {"BTC-USD": "bybit"}
+    market_config["cost_models"] = [
+        item for item in market_config["cost_models"] if item["symbol"] == "BTC-USD"
+    ]
+    market_context = build_market_context_from_gateway(
+        gateway,
+        symbols=("BTC-USD",),
+        timeframe=TF,
+        as_of=AS_OF,
+        config=market_config,
+    )
+    before = run_backtest(
+        ds_before.bars_by_symbol,
+        source,
+        params,
+        market_context.cost_for("BTC-USD"),
+        market_context=market_context,
+        data_version=ds_before.data_version,
+    )
 
     # Ingest poisoned future bars after AS_OF; they must stay invisible at AS_OF.
     future = _bars(AS_OF, 60)
@@ -111,5 +131,12 @@ def test_future_bars_are_invisible_and_do_not_change_backtest(engine: Engine) ->
     )
     ds_after = load_dataset(engine, symbols=["BTC-USD"], timeframe=TF, as_of=AS_OF)
     assert ds_after.data_version == ds_before.data_version
-    after = run_backtest(ds_after.bars_by_symbol, source, params, cost, data_version=ds_after.data_version)
+    after = run_backtest(
+        ds_after.bars_by_symbol,
+        source,
+        params,
+        market_context.cost_for("BTC-USD"),
+        market_context=market_context,
+        data_version=ds_after.data_version,
+    )
     assert result_fingerprint(after) == result_fingerprint(before)
