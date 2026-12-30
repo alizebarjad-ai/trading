@@ -564,6 +564,104 @@ def sync_calendar(engine: Engine, *, get: HttpGet = http_get, now: datetime | No
     return _persist_events(engine, parse_fomc_calendar(body), now_utc)
 
 
+
+ECB_URL = "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
+BOE_URL = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
+
+
+def _plain_html(value: str) -> str:
+    return " ".join(re.sub(r"<[^>]+>", " ", value).split())
+
+
+def parse_ecb_calendar(
+    html: str, *, years: set[int] | None = None, source_url: str = ECB_URL
+) -> list[dict[str, Any]]:
+    """Parse ECB Governing Council monetary-policy decision days from its official schedule."""
+    events: list[dict[str, Any]] = []
+    pairs = re.findall(r"<dt[^>]*>(.*?)</dt>\s*<dd[^>]*>(.*?)</dd>", html, re.IGNORECASE | re.DOTALL)
+    for raw_day, raw_title in pairs:
+        day_text = _plain_html(raw_day)
+        title = _plain_html(raw_title)
+        try:
+            day = datetime.strptime(day_text, "%d/%m/%Y").date()
+        except ValueError:
+            continue
+        if years is not None and day.year not in years:
+            continue
+        normalized = title.casefold()
+        if "monetary policy meeting" not in normalized or "day 2" not in normalized:
+            continue
+        events.append(
+            _base_event(
+                source="ecb",
+                source_url=source_url,
+                event_key=f"ecb:policy:{day.isoformat()}",
+                event_code="ECB_MONETARY_POLICY_DECISION",
+                name="ECB Governing Council monetary policy decision",
+                day=day,
+                impact="high",
+                country="EU",
+                currency="EUR",
+                category="monetary_policy",
+                timezone="Europe/Frankfurt",
+                time_precision="date",
+                reference_period=day.strftime("%Y-%m"),
+                related_indicators=["deposit_facility_rate", "main_refinancing_rate", "marginal_lending_rate"],
+            )
+        )
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
+def parse_boe_calendar(
+    html: str, *, years: set[int] | None = None, source_url: str = BOE_URL
+) -> list[dict[str, Any]]:
+    """Parse confirmed Bank of England MPC announcement dates from its official page."""
+    events: list[dict[str, Any]] = []
+    sections = re.finditer(
+        r"<h2[^>]*>\s*(20\d{2})\s+confirmed dates\s*</h2>(.*?)(?=<h2[^>]*>|$)",
+        html,
+        re.IGNORECASE | re.DOTALL,
+    )
+    for section in sections:
+        year = int(section.group(1))
+        if years is not None and year not in years:
+            continue
+        for row in _table_rows(section.group(2)):
+            if len(row) < 2:
+                continue
+            match = re.search(r"\b(\d{1,2})\s+([A-Za-z]+)\b", row[0])
+            if match is None:
+                continue
+            month = MONTHS.get(match.group(2).casefold())
+            if month is None:
+                continue
+            try:
+                day = date(year, month, int(match.group(1)))
+            except ValueError:
+                continue
+            events.append(
+                _base_event(
+                    source="boe",
+                    source_url=source_url,
+                    event_key=f"boe:mpc:{day.isoformat()}",
+                    event_code="BOE_MPC_DECISION",
+                    name="Bank of England Monetary Policy Committee decision",
+                    day=day,
+                    impact="high",
+                    country="GB",
+                    currency="GBP",
+                    category="monetary_policy",
+                    timezone="Europe/London",
+                    time_precision="date",
+                    reference_period=day.strftime("%Y-%m"),
+                    related_indicators=["bank_rate", "monetary_policy_summary", "monetary_policy_report"],
+                )
+            )
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
 def sync_official_calendars(
     engine: Engine,
     *,
@@ -571,7 +669,7 @@ def sync_official_calendars(
     now: datetime | None = None,
     years: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
-    """Sync official Fed, BLS, BEA and BOJ schedules with source-level failure reporting."""
+    """Sync official Fed, BLS, BEA, BOJ, ECB and BOE schedules with source-level failure reporting."""
     now_utc = to_utc(now or datetime.now(UTC))
     calendar_years = years or (now_utc.year, now_utc.year + 1)
     events: list[dict[str, Any]] = []
@@ -610,6 +708,20 @@ def sync_official_calendars(
         BOJ_URL,
         {},
         lambda body: parse_boj_calendar(body, years=set(calendar_years), source_url=BOJ_URL),
+    )
+    for year in calendar_years:
+        ecb_url = f"{ECB_URL}?year={year}"
+        fetch_source(
+            f"ecb:{year}",
+            ecb_url,
+            {},
+            lambda body, y=year, u=ecb_url: parse_ecb_calendar(body, years={y}, source_url=u),
+        )
+    fetch_source(
+        "boe",
+        BOE_URL,
+        {},
+        lambda body: parse_boe_calendar(body, years=set(calendar_years), source_url=BOE_URL),
     )
     if not events and errors:
         raise CalendarError(f"all official calendar sources failed: {errors}")

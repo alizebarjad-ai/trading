@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh FRED macro data and FOMC calendar daily
+Description=Refresh FRED macro data and official central-bank and economic calendars daily
 
 [Timer]
 OnCalendar=*-*-* 06:15:00 UTC

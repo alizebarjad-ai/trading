@@ -98,9 +98,9 @@ journalctl -u aat-market-macro-sync.service -n 100 --no-pager
 
 ## Explicit limitations / next integrations
 
-- Official US and Japan policy/economic calendars are now connected. Complete
-  coverage for ECB and BOE policy decisions and Eurozone/UK inflation, labour and
-  GDP releases remains a separate source integration.
+- Official US, Japan, ECB and BOE policy/economic calendars are connected.
+  Eurozone and UK inflation, labour and GDP release calendars remain a separate
+  source integration; policy meeting dates do not substitute for those releases.
 - The UK and Japan series are short-term rate proxies, not official policy-rate
   target series. They must be labeled as proxies in every report.
 - News coverage uses Google News RSS queries; source-quality scoring and

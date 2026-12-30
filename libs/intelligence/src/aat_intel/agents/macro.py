@@ -18,7 +18,7 @@ Model (macro_fred_asset_context:v2):
 from __future__ import annotations
 
 import math
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -355,6 +355,90 @@ def compute_macro(
     return payload, confidence, rationale[:500], used
 
 
+def _upcoming_calendar_events(
+    releases: list[Release], *, as_of: datetime, limit: int = 20
+) -> tuple[list[MacroEvent], list[Release]]:
+    """Resolve point-in-time calendar revisions and return only future scheduled events."""
+    latest: dict[str, Release] = {}
+    for release in releases:
+        payload = release.payload
+        name = str(payload.get("name") or "")
+        day = str(payload.get("date") or "")
+        if not name or not day:
+            continue
+        event_code = str(payload.get("event_code") or "")
+        reference_period = str(payload.get("reference_period") or "")
+        event_key = payload.get("event_key")
+        if not event_key and release.source == "fed" and name.casefold().startswith("fomc"):
+            event_key = f"fed:fomc:{day[:7]}"
+        if not event_key and event_code and reference_period:
+            event_key = f"{release.source}:{event_code}:{reference_period.casefold()}"
+        key = str(event_key or f"{release.source}:{event_code or name}:{day}")
+        current = latest.get(key)
+        if current is None or (release.published_at, release.received_at) > (
+            current.published_at,
+            current.received_at,
+        ):
+            latest[key] = release
+
+    upcoming: list[tuple[datetime, str, MacroEvent, Release]] = []
+    as_of_utc = as_of.astimezone(UTC)
+    for release in latest.values():
+        payload = release.payload
+        status = str(payload.get("event_status") or "scheduled")
+        if status not in {"scheduled", "rescheduled"}:
+            continue
+        day_text = str(payload.get("date") or "")
+        try:
+            event_day = date.fromisoformat(day_text)
+        except ValueError:
+            continue
+        if event_day < as_of_utc.date():
+            continue
+        scheduled_at_value = payload.get("scheduled_at")
+        scheduled_at: datetime | None = None
+        if scheduled_at_value:
+            try:
+                parsed = datetime.fromisoformat(str(scheduled_at_value).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if parsed.tzinfo is None:
+                continue
+            scheduled_at = parsed.astimezone(UTC)
+            if scheduled_at <= as_of_utc:
+                continue
+        impact = str(payload.get("impact") or "high")
+        if impact not in {"high", "medium", "low"}:
+            continue
+        event = MacroEvent(
+            date=day_text,
+            name=str(payload["name"]),
+            impact=impact,
+            scheduled_at=scheduled_at,
+            timezone=payload.get("timezone"),
+            currency=payload.get("currency"),
+            source=str(payload.get("source") or release.source),
+            event_code=payload.get("event_code"),
+            event_key=str(payload.get("event_key") or key),
+            country=payload.get("country"),
+            category=payload.get("category"),
+            source_url=str(payload.get("source_url") or release.source_url or "") or None,
+            reference_period=payload.get("reference_period"),
+            time_precision=payload.get("time_precision"),
+            related_indicators=list(payload.get("related_indicators") or []),
+            event_status=status,
+            actual=payload.get("actual") if isinstance(payload.get("actual"), (int, float)) else None,
+            forecast=payload.get("forecast") if isinstance(payload.get("forecast"), (int, float)) else None,
+            previous=payload.get("previous") if isinstance(payload.get("previous"), (int, float)) else None,
+            revised=payload.get("revised") if isinstance(payload.get("revised"), (int, float)) else None,
+        )
+        sort_time = scheduled_at or datetime.combine(event_day, time.min, tzinfo=UTC)
+        upcoming.append((sort_time, str(event.event_key or ""), event, release))
+    upcoming.sort(key=lambda item: (item[0], item[1]))
+    selected = upcoming[:limit]
+    return [item[2] for item in selected], [item[3] for item in selected]
+
+
 class MacroAgent:
     name = AgentName.MACRO.value
     version = AGENT_VERSION
@@ -398,36 +482,28 @@ class MacroAgent:
                 horizon="weeks",
             )
         payload, confidence, rationale, used = result
-        # Upcoming scheduled events from the macro calendar (visible at as_of).
+        # Collapse calendar revisions using only snapshots visible at as_of.
         calendar = ctx.gateway.get_releases(kind="macro_calendar", as_of=ctx.as_of, instrument_id=None)
-        upcoming: list[MacroEvent] = []
-        for rel in calendar:
-            day = str(rel.payload.get("date") or "")
-            name = str(rel.payload.get("name") or "")
-            impact = str(rel.payload.get("impact") or "high")
-            if not day or not name or impact not in {"high", "medium", "low"}:
-                continue
-            if day >= ctx.as_of.date().isoformat():
-                upcoming.append(
-                    MacroEvent(
-                        date=day,
-                        name=name,
-                        impact=impact,
-                        scheduled_at=rel.payload.get("scheduled_at"),
-                        timezone=rel.payload.get("timezone"),
-                        currency=rel.payload.get("currency"),
-                        source=rel.payload.get("source") or rel.source,
-                        event_code=rel.payload.get("event_code"),
-                    )
-                )
-        upcoming.sort(key=lambda e: e.date)
-        payload["upcoming_events"] = [e.model_dump(mode="json") for e in upcoming[:5]]
+        upcoming, calendar_used = _upcoming_calendar_events(calendar, as_of=ctx.as_of)
+        payload["upcoming_events"] = [event.model_dump(mode="json") for event in upcoming]
+        used = [*used, *calendar_used]
         evidence = [
             EvidenceRef(
-                kind="market_positioning" if rel.kind == "cftc_gold_cot" else "macro_release",
+                kind=(
+                    "macro_calendar"
+                    if rel.kind == "macro_calendar"
+                    else "market_positioning"
+                    if rel.kind == "cftc_gold_cot"
+                    else "macro_release"
+                ),
                 ref=rel.release_id,
                 published_at=rel.published_at,
-                note=str(rel.payload.get("report_date") or rel.payload.get("series_id") or rel.source),
+                note=str(
+                    rel.payload.get("event_code")
+                    or rel.payload.get("report_date")
+                    or rel.payload.get("series_id")
+                    or rel.source
+                ),
             )
             for rel in {r.release_id: r for r in used}.values()
         ]
