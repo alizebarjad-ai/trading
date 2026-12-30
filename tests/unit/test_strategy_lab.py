@@ -1255,8 +1255,6 @@ def test_research_uses_explicit_market_context_costs_for_gold() -> None:
     ("asset_class", "symbol"),
     [("forex", "EUR-USD"), ("gold", "XAU-USD"), ("crypto", "BTC-USD")],
 )
-def test_market_specific_research_requires_explicit_market_context(
-    asset_class: str, symbol: str
-) -> None:
+def test_market_specific_research_requires_explicit_market_context(asset_class: str, symbol: str) -> None:
     with pytest.raises(ValueError, match="requires --market-config"):
         _resolve_research_cost_model(asset_class, (symbol,), None)
