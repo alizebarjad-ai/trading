@@ -16,6 +16,7 @@ from aat_fred.calendar import (
     parse_boe_calendar,
     parse_boj_calendar,
     parse_ecb_calendar,
+    parse_eurostat_calendar,
     parse_ons_calendar,
 )
 from aat_fred.series import Observation, estimated_published_at, parse_csv
@@ -245,3 +246,115 @@ data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estim
     assert len(events) == 1
     assert events[0]["event_code"] == "UK_GDP"
     assert "time series" not in events[0]["name"].casefold()
+
+
+def test_eurostat_calendar_extracts_hicp_gdp_and_unemployment_without_inventing_time() -> None:
+    body = json.dumps(
+        [
+            {
+                "recordid": "24464650",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}, {"label": "Euro indicators release", "order": 2}],
+                "period": "December 2026",
+                "euroind": True,
+                "euroindAuthor": "estat",
+                "start": "2027-01-06T11:00Z",
+                "datasetCodes": "prc_hicp_fp,prc_hicp_manr,prc_hicp_mmor",
+                "theme": "Economy and finance",
+                "preliminary": False,
+                "title": "Flash estimate inflation euro area",
+            },
+            {
+                "recordid": "24464759",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}, {"label": "Euro indicators release", "order": 2}],
+                "period": "Q4/2026",
+                "euroind": True,
+                "euroindAuthor": "estat",
+                "start": "2027-01-29T11:00Z",
+                "datasetCodes": "namq_10_gdp",
+                "theme": "Economy and finance",
+                "preliminary": True,
+                "title": "Preliminary flash estimate GDP - EU and euro area",
+            },
+            {
+                "recordid": "24464770",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}, {"label": "Euro indicators release", "order": 2}],
+                "period": "November 2026",
+                "euroind": True,
+                "euroindAuthor": "estat",
+                "start": "2027-02-01T11:00Z",
+                "datasetCodes": "une_rt_m",
+                "theme": "Population and social conditions",
+                "preliminary": False,
+                "title": "Unemployment",
+            },
+            {
+                "recordid": "ignored-ecb",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}],
+                "euroind": True,
+                "euroindAuthor": "ecb",
+                "start": "2027-02-02T11:00Z",
+                "datasetCodes": "",
+                "title": "Interest rates (3 months)",
+            },
+            {
+                "recordid": "ignored-non-euro",
+                "allDay": True,
+                "types": [{"label": "Data release", "order": 1}],
+                "euroind": False,
+                "euroindAuthor": "estat",
+                "start": "2027-02-03T11:00Z",
+                "datasetCodes": "sts_inpr_m",
+                "title": "Industrial production",
+            },
+        ]
+    )
+    events = parse_eurostat_calendar(body)
+    assert [event["event_code"] for event in events] == [
+        "EU_HICP",
+        "EU_GDP",
+        "EU_UNEMPLOYMENT",
+    ]
+    assert events[0]["date"] == "2027-01-06"
+    assert events[0]["scheduled_at"] is None
+    assert events[0]["time_precision"] == "date"
+    assert events[0]["currency"] == "EUR"
+    assert events[0]["eurostat_dataset_codes"] == [
+        "prc_hicp_fp",
+        "prc_hicp_manr",
+        "prc_hicp_mmor",
+    ]
+    assert events[1]["event_status"] == "provisional"
+    assert events[1]["reference_period"] == "Q4/2026"
+
+
+def test_eurostat_calendar_preserves_exact_time_only_for_timed_events() -> None:
+    body = json.dumps(
+        [
+            {
+                "recordid": "timed-1",
+                "allDay": False,
+                "types": [{"label": "Data release", "order": 1}],
+                "euroind": True,
+                "euroindAuthor": "estat",
+                "start": "2027-03-03T10:00:00Z",
+                "datasetCodes": "prc_hicp_midx",
+                "title": "Inflation (HICP)",
+            }
+        ]
+    )
+    events = parse_eurostat_calendar(body)
+    assert len(events) == 1
+    assert events[0]["scheduled_at"] == "2027-03-03T10:00:00+00:00"
+    assert events[0]["time_precision"] == "minute"
+
+
+def test_eurostat_calendar_rejects_non_array_payload() -> None:
+    import pytest
+    from aat_fred.calendar import CalendarError
+
+    with pytest.raises(CalendarError, match="JSON array"):
+        parse_eurostat_calendar(json.dumps({"events": []}))

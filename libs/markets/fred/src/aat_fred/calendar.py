@@ -13,7 +13,7 @@ import hashlib
 import html
 import json
 import re
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from html.parser import HTMLParser
 from typing import Any, Protocol
 from uuid import uuid4
@@ -568,6 +568,8 @@ def sync_calendar(engine: Engine, *, get: HttpGet = http_get, now: datetime | No
 ECB_URL = "https://www.ecb.europa.eu/press/calendars/mgcgc/html/index.en.html"
 BOE_URL = "https://www.bankofengland.co.uk/monetary-policy/upcoming-mpc-dates"
 ONS_URL = "https://www.ons.gov.uk/releasecalendar"
+EUROSTAT_URL = "https://ec.europa.eu/eurostat/o/calendars/eventsJson"
+EUROSTAT_CALENDAR_PAGE = "https://ec.europa.eu/eurostat/news/euro-indicators/release-calendar"
 ONS_MAX_PAGES = 4
 
 
@@ -794,6 +796,114 @@ def parse_ons_calendar(
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
 
+def _eurostat_rule(title: str, dataset_codes: str) -> tuple[str, str, str, list[str]] | None:
+    lowered = title.casefold()
+    codes = {code.strip().casefold() for code in dataset_codes.split(",") if code.strip()}
+    if "inflation" in lowered or "hicp" in lowered or any(code.startswith("prc_hicp") for code in codes):
+        return "EU_HICP", "high", "inflation", ["HICP", "headline_inflation", "core_inflation"]
+    if "unemployment" in lowered or "une_rt_m" in codes:
+        return "EU_UNEMPLOYMENT", "high", "employment", ["unemployment_rate", "employment"]
+    if "gdp" in lowered or "namq_10_gdp" in codes:
+        return "EU_GDP", "high", "growth", ["GDP", "real_GDP", "GDP_growth"]
+    if "producer price" in lowered or any(code.startswith("sts_inpp") for code in codes):
+        return "EU_PPI", "medium", "inflation", ["producer_prices"]
+    if "industrial production" in lowered or any(code.startswith("sts_inpr") for code in codes):
+        return "EU_INDUSTRIAL_PRODUCTION", "medium", "growth", ["industrial_production"]
+    if "retail trade" in lowered or any(code.startswith("sts_trtu") for code in codes):
+        return "EU_RETAIL_TRADE", "medium", "consumption", ["retail_trade"]
+    if "international trade in goods" in lowered:
+        return "EU_TRADE", "medium", "growth", ["trade_balance", "exports", "imports"]
+    return None
+
+
+def parse_eurostat_calendar(
+    body: str,
+    *,
+    source_url: str = EUROSTAT_CALENDAR_PAGE,
+) -> list[dict[str, Any]]:
+    """Parse Eurostat's official euro-indicator JSON calendar.
+
+    All-day entries expose a source start timestamp for calendar placement, but
+    it is not treated as an exact release time. The raw timestamp and precision
+    flag are retained so downstream risk filters do not invent a minute-level
+    event time.
+    """
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError as exc:
+        raise CalendarError("invalid Eurostat calendar JSON") from exc
+    if not isinstance(payload, list):
+        raise CalendarError("Eurostat calendar payload must be a JSON array")
+
+    events: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict) or item.get("euroind") is not True:
+            continue
+        author = str(item.get("euroindAuthor") or "").casefold()
+        if author != "estat":
+            continue
+        types = item.get("types")
+        release_types = [
+            str(entry.get("label") or "")
+            for entry in types
+            if isinstance(entry, dict) and entry.get("label")
+        ] if isinstance(types, list) else []
+        if release_types and not any(label.casefold() == "data release" for label in release_types):
+            continue
+
+        title = str(item.get("title") or "").strip()
+        dataset_codes = str(item.get("datasetCodes") or "")
+        rule = _eurostat_rule(title, dataset_codes)
+        if not title or rule is None:
+            continue
+        raw_start = item.get("start")
+        if not isinstance(raw_start, str):
+            continue
+        try:
+            start = datetime.fromisoformat(raw_start.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if start.tzinfo is None or start.utcoffset() is None:
+            continue
+
+        event_code, impact, category, indicators = rule
+        local_start = start.astimezone(ZoneInfo("Europe/Luxembourg"))
+        all_day = bool(item.get("allDay", False))
+        record_id = str(item.get("recordid") or "")
+        slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")
+        event_key = f"eurostat:{record_id}" if record_id else f"eurostat:{event_code}:{local_start.date()}:{slug}"
+        event = _base_event(
+            source="eurostat",
+            source_url=source_url,
+            event_key=event_key,
+            event_code=event_code,
+            name=title,
+            day=local_start.date(),
+            impact=impact,
+            country="EA",
+            currency="EUR",
+            category=category,
+            timezone="Europe/Luxembourg",
+            time_precision="date" if all_day else "minute",
+            scheduled_at=None if all_day else start.astimezone(UTC).isoformat(),
+            reference_period=str(item.get("period") or "") or None,
+            related_indicators=indicators,
+        )
+        event["event_status"] = "provisional" if item.get("preliminary") is True else "scheduled"
+        event["eurostat_record_id"] = record_id or None
+        event["eurostat_dataset_codes"] = [code.strip() for code in dataset_codes.split(",") if code.strip()]
+        event["eurostat_author"] = author
+        event["eurostat_theme"] = str(item.get("theme") or "") or None
+        event["eurostat_all_day"] = all_day
+        event["eurostat_source_start"] = start.astimezone(UTC).isoformat()
+        event["eurostat_preliminary"] = bool(item.get("preliminary", False))
+        event["eurostat_release_types"] = release_types
+        events.append(event)
+
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
 def sync_official_calendars(
     engine: Engine,
     *,
@@ -801,7 +911,7 @@ def sync_official_calendars(
     now: datetime | None = None,
     years: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
-    """Sync official Fed, BLS, BEA, BOJ, ECB and BOE schedules with source-level failure reporting."""
+    """Sync official Fed, BLS, BEA, BOJ, ECB, BOE, ONS and Eurostat schedules with source-level failure reporting."""
     now_utc = to_utc(now or datetime.now(UTC))
     calendar_years = years or (now_utc.year, now_utc.year + 1)
     events: list[dict[str, Any]] = []
@@ -854,6 +964,22 @@ def sync_official_calendars(
         BOE_URL,
         {},
         lambda body: parse_boe_calendar(body, years=set(calendar_years), source_url=BOE_URL),
+    )
+    calendar_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    calendar_end = calendar_start.replace(year=calendar_start.year + 1) - timedelta(seconds=1)
+    eurostat_params = {
+        "category": "0",
+        "start": calendar_start.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "end": calendar_end.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "isEuroindicator": "true",
+        "theme": "0",
+        "timeZone": "Europe/Luxembourg",
+    }
+    fetch_source(
+        "eurostat",
+        EUROSTAT_URL,
+        eurostat_params,
+        lambda body: parse_eurostat_calendar(body, source_url=EUROSTAT_CALENDAR_PAGE),
     )
     for release_type, default_status in (("type-upcoming", "scheduled"), ("type-cancelled", "cancelled")):
         for page in range(1, ONS_MAX_PAGES + 1):
