@@ -138,14 +138,16 @@ def test_adx_matches_independent_batch_wilder_reference() -> None:
         closes.append(close)
         highs.append(high)
         lows.append(low)
-        strategy.on_bar({
-            "index": index,
-            "closes": closes,
-            "highs": highs,
-            "lows": lows,
-            "state": state,
-            "in_position": False,
-        })
+        strategy.on_bar(
+            {
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "state": state,
+                "in_position": False,
+            }
+        )
 
         if previous_close is not None and previous_high is not None and previous_low is not None:
             up = high - previous_high
