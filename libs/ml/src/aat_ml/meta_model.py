@@ -176,6 +176,10 @@ class MetaLearner:
             row.label_end_at for row in rows[train_end:calibration_end] if row.label_end_at is not None
         )
         test_first = rows[calibration_end]
+        train_last_ts = rows[train_end - 1].timestamp
+        calibration_last_ts = rows[calibration_end - 1].timestamp
+        assert train_last_ts is not None
+        assert calibration_last_ts is not None
         assert calibration_first.timestamp is not None
         assert test_first.timestamp is not None
         if train_label_end > calibration_first.timestamp:
@@ -299,12 +303,8 @@ class MetaLearner:
             "base_models": sorted(set().union(*(r.base_predictions.keys() for r in rows))),
             "feature_names": list(self.config.feature_names),
             "split_boundaries": {
-                "train_end": rows[train_end - 1].timestamp.isoformat()
-                if rows[train_end - 1].timestamp
-                else None,
-                "calibration_end": rows[calibration_end - 1].timestamp.isoformat()
-                if rows[calibration_end - 1].timestamp
-                else None,
+                "train_end": train_last_ts.isoformat(),
+                "calibration_end": calibration_last_ts.isoformat(),
                 "test_start": test_first.timestamp.isoformat() if test_first.timestamp else None,
             },
             "oof_rows": sum(1 for flag in oof_flags if flag),
