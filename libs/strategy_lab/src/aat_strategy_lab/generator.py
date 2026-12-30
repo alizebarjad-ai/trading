@@ -590,7 +590,7 @@ _SESSION_ADR_ON_BAR = """
         return None
 """
 
- 
+
 _ADX_TREND_ON_BAR = """
     def on_bar(self, ctx):
         self._update(ctx)
