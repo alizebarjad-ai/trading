@@ -279,8 +279,9 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - PR #40 در main ادغام شد: مسیر صریح Bybit Spot برای BTC-USD و ETH-USD با انتخاب Venue، مشخصات کانونی ابزار، هزینه‌های per-symbol، funding صفر برای Spot و الزام Market Context برای Forex/Gold/Crypto. تنظیمات هزینهٔ Bybit فرض پژوهشی‌اند، نه نرخ تأییدشدهٔ حساب: spread ثابت ۵ bps، commission برابر ۵٫۵ bps در هر سمت و slippage مدل‌شده؛ USD/USDT parity فرض شده و ریسک depeg پوشش داده نشده است.
 - batch پژوهش 1h اکنون ۸ خانواده از جمله `adx_trend` را برای Forex، Gold و Crypto پوشش می‌دهد. فرمان اجرا روی پایگاه دادهٔ محلی موجود: `.\tools\strategy_research\run_forexer_h1_research.ps1 -Asset all -Trials 15 -WalkForwardFolds 3`. این فرمان فقط پژوهش/بک‌تست می‌کند و معاملهٔ زنده‌ای فعال نمی‌کند.
 - CI خودکار کد، type check، تست‌های واحد/قرارداد و integration را تأیید می‌کند؛ با این حال پژوهش walk-forward روی پایگاه دادهٔ محلی پس از اصلاح P&L هنوز اجرا و گزارش نشده است. بنابراین هیچ ادعای سودآوری جدید یا مجوز Paper/Live ثبت نمی‌شود. تاریخچهٔ موجود باید استفاده شود؛ استخراج مجدد داده یا migration دیتابیس برای این مرحله لازم نیست.
-- PR #39 در main ادغام شد: موتور Price Action علّی و PriceActionAgent به LangGraph متصل شدند؛ خروجی به chief context می‌رود اما در رأی جهت‌دار دخالت ندارد. این پیاده‌سازی هنوز کل Phase 2 را نمی‌بندد: استراتژی مستقل price_action_structure، scoring، همگرایی چندتایم‌فریمی و اعتبارسنجی OOS باقی است. Session Agent مستقل نیز هنوز پیاده‌سازی نشده است.
-- گام اجرایی بعد: اجرای batch روی داده‌های موجود Forexer/Gold/Bybit و بررسی گزارش‌های OOS، هزینه، پایداری بین foldها و G1–G12؛ سپس تکمیل استراتژی مستقل Price Action و موتور/ایجنت Session & ADR طبق ترتیب سند. هیچ داده‌ای مجدداً استخراج نمی‌شود.
+- PR #39 موتور Price Action علّی و PriceActionAgent را به LangGraph متصل کرد. PR #44 نیز خانواده مستقل price_action_structure را با امتیازدهی قابل تنظیم اضافه کرد؛ خروجی‌های آن امتیاز شواهد هستند، نه احتمال موفقیت. همگرایی چندتایم‌فریمی و اعتبارسنجی OOS هنوز باقی است.
+- موتور و SessionAgent نیز در commit `07af925` به main اضافه شدند: session windows با IANA timezone/DST، overlap، روز معاملاتی فارکس و ADR از روزهای بسته‌شده. این Agent هم context-only است و رأی جهت‌دار نمی‌دهد. استراتژی‌های مستقل Asia/London/New York و اعتبارسنجی OOS هنوز باقی‌اند.
+- گام اجرایی بعد: اجرای batch روی داده‌های موجود Forexer/Gold/Bybit و بررسی گزارش‌های OOS، هزینه، پایداری بین foldها و G1–G12؛ سپس تکمیل MTF Price Action و خانواده‌های مستقل Session طبق ترتیب سند. هیچ داده‌ای مجدداً استخراج نمی‌شود.
 
 
 ### اتصال موتور و ایجنت Price Action — PR #39 — 2026-12-30
@@ -289,3 +290,19 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - ساختار HH/HL/LH/LL، BOS/CHoCH، liquidity sweep، equal levels، FVG، order-block candidate، supply/demand و candle patterns تولید می‌شود.
 - PriceActionAgent به‌عنوان گره مستقل LangGraph اجرا می‌شود و خروجی آن به chief context اضافه می‌شود؛ `directional_vote_input=false` است و confidence صرفاً completeness ویژگی‌ها را نشان می‌دهد، نه احتمال موفقیت.
 - این PR شواهد کد و CI است، نه اثبات مزیت معاملاتی. استراتژی مستقل price_action_structure، scoring و multi-timeframe confluence هنوز باقی‌اند. Session/ADR Agent مستقل نیز هنوز وجود ندارد.
+
+
+### تکمیل اولیه Price Action structure — PR #44 — 2026-12-30
+
+- خانواده مستقل `price_action_structure` به‌صورت جدا از قالب قدیمی `price_action` به Strategy Generator اضافه شد.
+- ورود بر اساس Swing تأییدشده با کندل‌های سمت راست، BOS، liquidity sweep، FVG retest و تأیید کندلی امتیازدهی می‌شود.
+- وزن مؤلفه‌ها، حداقل امتیاز، cooldown، ATR/structural stop و خروج ساختاری قابل تنظیم‌اند. امتیاز خروجی احتمال موفقیت نیست.
+- قالب قدیمی برای سازگاری حفظ شده است؛ H1 research batch در این PR تغییر نکرده و خانواده جدید هنوز در batch فعال قرار نگرفته است.
+- CI PR #44 موفق است؛ این فقط صحت کد و آزمون‌های علّی را نشان می‌دهد، نه سودآوری. MTF confluence و OOS هنوز انجام نشده‌اند.
+
+### اتصال Session & ADR Engine و Agent — commit 07af925 — 2026-12-30
+
+- موتور `aat_data.sessions` جلسات Tokyo/London/New York را با timezoneهای IANA و DST محاسبه می‌کند و overlapها را حفظ می‌کند.
+- روز معاملاتی فارکس در 17:00 نیویورک roll می‌شود؛ ADR فقط از روزهای کامل‌شده محاسبه می‌شود و روز جاری از میانگین حذف است.
+- `SessionAgent` به LangGraph متصل است و خروجی را به chief context می‌دهد؛ `directional_vote_input=false`.
+- این اتصال به‌تنهایی استراتژی معاملاتی نمی‌سازد. Asia breakout، London momentum، New York continuation و Session reversal باید به خانواده‌های مستقل تولید و ارزیابی‌شونده تبدیل شوند.

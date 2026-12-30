@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `3b9183999fc599083eb0b285046b1a602eb90047`, inspected 2026-12-30. Includes merged PRs #34–#40 and #39 Price Action integration.  
+**Snapshot:** main commit `654bef661f3b80aa060e5b93fcf22cbdf2e6c230`, inspected 2026-12-30. Includes merged PRs #34–#44 and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -19,12 +19,12 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context) | full CPI/NFP/GDP/central-bank event calendar, BOJ primary RSS, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
 | News / sentiment | `agents/news.py`, `sentiment.py`, news pipeline | INTEGRATED | event impact validation and source freshness/quality |
-| Session analysis | `session_levels.py`, `asia_range_breakout_signal`, `london_momentum_signal`, `new_york_continuation_signal`, `session_reversal_signal`, `session_adr` | IMPLEMENTED (research utilities); Asia breakout and session ADR are declared strategy families | London/NY helpers are not independent generated strategy families; add explicit London/NY strategies, session-specific backtest cohorts and a dedicated graph agent |
-| Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration; verify evidence references and causal structure features |
+| Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | independent Asia/London/New York/Session reversal strategy families, holiday conventions and OOS cohorts |
+| Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44 | INTEGRATED (context-only agent + independent strategy template) | MTF confluence, zone lifecycle, active research batch wiring and OOS validation |
 | Meta-Learner | `aat_ml/meta_model.py` | DESIGNED / IMPLEMENTED component | OOF training, evaluation, registry, inference integration |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI/backtest validation pending | validate indicator parity against an independent reference, then evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
-| Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (8 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR, ADX trend) | London momentum and New York continuation exist only as helper signals, not generated strategy families |
+| Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (9 approved families including legacy `price_action` and new `price_action_structure`; active H1 batch remains 8 families) | London momentum and New York continuation are not yet independent generated families; new Price Action family is not yet in the H1 batch |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
 | Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED (Forexer/Bybit configs, explicit venue, PIT FX, purge/embargo, G1–G12, effective Forex/Gold specs and contract-sized PnL) | regenerate OOS reports after PnL correction; verify actual local broker cost/spec coverage |
 
@@ -98,3 +98,15 @@ execution is enabled.
 | Session & ADR specialist agent | current session utilities/helpers | NOT INTEGRATED | independent engine, agent, session/ADR filters and generated families |
 
 PR #39 CI passed, including integration tests proving the agent is present in the analysis graph and its output is not used as a directional vote. This does not prove trading edge or complete Phase 2.
+
+
+## Session and Price Action specialist status — main commit 07af925 / PR #44 — 2026-12-30
+
+| Capability | Main-branch evidence | Status | Remaining proof |
+|---|---|---|---|
+| Session & ADR Engine | `libs/data/src/aat_data/sessions.py` | INTEGRATED; timezone/DST-aware, overlapping sessions, 17:00 New York rollover, ADR excludes current day | validate instrument-specific sessions, holiday calendars and DST boundary cohorts |
+| SessionAgent | `libs/intelligence/src/aat_intel/agents/session.py`, graph build | INTEGRATED as contextual-only evidence | independent Session strategy families and OOS evidence; no directional vote today |
+| Price Action structure strategy | `price_action_structure` template in Strategy Generator; PR #44 | INTEGRATED with causal swing confirmation and configurable evidence scoring | add MTF confluence, zone lifecycle, H1 batch wiring and OOS validation |
+| Session-specific generated strategies | existing session helpers and Asia/session ADR templates | PARTIAL | independent London momentum, New York continuation and session reversal families |
+
+Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/property tests, integration tests and dashboard build. These checks do not prove profitability. The H1 research batch has not been run on the user's local database in this session; no data was re-extracted.
