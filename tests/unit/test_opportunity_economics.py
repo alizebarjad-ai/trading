@@ -11,7 +11,6 @@ from aat_strategy_lab.economics import OpportunityValuationError, build_market_c
 from aat_strategy_lab.fx_conversion import FXRatePoint, HistoricalFXBook
 from aat_strategy_lab.market_context import BacktestMarketContext, InstrumentMarketSpec
 
-
 AS_OF = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 
 
