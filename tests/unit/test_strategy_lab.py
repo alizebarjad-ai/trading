@@ -1342,3 +1342,128 @@ def test_research_uses_explicit_market_context_costs_for_gold() -> None:
 def test_market_specific_research_requires_explicit_market_context(asset_class: str, symbol: str) -> None:
     with pytest.raises(ValueError, match="requires --market-config"):
         _resolve_research_cost_model(asset_class, (symbol,), None)
+
+
+def _session_strategy_context() -> dict[str, Any]:
+    return {
+        "active_sessions": ["london"],
+        "session_levels": {
+            "asia": {"high": 101.0, "low": 99.0},
+            "london": {"high": 102.5, "low": 100.5},
+        },
+        "adr_consumed_fraction": 0.3,
+        "previous_day": {"high": 102.0, "low": 98.0},
+    }
+
+
+def _run_session_strategy(
+    family: str,
+    context: dict[str, Any],
+    *,
+    opens: list[float],
+    highs: list[float],
+    lows: list[float],
+    closes: list[float],
+) -> dict[str, Any] | None:
+    spec = spec_from_family(f"{family}_test", family, "forex")
+    strategy = instantiate_strategy(generate_strategy_code(spec), {})
+    state: dict[str, Any] = {}
+    base = {
+        "index": 0,
+        "opens": [opens[0]],
+        "highs": [highs[0]],
+        "lows": [lows[0]],
+        "closes": [closes[0]],
+        "state": state,
+        "in_position": False,
+        "session_context": context,
+    }
+    strategy.on_bar(base)
+    base.update(
+        {
+            "index": 1,
+            "opens": opens,
+            "highs": highs,
+            "lows": lows,
+            "closes": closes,
+        }
+    )
+    return strategy.on_bar(base)
+
+
+def test_london_momentum_is_independent_and_requires_session_context() -> None:
+    spec = spec_from_family("london", "london_momentum", "forex")
+    assert spec.template == "london_momentum"
+    signal = _run_session_strategy(
+        "london_momentum",
+        _session_strategy_context(),
+        opens=[100.0, 101.0],
+        highs=[100.5, 102.5],
+        lows=[99.5, 100.5],
+        closes=[100.0, 102.0],
+    )
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["rationale_code"] == "london_momentum_long"
+    assert (
+        _run_session_strategy(
+            "london_momentum",
+            {},
+            opens=[100.0, 101.0],
+            highs=[100.5, 102.5],
+            lows=[99.5, 100.5],
+            closes=[100.0, 102.0],
+        )
+        is None
+    )
+
+
+def test_new_york_continuation_requires_completed_london_session() -> None:
+    context = _session_strategy_context()
+    context["active_sessions"] = ["new_york"]
+    context["session_levels"]["london"] = {"high": 101.5, "low": 99.5}
+    signal = _run_session_strategy(
+        "new_york_continuation",
+        context,
+        opens=[100.0, 101.5],
+        highs=[100.5, 102.5],
+        lows=[99.5, 101.0],
+        closes=[100.0, 102.0],
+    )
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["rationale_code"] == "new_york_continuation_long"
+
+    context["active_sessions"] = ["london", "new_york"]
+    assert (
+        _run_session_strategy(
+            "new_york_continuation",
+            context,
+            opens=[100.0, 101.5],
+            highs=[100.5, 102.5],
+            lows=[99.5, 101.0],
+            closes=[100.0, 102.0],
+        )
+        is None
+    )
+
+
+def test_session_reversal_requires_prior_day_sweep_and_reclaim() -> None:
+    context = _session_strategy_context()
+    context["active_sessions"] = ["new_york"]
+    signal = _run_session_strategy(
+        "session_reversal",
+        context,
+        opens=[100.0, 102.5],
+        highs=[100.5, 103.5],
+        lows=[99.5, 100.0],
+        closes=[100.0, 101.5],
+    )
+    assert signal is not None
+    assert signal["direction"] == "short"
+    assert signal["rationale_code"] == "session_reversal_prior_high_sweep"
+
+
+def test_session_strategy_families_reject_non_fx_asset_classes() -> None:
+    with pytest.raises(ValueError, match="supports forex and gold only"):
+        spec_from_family("invalid_session_asset", "london_momentum", "equity")
