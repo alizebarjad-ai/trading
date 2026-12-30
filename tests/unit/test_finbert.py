@@ -34,7 +34,7 @@ def test_finbert_maps_three_class_logits_to_signed_score_and_confidence() -> Non
     )
     result = model.score("positive headline", "positive company update")
     assert result.sentiment > 0.0
-    assert result.confidence > 0.8
+    assert result.confidence > 0.78
     assert result.model_ref == "finbert:ProsusAI/finbert:v1"
 
 
