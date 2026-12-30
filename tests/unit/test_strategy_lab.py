@@ -1251,6 +1251,12 @@ def test_research_uses_explicit_market_context_costs_for_gold() -> None:
     assert spec_from_family("gold_trend", "trend_following", "gold").asset_class == "gold"
 
 
-def test_forex_research_still_requires_explicit_market_context() -> None:
-    with pytest.raises(ValueError, match="Forex research requires --market-config"):
-        _resolve_research_cost_model("forex", ("EUR-USD",), None)
+@pytest.mark.parametrize(
+    ("asset_class", "symbol"),
+    [("forex", "EUR-USD"), ("gold", "XAU-USD"), ("crypto", "BTC-USD")],
+)
+def test_market_specific_research_requires_explicit_market_context(
+    asset_class: str, symbol: str
+) -> None:
+    with pytest.raises(ValueError, match="requires --market-config"):
+        _resolve_research_cost_model(asset_class, (symbol,), None)
