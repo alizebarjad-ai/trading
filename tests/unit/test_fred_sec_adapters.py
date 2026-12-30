@@ -215,8 +215,7 @@ data-gtm-release-date="20270714" data-gtm-release-time="07:00">GDP monthly estim
     events = parse_ons_calendar(body)
     assert [event["event_code"] for event in events] == ["UK_CPI", "UK_GDP"]
     assert events[0]["scheduled_at"] == "2027-07-14T08:30:00+00:00"
-    assert events[1]["event_status"] == "scheduled"
-    assert events[1]["eurostat_preliminary"] is True
+    assert events[1]["event_status"] == "provisional"
     assert events[1]["scheduled_at"] == "2027-07-14T06:00:00+00:00"
     assert all(event["currency"] == "GBP" for event in events)
 
@@ -339,7 +338,8 @@ def test_eurostat_calendar_extracts_hicp_gdp_and_unemployment_without_inventing_
         "prc_hicp_manr",
         "prc_hicp_mmor",
     ]
-    assert events[1]["event_status"] == "provisional"
+    assert events[1]["event_status"] == "scheduled"
+    assert events[1]["eurostat_preliminary"] is True
     assert events[1]["reference_period"] == "Q4/2026"
 
 
