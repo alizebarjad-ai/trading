@@ -840,7 +840,7 @@ _NEW_YORK_CONTINUATION_ON_BAR = """
         self._update(ctx)
         st = ctx["state"]
         p = self.p
-        if ctx.get("in_position", False) or st["atr"] <= 0.0:
+        if ctx.get("in_position", False) or st["atr"] <= 0.0 or len(ctx["closes"]) < 2:
             return None
         session = ctx.get("session_context")
         if not isinstance(session, dict):
