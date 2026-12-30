@@ -287,7 +287,10 @@ def test_eurostat_calendar_extracts_hicp_gdp_and_unemployment_without_inventing_
             {
                 "recordid": "24464770",
                 "allDay": True,
-                "types": [{"label": "Data release", "order": 1}, {"label": "Euro indicators release", "order": 2}],
+                "types": [
+                    {"label": "Data release", "order": 1},
+                    {"label": "Euro indicators release", "order": 2},
+                ],
                 "period": "November 2026",
                 "euroind": True,
                 "euroindAuthor": "estat",
