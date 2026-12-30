@@ -8,6 +8,7 @@ touch persistence, broker adapters, or live execution.
 from __future__ import annotations
 
 from datetime import datetime
+import math
 from decimal import Decimal
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5

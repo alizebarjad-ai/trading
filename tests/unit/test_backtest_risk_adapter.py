@@ -54,12 +54,13 @@ def _evaluate(**overrides: Any) -> Evaluation:
 def test_backtest_risk_kernel_requires_broker_spec_for_forex_and_gold() -> None:
     import pytest
 
-    forex = CostModel(
-        venue="forexer", asset_class="forex", spread_bps=1.0, commission_bps=0.0,
-        slippage_base_bps=0.0, slippage_k_sqrt=0.0, contract_size=100000, lot_step=0.01,
-    )
-    with pytest.raises(ValueError, match="requires broker instrument specifications"):
-        _evaluate(cost_model=forex)
+    for asset_class in ("forex", "gold"):
+        model = CostModel(
+            venue="forexer", asset_class=asset_class, spread_bps=1.0, commission_bps=0.0,
+            slippage_base_bps=0.0, slippage_k_sqrt=0.0, contract_size=100000, lot_step=0.01,
+        )
+        with pytest.raises(ValueError, match="requires broker instrument specifications"):
+            _evaluate(cost_model=model)
 
 
 def test_backtest_risk_kernel_uses_broker_instrument_spec(monkeypatch: Any) -> None:

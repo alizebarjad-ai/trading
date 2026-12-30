@@ -7,6 +7,7 @@ historical FX book. It deliberately has no generic cost or FX fallback.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -40,6 +41,8 @@ class InstrumentMarketSpec:
     specification_verified: bool | None = None
 
     def __post_init__(self) -> None:
+        if not math.isfinite(float(self.min_notional)) or self.min_notional < 0:
+            raise ValueError("min_notional must be finite and non-negative")
         if not self.symbol.strip() or not self.venue.strip() or not self.quote_currency.strip():
             raise ValueError("instrument symbol, venue and quote_currency are required")
         for name in (
