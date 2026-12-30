@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import math
 import os
-from importlib import import_module
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
+from importlib import import_module
 from typing import Any
 
 DEFAULT_MODEL = "ProsusAI/finbert"
