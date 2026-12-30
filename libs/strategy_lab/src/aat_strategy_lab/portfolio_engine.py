@@ -143,15 +143,11 @@ def run_portfolio_backtest(
             elapsed = max((ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
             financing = (
                 position.qty
-
                 * contract_size
-
                 * position.entry_price
-
                 * position.daily_financing_bps
 
                 / 10000.0
-
                 * elapsed
             )
             mark_fx = market_context.fx_rate_for(symbol, as_of=ts) if market_context else position.fx_rate
@@ -193,15 +189,11 @@ def run_portfolio_backtest(
         elapsed = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
         financing = (
             position.qty
-
             * contract_size
-
             * position.entry_price
-
             * position.daily_financing_bps
 
             / 10000.0
-
             * elapsed
         )
         close_fx = market_context.fx_rate_for(symbol, as_of=bar.ts) if market_context else position.fx_rate
