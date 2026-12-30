@@ -250,9 +250,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         venue_by_symbol=venue_by_symbol,
     )
     asset_class = dataset.asset_class
-    cost_model = _resolve_research_cost_model(
-        asset_class, config.symbols, config.market_context
-    )
+    cost_model = _resolve_research_cost_model(asset_class, config.symbols, config.market_context)
     train_ds, oos_ds = _split_is_oos(dataset)
     det_family, stats = hypothesize(train_ds)
     if config.family is not None:
