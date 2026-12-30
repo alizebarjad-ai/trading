@@ -121,6 +121,19 @@ _COMMON_INIT = """
             st["prev_fast"] = c
             st["prev_slow"] = c
             st["prev_close"] = c
+            st["adx_prev_high"] = h
+            st["adx_prev_low"] = l
+            st["adx_plus_dm_sum"] = 0.0
+            st["adx_minus_dm_sum"] = 0.0
+            st["adx_tr_sum"] = 0.0
+            st["adx_plus_dm"] = 0.0
+            st["adx_minus_dm"] = 0.0
+            st["adx_dx_sum"] = 0.0
+            st["adx_dx_count"] = 0
+            st["adx"] = 0.0
+            st["plus_di"] = 0.0
+            st["minus_di"] = 0.0
+            st["adx_ready"] = False
             st["rsi_avg_gain"] = 0.0
             st["rsi_avg_loss"] = 0.0
             st["rsi_gain_sum"] = 0.0
@@ -172,6 +185,41 @@ _COMMON_INIT = """
             st["atr"] = st["atr_sum"] / atr_period
         else:
             st["atr"] = (st["atr"] * (atr_period - 1) + tr) / atr_period
+        # Wilder Directional Movement / ADX. All values use only the current
+        # closed bar and prior state, so this is causal and safe for streaming.
+        adx_period = int(p.get("adx_period", 14))
+        up_move = h - st["adx_prev_high"]
+        down_move = st["adx_prev_low"] - l
+        plus_dm = up_move if up_move > down_move and up_move > 0.0 else 0.0
+        minus_dm = down_move if down_move > up_move and down_move > 0.0 else 0.0
+        if n <= adx_period:
+            st["adx_plus_dm_sum"] += plus_dm
+            st["adx_minus_dm_sum"] += minus_dm
+            st["adx_tr_sum"] += tr
+            if n == adx_period:
+                st["adx_plus_dm"] = st["adx_plus_dm_sum"]
+                st["adx_minus_dm"] = st["adx_minus_dm_sum"]
+                st["adx_tr"] = st["adx_tr_sum"]
+        else:
+            st["adx_plus_dm"] = st["adx_plus_dm"] - st["adx_plus_dm"] / adx_period + plus_dm
+            st["adx_minus_dm"] = st["adx_minus_dm"] - st["adx_minus_dm"] / adx_period + minus_dm
+            st["adx_tr"] = st["adx_tr"] - st["adx_tr"] / adx_period + tr
+        if n >= adx_period and st["adx_tr"] > 0.0:
+            st["plus_di"] = 100.0 * st["adx_plus_dm"] / st["adx_tr"]
+            st["minus_di"] = 100.0 * st["adx_minus_dm"] / st["adx_tr"]
+            di_total = st["plus_di"] + st["minus_di"]
+            dx = 100.0 * abs(st["plus_di"] - st["minus_di"]) / di_total if di_total > 0.0 else 0.0
+            if not st["adx_ready"]:
+                if st["adx_dx_count"] < adx_period:
+                    st["adx_dx_sum"] += dx
+                    st["adx_dx_count"] += 1
+                if st["adx_dx_count"] == adx_period:
+                    st["adx"] = st["adx_dx_sum"] / adx_period
+                    st["adx_ready"] = True
+            else:
+                st["adx"] = (st["adx"] * (adx_period - 1) + dx) / adx_period
+        st["adx_prev_high"] = h
+        st["adx_prev_low"] = l
         st["cross_up"] = st["ema_fast"] > st["ema_slow"] and st["prev_fast"] <= st["prev_slow"]
         st["cross_down"] = st["ema_fast"] < st["ema_slow"] and st["prev_fast"] >= st["prev_slow"]
         st["prev_fast"] = st["ema_fast"]
@@ -541,6 +589,48 @@ _SESSION_ADR_ON_BAR = """
         return None
 """
 
+ 
+_ADX_TREND_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        if ctx.get("in_position", False) or not st["adx_ready"]:
+            return None
+        atr = st["atr"]
+        if atr <= 0.0 or st["adx"] < p["adx_threshold"]:
+            return None
+        if st["plus_di"] > st["minus_di"]:
+            return {
+                "direction": "long",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "adx_trend_long",
+            }
+        if st["minus_di"] > st["plus_di"]:
+            return {
+                "direction": "short",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "adx_trend_short",
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        p = self.p
+        side = ctx["side"]
+        if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if st["adx_ready"] and st["adx"] < p["adx_threshold"] * 0.75:
+            return {"action": "exit", "reason": "trend_weakening"}
+        if side == "long" and st["minus_di"] > st["plus_di"]:
+            return {"action": "exit", "reason": "directional_reversal"}
+        if side == "short" and st["plus_di"] > st["minus_di"]:
+            return {"action": "exit", "reason": "directional_reversal"}
+        return None
+"""
+
 _TEMPLATES = {
     "ema_cross": _EMA_ON_BAR,
     "breakout": _BREAKOUT_ON_BAR,
@@ -548,6 +638,7 @@ _TEMPLATES = {
     "price_action": _PRICE_ACTION_ON_BAR,
     "session_adr": _SESSION_ADR_ON_BAR,
     "mean_reversion": _MEANREV_ON_BAR,
+    "adx_trend": _ADX_TREND_ON_BAR,
 }
 
 
