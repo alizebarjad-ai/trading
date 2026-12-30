@@ -1,0 +1,39 @@
+# Price Action Engine
+
+## Purpose and boundary
+
+The Price Action Engine converts closed OHLCV bars into deterministic, versioned analytical features. It is not a strategy, does not create an order intent, and has no access to the Risk Kernel or execution adapters. Its output is contextual evidence for downstream agents and strategy research.
+
+## Current output
+
+The first implementation emits:
+
+- Confirmed swing highs and lows with HH/HL/LH/LL labels.
+- Market structure state (bullish, bearish, neutral).
+- The latest close-confirmed BOS or CHoCH event.
+- Buy-side and sell-side liquidity sweeps.
+- Equal-high and equal-low clusters.
+- Three-candle fair-value gaps with open, mitigated, or filled state.
+- Displacement-confirmed order-block candidates and supply/demand zones.
+- Doji, pin-bar, engulfing, and inside-bar patterns.
+- ATR and explicit data provenance.
+
+## Causality and data contract
+
+- Input is the canonical Bar type. Bar timestamps represent candle close time.
+- The analysis requires a timezone-aware as_of value and excludes bars after it.
+- Input bars must be strictly chronological and have unique timestamps.
+- OHLC values must be finite, positive, and internally consistent.
+- A swing is not visible until the configured right-hand confirmation bars have closed. The output preserves both pivot_at and confirmed_at.
+- The current break event is emitted only when the latest close crosses a confirmed swing level relative to the preceding close.
+- Every snapshot includes a schema version, visible bar range, as_of, and provenance flags.
+
+## Integration policy
+
+The Price Action Agent runs as an independent LangGraph node. Its payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules.
+
+The agent confidence field measures feature completeness only. It is not a directional probability, strategy expectancy, or evidence of profitability.
+
+## Deliberate limitations
+
+This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Advanced multi-timeframe zone confluence, order-block lifecycle tracking, volume-profile liquidity, and instrument-specific thresholds remain subsequent work. No profitability claim is made.

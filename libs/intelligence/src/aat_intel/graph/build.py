@@ -301,6 +301,20 @@ def _chief_message(
                 summary = payload.get("summary")
                 if isinstance(summary, dict):
                     summary["confidence"] = reduced
+        price_action = results.get(AgentName.PRICE_ACTION.value)
+        if price_action is not None and price_action.status is AgentStatus.OK:
+            payload["price_action"] = {
+                "schema_version": price_action.payload.get("schema_version"),
+                "structure": price_action.payload.get("structure"),
+                "latest_break": price_action.payload.get("latest_break"),
+                "liquidity_sweeps": price_action.payload.get("liquidity_sweeps", []),
+                "equal_levels": price_action.payload.get("equal_levels", []),
+                "fair_value_gaps": price_action.payload.get("fair_value_gaps", []),
+                "order_block": price_action.payload.get("order_block"),
+                "supply_demand_zones": price_action.payload.get("supply_demand_zones", []),
+                "candle_patterns": price_action.payload.get("candle_patterns", []),
+                "directional_vote_input": False,
+            }
         sentiment = results.get(AgentName.SENTIMENT.value)
         if sentiment is not None and sentiment.status is AgentStatus.OK:
             payload["sentiment"] = {
@@ -434,12 +448,14 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     from aat_intel.agents.fundamental import FundamentalAgent
     from aat_intel.agents.macro import MacroAgent
     from aat_intel.agents.news import NewsAgent
+    from aat_intel.agents.price_action import PriceActionAgent
     from aat_intel.agents.regime import MarketRegimeAgent
     from aat_intel.agents.sentiment import SentimentAgent
     from aat_intel.agents.technical import TechnicalAgent
 
     agents: list[AgentCallable] = [
         TechnicalAgent(),
+        PriceActionAgent(),
         MarketRegimeAgent(),
         DirectionModelAgent(),
         MacroAgent(),

@@ -1,0 +1,76 @@
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+
+from aat_data.canonical import Bar
+from aat_data.price_action import PriceActionConfig, analyze_price_action
+
+
+def _bars(closes: list[float]) -> list[Bar]:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows = []
+    for index, close in enumerate(closes):
+        ts = start + timedelta(hours=index + 1)
+        previous = closes[index - 1] if index else close
+        rows.append(Bar(
+            ts=ts, open=Decimal(str(previous)),
+            high=Decimal(str(max(previous, close) + 0.5)),
+            low=Decimal(str(min(previous, close) - 0.5)),
+            close=Decimal(str(close)), volume=Decimal("100"),
+        ))
+    return rows
+
+
+def test_price_action_excludes_bars_after_as_of() -> None:
+    bars = _bars([10, 11, 12, 11, 13, 14, 13, 15, 16, 15, 17, 18, 17, 19, 20, 19, 21])
+    as_of = bars[-2].ts
+    result = analyze_price_action(bars, as_of=as_of, config=PriceActionConfig(atr_period=5))
+    assert result["last_bar_at"] == as_of.isoformat()
+    assert result["bar_count"] == len(bars) - 1
+    assert result["provenance"]["future_bars_excluded"] is True
+
+
+def test_price_action_requires_timezone_aware_as_of() -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        analyze_price_action(_bars([10 + i for i in range(20)]), as_of=datetime(2026, 1, 2))
+
+
+def test_price_action_rejects_duplicate_or_unsorted_timestamps() -> None:
+    bars = _bars([10 + i for i in range(20)])
+    invalid = [bars[0], bars[2], bars[1], *bars[3:]]
+    with pytest.raises(ValueError, match="strictly chronological"):
+        analyze_price_action(invalid, as_of=bars[-1].ts)
+
+
+def test_price_action_waits_for_swing_confirmation() -> None:
+    bars = _bars([10, 11, 13, 12, 11, 12, 13, 14, 13, 12, 13, 14, 15, 14, 13, 14, 15, 16, 15, 14])
+    result = analyze_price_action(
+        bars, as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=2, atr_period=5),
+    )
+    for swing in (result["structure"]["latest_swing_high"], result["structure"]["latest_swing_low"]):
+        if swing is not None:
+            assert datetime.fromisoformat(swing["confirmed_at"]) <= bars[-1].ts
+
+
+def test_price_action_returns_structured_features_only() -> None:
+    bars = _bars([10, 11, 12, 11, 10, 11, 13, 14, 13, 12, 14, 15, 14, 13, 15, 16, 15, 14, 16, 17])
+    result = analyze_price_action(
+        bars, as_of=bars[-1].ts,
+        config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
+    )
+    assert result["schema_version"] == "1.0.0"
+    assert result["structure"]["trend"] in {"bullish", "bearish", "neutral"}
+    assert "latest_break" in result and "liquidity_sweeps" in result
+    assert "fair_value_gaps" in result and "supply_demand_zones" in result
+    assert "candle_patterns" in result
+    assert result["provenance"]["bar_timestamp_semantics"] == "candle_close_time"
+
+
+def test_price_action_rejects_invalid_ohlc() -> None:
+    bars = _bars([10 + i for i in range(20)])
+    last = bars[-1]
+    bars[-1] = Bar(ts=last.ts, open=last.open, high=Decimal("1"), low=last.low, close=last.close)
+    with pytest.raises(ValueError, match="invalid OHLC"):
+        analyze_price_action(bars, as_of=bars[-1].ts)
