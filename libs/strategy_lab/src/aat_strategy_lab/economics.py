@@ -72,7 +72,9 @@ def build_market_costed_opportunity(
     if spec.contract_size is None or spec.contract_size <= 0:
         raise OpportunityValuationError("broker contract_size is required")
     if not math.isclose(model.contract_size, spec.contract_size, rel_tol=1e-9, abs_tol=1e-12):
-        raise OpportunityValuationError("cost model contract_size differs from broker instrument specification")
+        raise OpportunityValuationError(
+            "cost model contract_size differs from broker instrument specification"
+        )
     if spec.volume_step is not None and not math.isclose(
         model.lot_step, spec.volume_step, rel_tol=1e-9, abs_tol=1e-12
     ):
@@ -108,20 +110,32 @@ def build_market_costed_opportunity(
 
     try:
         payoff, _ = market_context.fx_book.convert(
-            gross_payoff_profit_ccy, profit_currency, market_context.account_currency,
-            as_of=as_of, max_age=market_context.max_fx_age,
+            gross_payoff_profit_ccy,
+            profit_currency,
+            market_context.account_currency,
+            as_of=as_of,
+            max_age=market_context.max_fx_age,
         )
         expected_loss, _ = market_context.fx_book.convert(
-            gross_loss_profit_ccy, profit_currency, market_context.account_currency,
-            as_of=as_of, max_age=market_context.max_fx_age,
+            gross_loss_profit_ccy,
+            profit_currency,
+            market_context.account_currency,
+            as_of=as_of,
+            max_age=market_context.max_fx_age,
         )
         execution_cost, _ = market_context.fx_book.convert(
-            execution_cost_quote, quote_currency, market_context.account_currency,
-            as_of=as_of, max_age=market_context.max_fx_age,
+            execution_cost_quote,
+            quote_currency,
+            market_context.account_currency,
+            as_of=as_of,
+            max_age=market_context.max_fx_age,
         )
         financing_cost, _ = market_context.fx_book.convert(
-            financing_cost_quote, quote_currency, market_context.account_currency,
-            as_of=as_of, max_age=market_context.max_fx_age,
+            financing_cost_quote,
+            quote_currency,
+            market_context.account_currency,
+            as_of=as_of,
+            max_age=market_context.max_fx_age,
         )
     except ValueError as exc:
         raise OpportunityValuationError(f"point-in-time valuation FX conversion failed: {exc}") from exc
