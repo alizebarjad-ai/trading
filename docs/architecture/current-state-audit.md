@@ -140,7 +140,7 @@ Remaining Phase 1 blockers:
 
 ### Subsequent phases — source-level status
 
-- Price Action and Session/ADR strategy components exist in Strategy Lab, but dedicated Price Action and Session agents are not yet proven in the LangGraph production graph.
+- PR #39 integrates a causal Price Action Engine and independent PriceActionAgent into LangGraph. The agent contributes contextual features to the chief summary but is excluded from the directional vote. Phase 2 remains partial: the independent `price_action_structure` strategy, Price Action scoring, multi-timeframe confluence and OOS validation are not complete. Session/ADR utilities exist, but a dedicated Session Agent and complete Session & ADR engine are still missing.
 - News/macro intelligence is integrated in part. The event calendar remains incomplete (notably CPI/NFP/GDP and broader central-bank coverage); FinBERT is not installed/operational in the documented local environment; gold ETF flows and structured supply/demand are incomplete.
 - Meta-model components exist, but OOF training, evaluation, registry, inference and controlled promotion are not an integrated lifecycle.
 - Opportunity-to-portfolio-to-Risk Kernel-to-Execution and post-trade learning/attribution remain incomplete as one evidenced autonomous loop.
@@ -156,3 +156,10 @@ Follow the governing specification's order: complete Phase 0 gap analysis; close
 PRs #36–#40 are merged in main. CI has passed on the PRs, including lint, type-check, architecture contracts, unit/contract/property tests, integration tests and dashboard build. This is repository CI evidence only. No local database migration, broker-spec import, live terminal access, or real-data Forexer/Gold/Bybit walk-forward batch was performed in this session. Existing historical bars must be reused without re-extraction.
 
 Forex/Gold profitability reports created before the contract-size PnL correction must be regenerated before any strategy ranking or promotion. Bybit Spot reports must use the explicit market configuration and stress the provisional cost assumptions; do not treat them as validated broker economics.
+
+
+## Phase 2 Price Action integration — PR #39 — 2026-12-30
+
+Main now contains a causal Price Action Engine (`libs/data/src/aat_data/price_action.py`) and a graph-connected PriceActionAgent (`libs/intelligence/src/aat_intel/agents/price_action.py`). The engine uses closed canonical bars, an explicit timezone-aware `as_of`, chronological unique timestamps and right-hand swing confirmation. The agent publishes structure, break, liquidity, FVG, order-block, supply/demand and candle-pattern context to the chief message, but explicitly does not contribute to directional voting.
+
+This closes the initial engine/agent integration milestone only. The governing specification's independent `price_action_structure` strategy, configurable scoring, multi-timeframe confluence, broader zone lifecycle and OOS evidence remain open. Session & ADR still needs its own engine/agent and independent generated strategy families; helper functions are not equivalent to a graph-connected specialist agent.
