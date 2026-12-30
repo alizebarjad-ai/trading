@@ -8,7 +8,7 @@ from aat_data.price_action import analyze_price_action
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars, load_bars_for
 
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.2.0"
 HIGHER_TIMEFRAMES = {"1m": "5m", "5m": "15m", "15m": "1h", "1h": "4h", "4h": "1d"}
 MIN_BARS = 40
 
@@ -104,5 +104,5 @@ class PriceActionAgent:
             },
             evidence=evidence,
             rationale=f"structure={structure['trend']}; confirmed_swings={confirmed}",
-            model_ref="price_action_engine:1.1.0",
+            model_ref="price_action_engine:1.2.0",
         )

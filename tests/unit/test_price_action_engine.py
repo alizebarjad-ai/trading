@@ -65,7 +65,7 @@ def test_price_action_returns_structured_features_only() -> None:
         as_of=bars[-1].ts,
         config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
     )
-    assert result["schema_version"] == "1.1.0"
+    assert result["schema_version"] == "1.2.0"
     assert result["structure"]["trend"] in {"bullish", "bearish", "neutral"}
     assert "latest_break" in result and "liquidity_sweeps" in result
     assert "fair_value_gaps" in result and "supply_demand_zones" in result

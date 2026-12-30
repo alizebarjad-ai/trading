@@ -14,7 +14,7 @@ from typing import Any
 
 from aat_data.canonical import Bar, to_utc
 
-PRICE_ACTION_SCHEMA_VERSION = "1.1.0"
+PRICE_ACTION_SCHEMA_VERSION = "1.2.0"
 
 
 @dataclass(frozen=True)
