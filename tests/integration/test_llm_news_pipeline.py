@@ -529,9 +529,10 @@ def test_news_sources_do_not_leak_future_items(engine: Engine) -> None:
 
 def test_fred_sync_still_works_with_news_tables(engine: Engine) -> None:
     # Slight regression check that the new migration did not break the FRED release flow.
-    res = sync_series(engine, "T10Y2Y", get=fred_get, now=NOW)
+    res = sync_series(engine, "T10Y2Y", get=fred_get, now=NOW, api_key="fixture-key")
     assert res.observations == 24
-    assert res.inserted + res.duplicates == 24
+    assert res.inserted == 23
+    assert res.duplicates == 0
 
 
 def test_fixture_rss_items_parse() -> None:

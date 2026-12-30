@@ -90,11 +90,11 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     # Keep this test independent of releases left by other integration tests.
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM market_data.releases WHERE kind = 'fred_series' AND source = 'fred'"))
-    first = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
+    first = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF, api_key="fixture-key")
     assert first.observations == 24
     assert first.inserted == 23
     assert first.duplicates == 0
-    second = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF)
+    second = sync_series(engine, "FEDFUNDS", get=fred_get, now=AS_OF, api_key="fixture-key")
     assert second.inserted == 0
     assert second.duplicates == 23
 
@@ -103,11 +103,13 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     assert len(visible) == 23
     assert all(r.instrument_id is None and r.source == "fred" for r in visible)
     assert all(r.published_at <= AS_OF for r in visible)
-    # monthly FEDFUNDS observations use the conservative 45-day fallback publication lag
+    # Test fixture supplies explicit ALFRED vintage dates; estimated fallback rows are not PIT-visible.
     from datetime import date
 
     oldest = visible[0]
     obs_day = date.fromisoformat(str(oldest.payload["observation_date"]))
+    assert oldest.payload["publication_source"] == "alfred"
+    assert oldest.payload["usable_for_point_in_time"] is True
     assert oldest.published_at.date() == obs_day + timedelta(days=45)
     # Simulate real-time arrival (received_at = published_at) and check the
     # publication-time filter: the newest observation is not visible 1 minute early.
