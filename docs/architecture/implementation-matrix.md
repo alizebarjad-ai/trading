@@ -57,5 +57,6 @@ research configuration, and broker-specification branches have been selectively
 integrated into main (PRs #3, #4, #19, #22, #23, #28). The competing 0019
 migration was resolved by sequencing broker specifications as 0020 after
 gold asset-class migration 0019. The migration and importer have not been run
-against the local database. Read-only MT5 export and bid/ask recording tools
-remain in PR #30 pending CI. No live execution is enabled.
+against the local database. Read-only MT5 export and bid/ask recording tools are integrated by PR #30,
+but have not been executed against the user's terminal/database. No live
+execution is enabled.
