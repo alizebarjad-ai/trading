@@ -241,3 +241,8 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 ### اصلاح تکمیلی ممیزی FX/طلا — 2026-12-30
 
 بررسی مستقیم کد main تأیید کرد که بخش مهمی از FX/Gold Macro Intelligence از قبل در main ادغام شده است: `aat_fred/cftc.py` دریافت CFTC Gold COT را پیاده می‌کند و `aat_intel/agents/macro.py` داده‌های CFTC را با فیلتر point-in-time به‌عنوان positioning context غیرجهت‌دار مصرف می‌کند. Macro Agent همچنین اختلاف نرخ کوتاه‌مدت FX و تغییرات ۲۰روزه real yields، broad USD و VIX برای طلا را محاسبه می‌کند. محدودیت‌های ثبت‌شده در `docs/09-fx-gold-fundamental-intelligence.md` همچنان پابرجاست: تقویم کامل CPI/NFP/GDP، منبع رسمی BOJ، جریان ETF طلا و داده ساختاریافته عرضه/تقاضا کامل نیستند. بنابراین شاخه واگرای FX/Gold نباید بدون مقایسه تغییرات منحصربه‌فرد با main ادغام شود.
+
+
+### مانع ادغام Migration مشخصات Forexer — 2026-12-30
+
+در main، migration با revision `0019_gold_asset_class` از `0018_idempotency_claims` منشعب شده است. شاخه `feat/forexer-broker-specs` نیز migration مستقلی با revision `0019_broker_instrument_specs` و همان down_revision دارد و constraint مربوط به gold را دوباره تغییر می‌دهد. این دو revision را نمی‌توان مستقیم با هم ادغام کرد. انتقال صحیح باید migration جدید `0020_broker_instrument_specs` با down_revision برابر `0019_gold_asset_class` بسازد و بخش تکراری تغییر constraint طلا را حذف کند. تا بررسی revision فعلی دیتابیس محلی و backup، هیچ migration اجرا نشود.

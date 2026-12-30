@@ -87,3 +87,8 @@ Commit after the audit: `fix: make opportunity selection reproducible`.
 - Contextual bandit uses SHA-256 over canonical JSON instead of process-randomized `hash()`; callers may supply an explicit integer seed.
 - Opportunity IDs are derived from canonical decision content, with optional `as_of` and `decision_ref` inputs. Identical inputs now produce identical IDs; callers should supply the decision timestamp/reference to distinguish successive otherwise-identical decisions.
 - The change was committed without running tests, in accordance with the project instruction not to run new tests. The simplified EV/risk model and default zero cost are still explicitly non-production and remain a higher-priority gap.
+
+
+## Migration graph blocker discovered during branch reconciliation
+
+The main branch already contains `infra/migrations/versions/0019_gold_asset_class.py` with revision ID `0019_gold_asset_class`, descending from `0018_idempotency_claims`. The divergent `feat/forexer-broker-specs` branch independently adds `0019_broker_instrument_specs.py`, also descending from `0018_idempotency_claims`, and repeats the gold asset-class constraint change. These are competing Alembic heads/revision IDs and cannot be merged as-is into the current main migration chain. The broker specification tables must be selectively ported as a new migration after the main gold migration (expected next revision `0020`, down-revision `0019_gold_asset_class`), omitting the duplicate gold constraint rewrite. Do not run or apply this migration until the user's local Alembic revision and backup state have been read-only verified.
