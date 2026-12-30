@@ -102,16 +102,16 @@ def run_walk_forward(
         if train_end_global < 0:
             skipped.append({"fold": fold, "reason": "insufficient train data"})
             continue
-        # validation with embargo at start, purge at end
-        val_start_idx = min(len(common_ts) - 1, val_start_global + embargo)
-        val_end_idx = val_end_global - purge
+        # Purge the training tail before validation; embargo the validation tail before test.
+        val_start_idx = val_start_global
+        val_end_idx = val_end_global
         if val_end_idx < val_start_idx:
             skipped.append({"fold": fold, "reason": "insufficient validation data"})
             continue
         val_start = common_ts[val_start_idx]
         val_end = common_ts[val_end_idx]
-        # test with embargo+purge at start
-        test_start_idx = min(len(common_ts) - 1, test_start_global + embargo + purge)
+        # Embargo observations immediately after validation before the independent test.
+        test_start_idx = min(len(common_ts) - 1, test_start_global + embargo)
         test_end_idx = test_end_global
         if test_end_idx < test_start_idx:
             skipped.append({"fold": fold, "reason": "insufficient test data"})
@@ -172,6 +172,16 @@ def run_walk_forward(
                 "validation_return": val_ret,
                 "test_return": test_ret,
                 "test_sharpe": test_sharpe,
+                "train_trade_count": int(train_result.metrics["num_trades"]),
+                "validation_trade_count": int(val_result.metrics["num_trades"]),
+                "test_trade_count": int(test_result.metrics["num_trades"]),
+                "status": (
+                    "valid"
+                    if int(train_result.metrics["num_trades"]) > 0
+                    and int(val_result.metrics["num_trades"]) > 0
+                    and int(test_result.metrics["num_trades"]) > 0
+                    else "insufficient_trades"
+                ),
                 "positive": test_ret > 0,
                 "overfit_flag": opt.overfit_flag,
                 "purge_bars": purge,
@@ -182,15 +192,29 @@ def run_walk_forward(
     avg_is = sum(is_returns) / nwin if nwin else 0.0
     avg_val = sum(val_returns) / nwin if nwin else 0.0
     avg_oos = sum(oos_returns) / nwin if nwin else 0.0
-    efficiency = avg_oos / avg_is if avg_is > 0 else 0.0
-    positive_fraction = sum(1 for w in windows if w["positive"]) / nwin if nwin else 0.0
+    no_trade_windows = sum(1 for window in windows if window["test_trade_count"] == 0)
+    invalid_windows = sum(
+        1
+        for window in windows
+        if window["train_trade_count"] == 0
+        or window["validation_trade_count"] == 0
+        or window["test_trade_count"] == 0
+    )
+    efficiency_valid = bool(nwin == n_folds and invalid_windows == 0 and avg_is > 0)
+    efficiency = avg_oos / avg_is if efficiency_valid else 0.0
+    positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0
     return {
         "windows": windows,
         "avg_train_return": avg_is,
         "avg_validation_return": avg_val,
         "avg_test_return": avg_oos,
         "efficiency": efficiency,
+        "efficiency_valid": efficiency_valid,
         "positive_fraction": positive_fraction,
+        "no_trade_windows": no_trade_windows,
+        "invalid_windows": invalid_windows,
+        "valid_windows": sum(1 for window in windows if window["status"] == "valid"),
+        "requested_folds": n_folds,
         "oos_trades": [t.as_dict() for t in oos_trades],
         "n_folds": n_folds,
         "purge_bars": purge,

@@ -9,7 +9,7 @@ from typing import Any
 from aat_strategy_lab.models import Trade
 
 
-def periods_per_year(equity_curve: list[tuple[datetime, float]]) -> float:
+def periods_per_year(equity_curve: list[tuple[datetime, float]], asset_class: str | None = None) -> float:
     if len(equity_curve) < 3:
         return 252.0
     deltas = [
@@ -20,8 +20,17 @@ def periods_per_year(equity_curve: list[tuple[datetime, float]]) -> float:
         return 252.0
     median_s = deltas[len(deltas) // 2]
     if median_s >= 20 * 3600:
-        return 252.0
-    return 252.0 * 24.0 * (3600.0 / median_s)
+        return 365.25 if asset_class == "crypto" else 252.0
+    if asset_class == "crypto":
+        hours_per_day = 24.0
+        days_per_year = 365.25
+    elif asset_class == "equity":
+        hours_per_day = 6.5
+        days_per_year = 252.0
+    else:
+        hours_per_day = 24.0
+        days_per_year = 252.0
+    return days_per_year * hours_per_day * 3600.0 / median_s
 
 
 def _max_drawdown(equity_curve: list[tuple[datetime, float]]) -> float:
@@ -41,6 +50,7 @@ def compute_metrics(
     equity_curve: list[tuple[datetime, float]],
     trades: list[Trade],
     initial_equity: float,
+    asset_class: str | None = None,
 ) -> dict[str, Any]:
     if not equity_curve:
         return {
@@ -70,14 +80,14 @@ def compute_metrics(
     for i in range(1, len(values)):
         if values[i - 1] > 0:
             returns.append(values[i] / values[i - 1] - 1.0)
-    ppy = periods_per_year(equity_curve)
+    ppy = periods_per_year(equity_curve, asset_class)
     mean_r = sum(returns) / len(returns) if returns else 0.0
     std_r = (
         math.sqrt(sum((r - mean_r) ** 2 for r in returns) / (len(returns) - 1)) if len(returns) > 1 else 0.0
     )
     sharpe = (mean_r / std_r) * math.sqrt(ppy) if std_r > 0 else 0.0
-    downs = [r for r in returns if r < 0]
-    down_std = math.sqrt(sum(r * r for r in downs) / len(downs)) if downs else 0.0
+    downside_squares = [min(r, 0.0) ** 2 for r in returns]
+    down_std = math.sqrt(sum(downside_squares) / len(returns)) if returns else 0.0
     sortino = (mean_r / down_std) * math.sqrt(ppy) if down_std > 0 else 0.0
     max_dd = _max_drawdown(equity_curve)
     calmar = cagr / max_dd if max_dd > 0 else 0.0
@@ -97,6 +107,7 @@ def compute_metrics(
         cvar_95 = 0.0
     worst_trade = min((t.pnl_pct_equity for t in trades), default=0.0)
     regimes = sorted({t.regime for t in trades})
+    regime_cycles = len(regimes)
     return {
         "total_return": total_return,
         "cagr": cagr,
@@ -113,7 +124,7 @@ def compute_metrics(
         "cvar_95": cvar_95,
         "worst_trade_pnl_pct": worst_trade,
         "data_years": (end - start).days / 365.25,
-        "regime_cycles": len(regimes),
+        "regime_cycles": regime_cycles,
         "regimes_traded": regimes,
         "final_equity": final,
         "periods_per_year": ppy,

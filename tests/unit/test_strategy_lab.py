@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from aat_data.canonical import Bar
 from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
-from aat_strategy_lab.data import Dataset
+from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
@@ -194,11 +194,30 @@ def test_optimizer_and_walk_forward_respect_bounds() -> None:
         end=bars[-1].ts,
     )
     wf = run_walk_forward(
-        dataset, source=source, template=template, cost_model=cost, n_folds=2, trials_per_fold=2, seed=3
+        dataset,
+        source=source,
+        template=template,
+        cost_model=cost,
+        n_folds=2,
+        trials_per_fold=2,
+        seed=3,
+        max_holding_period=5,
+        embargo_bars=7,
     )
     assert len(wf["windows"]) == 2
     assert 0.0 <= wf["positive_fraction"] <= 1.0
     assert "efficiency" in wf
+    assert all(window["purge_bars"] == 5 for window in wf["windows"])
+    assert all(window["embargo_bars"] == 7 for window in wf["windows"])
+    first_window = wf["windows"][0]
+    assert (
+        datetime.fromisoformat(first_window["validation_start"])
+        - datetime.fromisoformat(first_window["train_end"])
+    ) >= timedelta(days=6)
+    assert (
+        datetime.fromisoformat(first_window["test_start"])
+        - datetime.fromisoformat(first_window["validation_end"])
+    ) >= timedelta(days=8)
 
 
 def _synthetic_trades() -> list[Trade]:
@@ -249,13 +268,18 @@ def _passing_inputs() -> dict[str, Any]:
             "regime_cycles": 4,
         },
         "oos_trades": trades,
-        "walk_forward": {"efficiency": 0.75, "positive_fraction": 0.8},
+        "walk_forward": {
+            "efficiency": 0.75,
+            "efficiency_valid": True,
+            "no_trade_windows": 0,
+            "positive_fraction": 0.8,
+        },
         "monte_carlo": {"p5_annual_return": -0.02, "p95_max_drawdown": 0.08},
         "stress": {"passed": True, "max_loss": 0.08, "safe_mode_all": True},
         "sensitivity": {"passed": True, "base_expectancy": 50.0, "all_positive": True, "cliff": False},
         "technical_checks": {
             "ast_scan": True,
-            "strategy_unit_tests": True,
+            "strategy_contract_checks": True,
             "no_lookahead": True,
             "reproducible": True,
         },
@@ -283,9 +307,151 @@ def test_gates_all_pass_with_good_inputs_and_fail_when_one_gate_breaks() -> None
     bad_tech = dict(inputs)
     bad_tech["technical_checks"] = {
         "ast_scan": True,
-        "strategy_unit_tests": True,
+        "strategy_contract_checks": True,
         "no_lookahead": False,
         "reproducible": True,
     }
     report4 = evaluate_gates(**bad_tech)
     assert "G12" in report4["failed_gates"]
+
+
+def test_cost_model_financing_prefers_swap_and_allows_credits() -> None:
+    base = dict(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    charged = CostModel(**base, swap_bps_per_day=8.0)
+    credited = CostModel(**base, swap_bps_per_day=-3.0)
+    assert charged.daily_financing_bps == 8.0
+    assert credited.daily_financing_bps == -3.0
+    with pytest.raises(CostModelError):
+        CostModel(**base, funding_bps_per_day=2.0, swap_bps_per_day=3.0)
+
+
+def test_metrics_count_distinct_regimes() -> None:
+    from aat_strategy_lab.metrics import compute_metrics
+
+    trades = _synthetic_trades()
+    # Repeated labels should count once when measuring regime coverage.
+    metrics = compute_metrics([(trades[0].entry_ts, 10000.0), (trades[-1].exit_ts, 10100.0)], trades, 10000.0)
+    assert metrics["regime_cycles"] == 4
+    assert len(metrics["regimes_traded"]) == 4
+
+
+def test_g1_requires_minimum_history_even_when_regime_cycles_are_sufficient() -> None:
+    inputs = _passing_inputs()
+    inputs["train_metrics"]["data_years"] = 1.0
+    inputs["oos_metrics"]["data_years"] = 1.5
+    inputs["train_metrics"]["regime_cycles"] = 10
+    inputs["oos_metrics"]["regime_cycles"] = 10
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G1"]["passed"] is False
+
+
+def test_g5_rejects_walk_forward_with_no_trade_windows() -> None:
+    inputs = _passing_inputs()
+    inputs["walk_forward"]["no_trade_windows"] = 1
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G5"]["passed"] is False
+
+
+def test_monte_carlo_reports_insufficient_data_for_small_samples() -> None:
+    from aat_strategy_lab.montecarlo import run_monte_carlo
+
+    report = run_monte_carlo(_synthetic_trades()[:10], n_samples=100, seed=3)
+    assert report["status"] == "insufficient_data"
+    assert report["p5_annual_return"] == -1.0
+
+
+def test_intraday_annualization_respects_asset_class_sessions() -> None:
+    from aat_strategy_lab.metrics import periods_per_year
+
+    hourly = [(datetime(2024, 1, 1, tzinfo=UTC) + timedelta(hours=i), 10000.0 + i) for i in range(50)]
+    assert periods_per_year(hourly, "forex") == pytest.approx(6048.0)
+    assert periods_per_year(hourly, "equity") == pytest.approx(1638.0)
+    assert periods_per_year(hourly, "crypto") == pytest.approx(8766.0)
+
+
+def test_research_data_filter_rejects_bad_intraday_candles() -> None:
+    start = datetime(2026, 12, 28, 1, 0, tzinfo=UTC)
+
+    def bar(ts: datetime) -> Bar:
+        return Bar(
+            ts=ts,
+            open=Decimal("1.0"),
+            high=Decimal("1.2"),
+            low=Decimal("0.8"),
+            close=Decimal("1.1"),
+            volume=Decimal("10"),
+        )
+
+    bars = [bar(start), bar(start + timedelta(minutes=15)), bar(start + timedelta(hours=1))]
+    accepted, quality = filter_research_bars(
+        bars, timeframe="1h", as_of=start + timedelta(hours=1, minutes=30)
+    )
+    assert [item.ts for item in accepted] == [start]
+    assert quality == {"invalid_ohlc": 0, "misaligned_timestamps": 1, "incomplete_bars": 1}
+
+
+def test_g7_rejects_stress_loss_above_policy_limit() -> None:
+    inputs = _passing_inputs()
+    inputs["stress"]["max_loss"] = 0.20
+    inputs["stress"]["passed"] = True
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G7"]["passed"] is False
+
+
+def test_g6_marks_small_monte_carlo_sample_as_insufficient() -> None:
+    inputs = _passing_inputs()
+    inputs["monte_carlo"]["status"] = "insufficient_data"
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G6"]["passed"] is False
+    assert report["gates"]["G6"]["status"] == "insufficient_data"
+
+
+def test_backtest_applies_swap_charges_and_credits() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    common = dict(
+        venue="test",
+        asset_class="equity",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    neutral = CostModel(**common)
+    charged = CostModel(**common, swap_bps_per_day=8.0)
+    credited = CostModel(**common, swap_bps_per_day=-8.0)
+    baseline = run_backtest({"AAA": bars}, source, params, neutral)
+    charge_result = run_backtest({"AAA": bars}, source, params, charged)
+    credit_result = run_backtest({"AAA": bars}, source, params, credited)
+    assert baseline.trades
+    assert sum(trade.pnl for trade in charge_result.trades) < sum(trade.pnl for trade in baseline.trades)
+    assert sum(trade.pnl for trade in credit_result.trades) > sum(trade.pnl for trade in baseline.trades)
+
+
+def test_g1_unions_regime_coverage_across_train_and_oos() -> None:
+    inputs = _passing_inputs()
+    inputs["train_metrics"]["regimes_traded"] = ["bull"]
+    inputs["oos_metrics"]["regimes_traded"] = ["bear"]
+    inputs["train_metrics"]["regime_cycles"] = 1
+    inputs["oos_metrics"]["regime_cycles"] = 1
+    report = evaluate_gates(**inputs)
+    assert report["gates"]["G1"]["passed"] is True
+
+
+def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
+    from aat_strategy_lab.montecarlo import run_monte_carlo
+
+    trades = (_synthetic_trades() * 3)[:40]
+    start = datetime(2024, 1, 1, tzinfo=UTC)
+    curve = [(start + timedelta(hours=i), 10000.0 * (1.0001**i)) for i in range(50)]
+    report = run_monte_carlo(trades, equity_curve=curve, data_years=1.0, n_samples=10, seed=7)
+    assert report["status"] == "valid"
+    assert report["return_source"] == "portfolio_equity_curve"
+    assert report["n_observations"] == 49

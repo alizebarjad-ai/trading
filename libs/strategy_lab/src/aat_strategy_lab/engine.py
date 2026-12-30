@@ -66,8 +66,7 @@ class _Position:
     entry_ts: datetime
     entry_equity: float
     regime: str
-    funding_bps_per_day: float
-    bars_per_day: float
+    daily_financing_bps: float
 
 
 def _validate_signal(signal: Any) -> dict[str, Any]:
@@ -119,7 +118,6 @@ def _run_symbol(
     day_high: dict[date, float] = {}
     day_low: dict[date, float] = {}
     risk_per_trade = float(params.get("risk_per_trade", DEFAULT_RISK_PER_TRADE))
-    bars_per_day = float(params.get("bars_per_day", 1.0)) or 1.0
     cost_rate = cost.one_way_bps() / 10000.0
 
     def _close_position(bar: Bar, index: int, raw_price: float, reason: str) -> None:
@@ -132,16 +130,12 @@ def _run_symbol(
             exit_price = raw_price * (1.0 + cost_rate)
             pnl = position.qty * (position.entry_price - exit_price)
         held = index - position.entry_index
-        funding = 0.0
-        if position.funding_bps_per_day > 0 and held > 0:
-            funding = (
-                position.qty
-                * position.entry_price
-                * position.funding_bps_per_day
-                / 10000.0
-                * (held / bars_per_day)
-            )
-        pnl -= funding
+        elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+        financing = (
+            position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+        )
+        # Positive rates are charges; negative swap rates are credits.
+        pnl -= financing
         equity += pnl
         trades.append(
             Trade(
@@ -209,8 +203,7 @@ def _run_symbol(
                     entry_ts=bar.ts,
                     entry_equity=equity,
                     regime=classify_regime(closes, i),
-                    funding_bps_per_day=cost.funding_bps_per_day,
-                    bars_per_day=bars_per_day,
+                    daily_financing_bps=cost.daily_financing_bps,
                 )
             pending_entry = None
 
@@ -235,9 +228,14 @@ def _run_symbol(
         mark = equity
         if position is not None:
             if position.side == "long":
-                mark += position.qty * (c - position.entry_price)
+                unrealized = position.qty * (c - position.entry_price)
             else:
-                mark += position.qty * (position.entry_price - c)
+                unrealized = position.qty * (position.entry_price - c)
+            elapsed_days = max((bar.ts - position.entry_ts).total_seconds(), 0.0) / 86400.0
+            accrued_financing = (
+                position.qty * position.entry_price * position.daily_financing_bps / 10000.0 * elapsed_days
+            )
+            mark += unrealized - accrued_financing
 
         # 5) strategy sees only history up to the current bar (inclusive close).
         ctx: dict[str, Any] = {
@@ -335,7 +333,7 @@ def run_backtest(
             total += last_value[symbol]
         aggregated.append((ts, total))
     all_trades.sort(key=lambda t: (t.exit_ts, t.symbol))
-    metrics = compute_metrics(aggregated, all_trades, initial_equity)
+    metrics = compute_metrics(aggregated, all_trades, initial_equity, asset_class=cost_model.asset_class)
     start = aggregated[0][0]
     end = aggregated[-1][0]
     if not data_version:

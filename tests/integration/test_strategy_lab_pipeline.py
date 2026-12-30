@@ -129,7 +129,7 @@ def test_research_cycle_persists_and_activation_is_gated(engine: Engine) -> None
     assert summary["technical_checks"]["ast_scan"] is True
     assert summary["technical_checks"]["no_lookahead"] is True
     assert summary["technical_checks"]["reproducible"] is True
-    assert summary["technical_checks"]["strategy_unit_tests"] is True
+    assert summary["technical_checks"]["strategy_contract_checks"] is True
     assert len(summary["gates"]["gates"]) == 12
     assert Path(str(config.reports_root), f"{summary['oos']['run_id']}.json").exists()
 
