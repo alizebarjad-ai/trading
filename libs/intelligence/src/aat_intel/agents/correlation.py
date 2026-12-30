@@ -26,7 +26,7 @@ from aat_core.contracts.agent import (
 )
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
-from aat_strategy_lab.cross_market import cross_market_summary
+from aat_data.cross_market import cross_market_summary
 
 AGENT_VERSION = "1.0.0"
 WINDOW_BARS = 60
