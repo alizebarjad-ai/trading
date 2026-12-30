@@ -1,49 +1,46 @@
-"""FOMC meeting calendar from the Federal Reserve public page.
+"""Official economic calendars from the Federal Reserve, BLS, BEA and Bank of Japan.
 
-The page lists `YYYY FOMC Meetings` panels with a month name and a day range
-(e.g. "27-28" or "17-18*"); the decision day is the LAST day of the range.
-Calendar rows are stored in `market_data.releases` with `kind='macro_calendar'`
-and `published_at = received_at = fetch time`, so a backtest never sees a
-calendar that was only fetched later.
+Calendar rows are snapshots of information known when fetched. published_at
+and received_at on market_data.releases are the fetch timestamp, while the
+payload scheduled_at is the future event time (when the source specifies one).
+This separation preserves point-in-time visibility and avoids inventing release
+times for meetings whose exact decision time is not published.
 """
-
 from __future__ import annotations
 
 import hashlib
+import json
 import re
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
+from html.parser import HTMLParser
 from typing import Any, Protocol
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from aat_data.canonical import to_utc
 from sqlalchemy import Engine, text
 
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
-SOURCE = "fed"
+BOJ_URL = "https://www.boj.or.jp/en/mopo/mpmsche_minu"
+BLS_URL = "https://www.bls.gov/schedule/{year}/home.htm"
+BEA_URL = "https://www.bea.gov/news/schedule/next-year?year={year}"
 RELEASE_KIND = "macro_calendar"
 USER_AGENT = "Mozilla/5.0 (aat-data/0.1; contact@example.com)"
 
 MONTHS = {
-    "january": 1,
-    "february": 2,
-    "march": 3,
-    "april": 4,
-    "may": 5,
-    "june": 6,
-    "july": 7,
-    "august": 8,
-    "september": 9,
-    "october": 10,
-    "november": 11,
-    "december": 12,
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7,
+    "aug": 8, "august": 8, "sep": 9, "sept": 9, "september": 9, "oct": 10,
+    "october": 10, "nov": 11, "november": 11, "dec": 12, "december": 12,
 }
-
 _YEAR = re.compile(r"(\d{4})\s+FOMC Meetings")
 _MEETING = re.compile(
     r"fomc-meeting__month[^>]*>\s*<strong>\s*([A-Za-z]+)\s*</strong>.*?"
     r"fomc-meeting__date[^>]*>\s*(\d{1,2})\s*(?:-\s*(\d{1,2}))?",
     re.DOTALL,
 )
+_BOJ_RANGE = re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})\s*\([^)]*\)\s*,?\s*(\d{1,2})\b")
+_BOJ_DATE = re.compile(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})\b")
 
 
 class HttpGet(Protocol):
@@ -54,6 +51,77 @@ class CalendarError(RuntimeError):
     pass
 
 
+class _TableRows(HTMLParser):
+    """Extract table rows/cells without a third-party HTML parser."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.rows: list[list[str]] = []
+        self._row_stack: list[list[str]] = []
+        self._cell_stack: list[list[str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "tr":
+            self._row_stack.append([])
+        elif tag in {"td", "th"}:
+            self._cell_stack.append([])
+        elif tag in {"br", "p", "div", "small"} and self._cell_stack:
+            self._cell_stack[-1].append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._cell_stack:
+            self._cell_stack[-1].append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in {"td", "th"} and self._cell_stack:
+            value = " ".join("".join(self._cell_stack.pop()).split())
+            if self._row_stack:
+                self._row_stack[-1].append(value)
+        elif tag == "tr" and self._row_stack:
+            row = self._row_stack.pop()
+            if row:
+                self.rows.append(row)
+
+
+def _table_rows(html: str) -> list[list[str]]:
+    parser = _TableRows()
+    parser.feed(html)
+    return parser.rows
+
+
+def _utc_iso(day: date, clock: time, timezone: str) -> str:
+    local = datetime.combine(day, clock, tzinfo=ZoneInfo(timezone))
+    return local.astimezone(UTC).isoformat()
+
+
+def _base_event(
+    *,
+    source: str,
+    source_url: str,
+    event_key: str,
+    event_code: str,
+    name: str,
+    day: date,
+    impact: str,
+    country: str,
+    currency: str,
+    category: str,
+    timezone: str,
+    time_precision: str,
+    scheduled_at: str | None = None,
+    reference_period: str | None = None,
+    related_indicators: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "event_key": event_key, "event_code": event_code, "name": name,
+        "date": day.isoformat(), "scheduled_at": scheduled_at, "timezone": timezone,
+        "time_precision": time_precision, "country": country, "currency": currency,
+        "category": category, "impact": impact, "source": source, "source_url": source_url,
+        "reference_period": reference_period, "related_indicators": related_indicators or [],
+        "event_status": "scheduled", "actual": None, "forecast": None, "previous": None, "revised": None,
+    }
+
+
 def http_get(url: str, params: dict[str, Any]) -> tuple[int, str]:
     import httpx
 
@@ -61,51 +129,264 @@ def http_get(url: str, params: dict[str, Any]) -> tuple[int, str]:
     return int(resp.status_code), str(resp.text)
 
 
-def parse_fomc_calendar(html: str) -> list[dict[str, str]]:
-    """Return [{"name": "FOMC meeting", "date": "YYYY-MM-DD", "impact": "high"}] sorted by date."""
+def parse_fomc_calendar(html: str) -> list[dict[str, Any]]:
+    """Parse Fed meeting dates; exact decision times remain unknown."""
     marks = list(_YEAR.finditer(html))
-    events: list[dict[str, str]] = []
+    events: list[dict[str, Any]] = []
     for i, mark in enumerate(marks):
         year = int(mark.group(1))
         start = mark.end()
         end = marks[i + 1].start() if i + 1 < len(marks) else len(html)
-        # The document may list years out of order; bound the section by the next
-        # year marker that appears after this one (positions are in document order).
-        section = html[start:end]
-        for m in _MEETING.finditer(section):
-            month = MONTHS.get(m.group(1).lower())
+        for match in _MEETING.finditer(html[start:end]):
+            month = MONTHS.get(match.group(1).lower())
             if month is None:
                 continue
-            day = int(m.group(3) or m.group(2))
             try:
-                day_value = date(year, month, day)
+                day = date(year, month, int(match.group(3) or match.group(2)))
             except ValueError:
                 continue
-            events.append({"name": "FOMC meeting", "date": day_value.isoformat(), "impact": "high"})
-    unique = {(e["date"], e["name"]): e for e in events}
-    return [unique[k] for k in sorted(unique)]
+            events.append(_base_event(
+                source="fed", source_url=FOMC_URL,
+                event_key=f"fed:fomc:{year}-{month:02d}", event_code="US_FOMC",
+                name="Federal Reserve FOMC policy decision", day=day, impact="high",
+                country="US", currency="USD", category="monetary_policy",
+                timezone="America/New_York", time_precision="date",
+                reference_period=f"{year}-{month:02d}",
+                related_indicators=["federal_funds_rate", "policy_statement", "dot_plot"],
+            ))
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
 
-def sync_calendar(
-    engine: Engine,
-    *,
-    get: HttpGet = http_get,
-    now: datetime | None = None,
+def _bls_event_rule(title: str) -> tuple[str, str, str, list[str]] | None:
+    normalized = title.casefold()
+    rules = (
+        ("employment situation", "US_EMPLOYMENT_SITUATION", "high", "employment", ["NFP", "unemployment_rate", "average_hourly_earnings"]),
+        ("consumer price index", "US_CPI", "high", "inflation", ["CPI", "Core CPI"]),
+        ("producer price index", "US_PPI", "medium", "inflation", ["PPI"]),
+        ("job openings and labor turnover", "US_JOLTS", "medium", "employment", ["JOLTS", "job_openings", "quits"]),
+        ("employment cost index", "US_ECI", "high", "employment", ["employment_cost_index", "wages"]),
+        ("real earnings", "US_REAL_EARNINGS", "medium", "employment", ["real_earnings", "real_wages"]),
+        ("productivity and costs", "US_PRODUCTIVITY", "medium", "growth", ["productivity", "unit_labor_costs"]),
+    )
+    for phrase, code, impact, category, indicators in rules:
+        if phrase in normalized:
+            return code, impact, category, indicators
+    return None
+
+
+def parse_bls_calendar(html: str, *, year: int, source_url: str | None = None) -> list[dict[str, Any]]:
+    """Parse BLS release-list rows; all scheduled times are US Eastern."""
+    url = source_url or BLS_URL.format(year=year)
+    events: list[dict[str, Any]] = []
+    for row in _table_rows(html):
+        if len(row) < 3:
+            continue
+        date_match = re.search(
+            r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+"
+            r"([A-Za-z]+\s+\d{1,2},\s+\d{4})", row[0], re.IGNORECASE
+        )
+        time_match = re.search(r"\b(\d{1,2}:\d{2}\s*[AP]M)\b", row[1], re.IGNORECASE)
+        if date_match is None or time_match is None:
+            continue
+        try:
+            day = datetime.strptime(date_match.group(1), "%B %d, %Y").date()
+            clock = datetime.strptime(time_match.group(1).upper(), "%I:%M %p").time()
+        except ValueError:
+            continue
+        release_text = row[2]
+        title = re.split(r"\s+for\s+", release_text, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        rule = _bls_event_rule(title)
+        if rule is None:
+            continue
+        event_code, impact, category, indicators = rule
+        period_match = re.search(
+            r"\bfor\s+([A-Za-z]+\s+\d{4}|Annual\s+\d{4}|First Quarter\s+\d{4}|"
+            r"Second Quarter\s+\d{4}|Third Quarter\s+\d{4}|Fourth Quarter\s+\d{4})",
+            release_text, re.IGNORECASE
+        )
+        period = period_match.group(1) if period_match else day.isoformat()
+        events.append(_base_event(
+            source="bls", source_url=url,
+            event_key=f"bls:{event_code}:{period.casefold()}", event_code=event_code,
+            name=title, day=day, impact=impact, country="US", currency="USD",
+            category=category, timezone="America/New_York", time_precision="minute",
+            scheduled_at=_utc_iso(day, clock, "America/New_York"),
+            reference_period=period, related_indicators=indicators,
+        ))
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
+def _bea_rule(title: str) -> tuple[str, str, str, str, list[str]] | None:
+    normalized = title.casefold()
+    if "gdp (" in normalized and "estimate" in normalized:
+        stage_match = re.search(r"\b(advance|second|third)\s+estimate\b", normalized)
+        quarter_match = re.search(
+            r"\b([1-4])(?:st|nd|rd|th)\s+quarter(?:\s+and\s+year)?\s+(\d{4})", normalized
+        )
+        if stage_match and quarter_match:
+            quarter = f"{quarter_match.group(2)}-Q{quarter_match.group(1)}"
+            return "US_GDP", "high", "growth", f"{quarter}:{stage_match.group(1)}", ["real_GDP", "GDP_deflator", "corporate_profits"]
+    if "personal income and outlays" in normalized:
+        period_match = re.search(r",\s*([A-Za-z]+\s+\d{4})", title)
+        if period_match:
+            return "US_PCE", "high", "inflation", period_match.group(1), ["PCE", "Core PCE", "personal_income", "personal_spending"]
+    if "international trade in goods and services" in normalized:
+        period_match = re.search(r",\s*(.+)$", title)
+        if period_match:
+            return "US_TRADE_BALANCE", "medium", "growth", period_match.group(1).strip(), ["trade_balance", "exports", "imports"]
+    return None
+
+
+def parse_bea_calendar(html: str, *, year: int, source_url: str | None = None) -> list[dict[str, Any]]:
+    """Parse BEA's official release schedule; published times are US Eastern."""
+    url = source_url or BEA_URL.format(year=year)
+    events: list[dict[str, Any]] = []
+    for row in _table_rows(html):
+        if len(row) < 3:
+            continue
+        date_match = re.search(r"\b([A-Za-z]+\s+\d{1,2})\b", row[0])
+        time_match = re.search(r"\b(\d{1,2}:\d{2}\s*[AP]M)\b", row[0], re.IGNORECASE)
+        if date_match is None or time_match is None:
+            continue
+        try:
+            day = datetime.strptime(f"{date_match.group(1)} {year}", "%B %d %Y").date()
+            clock = datetime.strptime(time_match.group(1).upper(), "%I:%M %p").time()
+        except ValueError:
+            continue
+        title = row[2].strip()
+        rule = _bea_rule(title)
+        if rule is None:
+            continue
+        event_code, impact, category, period, indicators = rule
+        events.append(_base_event(
+            source="bea", source_url=url,
+            event_key=f"bea:{event_code}:{period.casefold()}", event_code=event_code,
+            name=title, day=day, impact=impact, country="US", currency="USD",
+            category=category, timezone="America/New_York", time_precision="minute",
+            scheduled_at=_utc_iso(day, clock, "America/New_York"),
+            reference_period=period, related_indicators=indicators,
+        ))
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
+def _boj_single_date(value: str, default_year: int) -> date | None:
+    match = _BOJ_DATE.search(value)
+    if match is None:
+        return None
+    year_match = re.search(r"\b(20\d{2})\b", value)
+    year = int(year_match.group(1)) if year_match else default_year
+    month = MONTHS.get(match.group(1).lower())
+    if month is None:
+        return None
+    try:
+        return date(year, month, int(match.group(2)))
+    except ValueError:
+        return None
+
+
+def _boj_clock_event(
+    *, event_key: str, event_code: str, name: str, day: date,
+    impact: str, source_url: str
 ) -> dict[str, Any]:
-    now_utc = to_utc(now or datetime.now(UTC))
-    status, body = get(FOMC_URL, {})
-    if status != 200:
-        raise CalendarError(f"Fed calendar HTTP {status}")
-    events = parse_fomc_calendar(body)
-    today = now_utc.date()
-    upcoming = [e for e in events if e["date"] >= today.isoformat()]
+    return _base_event(
+        source="boj", source_url=source_url, event_key=event_key,
+        event_code=event_code, name=name, day=day, impact=impact,
+        country="JP", currency="JPY", category="monetary_policy",
+        timezone="Asia/Tokyo", time_precision="minute",
+        scheduled_at=_utc_iso(day, time(8, 50), "Asia/Tokyo"),
+        reference_period=f"{day.year}-{day.month:02d}",
+        related_indicators=["policy_rate", "policy_statement", "monetary_policy_outlook"],
+    )
+
+
+def parse_boj_calendar(
+    html: str, *, years: set[int] | None = None, source_url: str = BOJ_URL
+) -> list[dict[str, Any]]:
+    """Parse BOJ MPM dates and official 08:50 JST opinions/minutes releases."""
+    events: list[dict[str, Any]] = []
+    sections = re.finditer(
+        r'<h2[^>]*id=["\']p(\d{4})["\'][^>]*>.*?</h2>(.*?)(?=<h2[^>]*id=|$)',
+        html, re.IGNORECASE | re.DOTALL
+    )
+    for section_match in sections:
+        year = int(section_match.group(1))
+        if years is not None and year not in years:
+            continue
+        rows = _table_rows(section_match.group(2))
+        meeting_index = 0
+        for row in rows:
+            if len(row) < 4 or "date of mpm" in row[0].casefold():
+                continue
+            meeting_match = _BOJ_RANGE.search(row[0])
+            if meeting_match is None:
+                continue
+            month = MONTHS.get(meeting_match.group(1).lower())
+            if month is None:
+                continue
+            try:
+                meeting_start = date(year, month, int(meeting_match.group(2)))
+                decision_day = date(year, month, int(meeting_match.group(3)))
+            except ValueError:
+                continue
+            meeting_index += 1
+            base_key = f"boj:mpm:{year}-{month:02d}:{meeting_index}"
+            decision = _base_event(
+                source="boj", source_url=source_url, event_key=f"{base_key}:decision",
+                event_code="BOJ_MPM_DECISION", name="Bank of Japan monetary policy decision",
+                day=decision_day, impact="high", country="JP", currency="JPY",
+                category="monetary_policy", timezone="Asia/Tokyo", time_precision="date",
+                reference_period=f"{year}-{month:02d}",
+                related_indicators=["policy_rate", "policy_statement", "monetary_policy_outlook"],
+            )
+            decision["meeting_start_date"] = meeting_start.isoformat()
+            events.append(decision)
+            outlook_day = _boj_single_date(row[1], year)
+            if outlook_day is not None:
+                events.append(_base_event(
+                    source="boj", source_url=source_url, event_key=f"{base_key}:outlook",
+                    event_code="BOJ_OUTLOOK_BANK_VIEW", name="BOJ Outlook Report (The Bank's View)",
+                    day=outlook_day, impact="high", country="JP", currency="JPY",
+                    category="monetary_policy", timezone="Asia/Tokyo", time_precision="date",
+                    reference_period=f"{year}-{month:02d}",
+                    related_indicators=["inflation_outlook", "growth_outlook", "policy_rate"],
+                ))
+            opinions_day = _boj_single_date(row[2], year)
+            if opinions_day is not None:
+                events.append(_boj_clock_event(
+                    event_key=f"{base_key}:opinions", event_code="BOJ_SUMMARY_OF_OPINIONS",
+                    name="BOJ Summary of Opinions", day=opinions_day, impact="medium",
+                    source_url=source_url,
+                ))
+            minutes_day = _boj_single_date(row[3], year)
+            if minutes_day is not None:
+                events.append(_boj_clock_event(
+                    event_key=f"{base_key}:minutes", event_code="BOJ_MPM_MINUTES",
+                    name="BOJ Monetary Policy Meeting Minutes", day=minutes_day,
+                    impact="medium", source_url=source_url,
+                ))
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
+def _persist_events(engine: Engine, events: list[dict[str, Any]], now_utc: datetime) -> dict[str, Any]:
+    today = now_utc.date().isoformat()
+    upcoming = [event for event in events if str(event.get("date") or "") >= today]
     inserted = 0
     with engine.begin() as conn:
-        for e in upcoming:
-            chash = hashlib.sha256(f"fed|{e['date']}|{e['name']}".encode()).hexdigest()
+        for event in upcoming:
+            source = str(event["source"])
+            content_hash = hashlib.sha256(
+                json.dumps(event, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
             exists = conn.execute(
-                text("SELECT 1 FROM market_data.releases WHERE kind = :k AND content_hash = :h"),
-                {"k": RELEASE_KIND, "h": chash},
+                text(
+                    "SELECT 1 FROM market_data.releases "
+                    "WHERE kind = :kind AND source = :source AND content_hash = :hash"
+                ),
+                {"kind": RELEASE_KIND, "source": source, "hash": content_hash},
             ).scalar()
             if exists is not None:
                 continue
@@ -114,22 +395,76 @@ def sync_calendar(
                     "INSERT INTO market_data.releases "
                     "(release_id, instrument_id, kind, published_at, received_at, source, source_url, "
                     "payload, content_hash) "
-                    "VALUES (:id, NULL, :k, :now, :now, :src, :url, CAST(:payload AS jsonb), :hash)"
+                    "VALUES (:id, NULL, :kind, :now, :now, :source, :url, CAST(:payload AS jsonb), :hash)"
                 ),
                 {
-                    "id": str(uuid4()),
-                    "k": RELEASE_KIND,
-                    "now": now_utc,
-                    "src": SOURCE,
-                    "url": FOMC_URL,
-                    "payload": __import__("json").dumps(e),
-                    "hash": chash,
+                    "id": str(uuid4()), "kind": RELEASE_KIND, "now": now_utc,
+                    "source": source, "url": event.get("source_url"),
+                    "payload": json.dumps(event, sort_keys=True), "hash": content_hash,
                 },
             )
             inserted += 1
     return {
-        "events": len(events),
-        "upcoming": len(upcoming),
-        "inserted": inserted,
-        "first": upcoming[0]["date"] if upcoming else None,
+        "events": len(events), "upcoming": len(upcoming), "inserted": inserted,
+        "first": min((str(event["date"]) for event in upcoming), default=None),
     }
+
+
+def sync_calendar(
+    engine: Engine, *, get: HttpGet = http_get, now: datetime | None = None
+) -> dict[str, Any]:
+    """Backward-compatible Federal Reserve-only calendar sync."""
+    now_utc = to_utc(now or datetime.now(UTC))
+    status, body = get(FOMC_URL, {})
+    if status != 200:
+        raise CalendarError(f"Fed calendar HTTP {status}")
+    return _persist_events(engine, parse_fomc_calendar(body), now_utc)
+
+
+def sync_official_calendars(
+    engine: Engine,
+    *,
+    get: HttpGet = http_get,
+    now: datetime | None = None,
+    years: tuple[int, ...] | None = None,
+) -> dict[str, Any]:
+    """Sync official Fed, BLS, BEA and BOJ schedules with source-level failure reporting."""
+    now_utc = to_utc(now or datetime.now(UTC))
+    calendar_years = years or (now_utc.year, now_utc.year + 1)
+    events: list[dict[str, Any]] = []
+    source_counts: dict[str, int] = {}
+    errors: dict[str, str] = {}
+
+    def fetch_source(source: str, url: str, params: dict[str, Any], parser: Any) -> None:
+        try:
+            status, body = get(url, params)
+            if status != 200:
+                raise CalendarError(f"HTTP {status}")
+            parsed = parser(body)
+            events.extend(parsed)
+            source_counts[source] = source_counts.get(source, 0) + len(parsed)
+        except Exception as exc:
+            errors[source] = f"{type(exc).__name__}: {exc}"
+
+    fetch_source("fed", FOMC_URL, {}, parse_fomc_calendar)
+    for year in calendar_years:
+        bls_url = BLS_URL.format(year=year)
+        fetch_source(
+            f"bls:{year}", bls_url, {},
+            lambda body, y=year, u=bls_url: parse_bls_calendar(body, year=y, source_url=u),
+        )
+        bea_url = BEA_URL.format(year=year)
+        fetch_source(
+            f"bea:{year}", bea_url, {},
+            lambda body, y=year, u=bea_url: parse_bea_calendar(body, year=y, source_url=u),
+        )
+    fetch_source(
+        "boj", BOJ_URL, {},
+        lambda body: parse_boj_calendar(body, years=set(calendar_years), source_url=BOJ_URL),
+    )
+    if not events and errors:
+        raise CalendarError(f"all official calendar sources failed: {errors}")
+    result = _persist_events(engine, events, now_utc)
+    result["sources"] = source_counts
+    result["errors"] = errors
+    return result
