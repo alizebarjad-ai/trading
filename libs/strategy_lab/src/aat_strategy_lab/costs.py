@@ -150,3 +150,28 @@ def stress_cost_model(
         quote_currency=model.quote_currency,
         account_currency=model.account_currency,
     )
+
+
+def resolve_instrument_cost_model(
+    models: dict[tuple[str, str], CostModel],
+    *,
+    venue: str,
+    symbol: str,
+) -> CostModel:
+    """Resolve an explicitly configured (venue, symbol) cost model.
+
+    There is deliberately no asset-class or cross-venue fallback: a generic Yahoo
+    model must never silently become a Forexer execution-cost model.
+    """
+    normalized_venue = venue.strip().lower()
+    normalized_symbol = symbol.strip().upper()
+    if not normalized_venue or not normalized_symbol:
+        raise CostModelError("venue and symbol are required for instrument cost resolution")
+    model = models.get((normalized_venue, normalized_symbol))
+    if model is None:
+        raise CostModelError(
+            f"no explicit cost model configured for venue={normalized_venue!r}, symbol={normalized_symbol!r}"
+        )
+    if model.venue.strip().lower() != normalized_venue:
+        raise CostModelError("resolved cost model venue does not match requested venue")
+    return model

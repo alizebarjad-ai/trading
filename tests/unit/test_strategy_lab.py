@@ -11,9 +11,16 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
-from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
+from aat_strategy_lab.costs import (
+    CostModel,
+    CostModelError,
+    load_cost_model,
+    resolve_instrument_cost_model,
+    stress_cost_model,
+)
 from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
+from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
@@ -576,3 +583,86 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
     assert report["status"] == "valid"
     assert report["return_source"] == "portfolio_equity_curve"
     assert report["n_observations"] == 49
+
+
+def _fx_point(
+    base: str,
+    quote: str,
+    rate: float,
+    *,
+    minutes_ago: int = 0,
+    received_delay: int = 0,
+):
+    ts = datetime(2026, 1, 2, 12, 0, tzinfo=UTC) - timedelta(minutes=minutes_ago)
+    return FXRatePoint(base, quote, rate, ts, ts + timedelta(minutes=received_delay))
+
+
+def test_historical_fx_direct_inverse_and_cross_paths() -> None:
+    book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0),
+            _fx_point("EUR", "USD", 1.1),
+        ]
+    )
+    converted, detail = book.convert(
+        10.0,
+        "JPY",
+        "USD",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=5),
+    )
+    assert converted == pytest.approx(10.0 / 150.0)
+    assert detail.path == ("JPY", "USD")
+    cross, cross_detail = book.convert(
+        2.0,
+        "EUR",
+        "JPY",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=5),
+    )
+    assert cross == pytest.approx(330.0)
+    assert cross_detail.path == ("EUR", "USD", "JPY")
+
+
+def test_historical_fx_rejects_future_unreceived_and_stale_rates() -> None:
+    instant = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    future_book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0, received_delay=1),
+            FXRatePoint("USD", "JPY", 155.0, instant + timedelta(minutes=1), instant + timedelta(minutes=1)),
+        ]
+    )
+    with pytest.raises(FXConversionError):
+        future_book.convert(100.0, "JPY", "USD", as_of=instant, max_age=timedelta(minutes=5))
+    stale_book = HistoricalFXBook([_fx_point("USD", "JPY", 150.0, minutes_ago=30)])
+    with pytest.raises(FXConversionError):
+        stale_book.convert(100.0, "JPY", "USD", as_of=instant, max_age=timedelta(minutes=5))
+
+
+def test_historical_fx_same_currency_is_identity() -> None:
+    amount, detail = HistoricalFXBook([]).convert(
+        12.5,
+        "USD",
+        "USD",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=1),
+    )
+    assert amount == 12.5
+    assert detail.rate == 1.0
+
+
+def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
+    models = {("forexer", "EURUSD"): model}
+    assert resolve_instrument_cost_model(models, venue="Forexer", symbol="eurusd") is model
+    with pytest.raises(CostModelError):
+        resolve_instrument_cost_model(models, venue="yahoo", symbol="EURUSD")
+    with pytest.raises(CostModelError):
+        resolve_instrument_cost_model(models, venue="forexer", symbol="GBPUSD")

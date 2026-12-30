@@ -75,6 +75,19 @@ class EventImpact:
 
 
 @dataclass(frozen=True)
+class FXRateObservation:
+    """Historical FX close with both market and ingestion timestamps."""
+
+    base_currency: str
+    quote_currency: str
+    rate: float
+    timestamp: datetime
+    received_at: datetime
+    symbol: str
+    venue: str
+
+
+@dataclass(frozen=True)
 class Spread:
     """One historical bid/ask/spread observation, visible at `as_of`."""
 
@@ -292,6 +305,68 @@ class DataGateway:
                 .all()
             )
         return [self._to_instrument(r) for r in rows]
+
+    def get_fx_rate_observations(
+        self,
+        *,
+        base_currency: str,
+        quote_currency: str,
+        timeframe: str,
+        as_of: datetime,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[FXRateObservation]:
+        """Read point-in-time FX close observations for an exact currency pair.
+
+        Both the candle timestamp and received_at must be <= as_of. This method
+        intentionally does not invert or cross pairs; conversion path selection
+        belongs to the strategy layer and must remain deterministic.
+        """
+        base, quote = base_currency.strip().upper(), quote_currency.strip().upper()
+        if not base or not quote or base == quote:
+            raise ValueError("distinct base_currency and quote_currency are required")
+        as_of_utc = to_utc(as_of)
+        clauses = [
+            "i.base_ccy = :base",
+            "i.quote_ccy = :quote",
+            "b.timeframe = :tf",
+            "b.ts <= :as_of",
+            "b.received_at <= :as_of",
+        ]
+        params: dict[str, Any] = {
+            "base": base,
+            "quote": quote,
+            "tf": timeframe,
+            "as_of": as_of_utc,
+        }
+        if start is not None:
+            clauses.append("b.ts >= :start")
+            params["start"] = to_utc(start)
+        if end is not None:
+            clauses.append("b.ts <= :end")
+            params["end"] = to_utc(end)
+        sql = (
+            "SELECT i.symbol, i.venue, b.close, b.ts, b.received_at "
+            "FROM market_data.instruments i JOIN market_data.bars b "
+            "ON b.instrument_id = i.instrument_id "
+            f"WHERE {' AND '.join(clauses)} "
+            "ORDER BY b.ts ASC, b.received_at ASC, i.symbol ASC"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [
+            FXRateObservation(
+                base_currency=base,
+                quote_currency=quote,
+                rate=float(row["close"]),
+                timestamp=to_utc(row["ts"]),
+                received_at=to_utc(row["received_at"]),
+                symbol=str(row["symbol"]),
+                venue=str(row["venue"]),
+            )
+            for row in rows
+            if row["close"] is not None and float(row["close"]) > 0
+        ]
 
     def latest_bar_ts(self, *, instrument_id: str, timeframe: str, as_of: datetime) -> datetime | None:
         """Close time of the newest bar visible at `as_of` (same visibility rule as get_bars)."""
