@@ -231,7 +231,9 @@ class EventRiskAgent:
                 reason="no point-in-time macro calendar releases visible at as_of",
             )
 
-        events = [item for release in releases if (item := _visible_event(release, ctx, self.config)) is not None]
+        events = [
+            item for release in releases if (item := _visible_event(release, ctx, self.config)) is not None
+        ]
         events.sort(
             key=lambda item: (
                 item["minutes_until"]
