@@ -14,7 +14,8 @@ $families = @(
     "mean_reversion",
     "asia_range_breakout",
     "price_action",
-    "session_adr"
+    "session_adr",
+    "adx_trend"
 )
 
 $root = (Get-Location).Path

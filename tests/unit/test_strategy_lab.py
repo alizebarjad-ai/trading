@@ -956,8 +956,22 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
     )
     context = BacktestMarketContext(
         instruments={
-            "EURJPY": InstrumentMarketSpec(symbol="EURJPY", venue="test", quote_currency="JPY"),
-            "GBPJPY": InstrumentMarketSpec(symbol="GBPJPY", venue="test", quote_currency="JPY"),
+            "EURJPY": InstrumentMarketSpec(
+                symbol="EURJPY",
+                venue="test",
+                quote_currency="JPY",
+                contract_size=100000.0,
+                tick_size=0.01,
+                volume_step=0.01,
+            ),
+            "GBPJPY": InstrumentMarketSpec(
+                symbol="GBPJPY",
+                venue="test",
+                quote_currency="JPY",
+                contract_size=100000.0,
+                tick_size=0.01,
+                volume_step=0.01,
+            ),
         },
         cost_models={("test", "EURJPY"): model, ("test", "GBPJPY"): second_model},
         fx_book=HistoricalFXBook(
@@ -988,7 +1002,24 @@ def test_portfolio_backtest_converts_realized_pnl_at_exit_fx_and_uses_per_symbol
             else trade.qty * (trade.entry_price - trade.exit_price)
         )
         assert trade.fx_rate == pytest.approx(entry_fx)
-        assert trade.pnl == pytest.approx(quote_pnl * exit_fx)
+        assert trade.pnl == pytest.approx(quote_pnl * 100000.0 * exit_fx)
+
+    single_result = run_backtest(
+        {"EURJPY": bars},
+        source,
+        params,
+        model,
+        market_context=context,
+    )
+    assert single_result.trades
+    for trade in single_result.trades:
+        exit_fx = context.fx_rate_for(trade.symbol, as_of=trade.exit_ts)
+        quote_pnl = (
+            trade.qty * (trade.exit_price - trade.entry_price)
+            if trade.side == "long"
+            else trade.qty * (trade.entry_price - trade.exit_price)
+        )
+        assert trade.pnl == pytest.approx(quote_pnl * 100000.0 * exit_fx)
 
 
 def test_market_context_factory_loads_explicit_costs_and_allowlisted_fx_history() -> None:
