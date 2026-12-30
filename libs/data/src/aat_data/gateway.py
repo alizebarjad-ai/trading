@@ -319,9 +319,13 @@ class DataGateway:
     ) -> list[FXRateObservation]:
         """Read point-in-time FX close observations for an exact currency pair.
 
-        Both the candle timestamp and received_at must be <= as_of. This method
-        intentionally does not invert or cross pairs; conversion path selection
-        belongs to the strategy layer and must remain deterministic.
+        Historical OHLC candles are selected by market timestamp, not ingestion
+        timestamp. Backfills are commonly imported long after the candle closed;
+        their received_at therefore describes database ingestion, not when the
+        historical market price became available. The strategy layer derives
+        candle availability from timestamp + timeframe before using a rate.
+        This method intentionally does not invert or cross pairs; conversion path
+        selection belongs to the strategy layer and must remain deterministic.
         """
         base, quote = base_currency.strip().upper(), quote_currency.strip().upper()
         if not base or not quote or base == quote:
@@ -332,7 +336,6 @@ class DataGateway:
             "i.quote_ccy = :quote",
             "b.timeframe = :tf",
             "b.ts <= :as_of",
-            "b.received_at <= :as_of",
         ]
         params: dict[str, Any] = {
             "base": base,
