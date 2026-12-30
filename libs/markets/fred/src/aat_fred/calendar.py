@@ -669,7 +669,6 @@ def parse_boe_calendar(
 
 
 
-
 class _OnsCalendarParser(HTMLParser):
     """Read ONS release anchors and their machine-readable date/time attributes."""
 
