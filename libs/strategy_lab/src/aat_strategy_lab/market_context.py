@@ -1,6 +1,6 @@
 """Shared point-in-time market context for deterministic backtests.
 
-The context binds per-instrument costs and quote-currency metadata to one
+The context binds per-instrument costs and broker contract metadata to one
 historical FX book. It deliberately has no generic cost or FX fallback.
 """
 
@@ -16,23 +16,54 @@ from aat_strategy_lab.fx_conversion import FXConversion, HistoricalFXBook
 
 @dataclass(frozen=True)
 class InstrumentMarketSpec:
-    """Currency and venue identity required to value one instrument."""
+    """Currency, venue and broker contract identity required to value an instrument."""
 
     symbol: str
     venue: str
     quote_currency: str
+    contract_size: float | None = None
+    tick_size: float | None = None
+    point: float | None = None
+    digits: int | None = None
+    tick_value_profit: float | None = None
+    tick_value_loss: float | None = None
+    min_volume: float | None = None
+    max_volume: float | None = None
+    volume_step: float | None = None
+    stops_level: int | None = None
+    freeze_level: int | None = None
+    trade_calc_mode: str | None = None
+    profit_currency: str | None = None
+    margin_currency: str | None = None
+    specification_source: str | None = None
+    specification_verified: bool | None = None
 
     def __post_init__(self) -> None:
         if not self.symbol.strip() or not self.venue.strip() or not self.quote_currency.strip():
             raise ValueError("instrument symbol, venue and quote_currency are required")
+        for name in (
+            "contract_size",
+            "tick_size",
+            "point",
+            "tick_value_profit",
+            "tick_value_loss",
+            "min_volume",
+            "max_volume",
+            "volume_step",
+        ):
+            value = getattr(self, name)
+            if value is not None and value <= 0:
+                raise ValueError(f"{name} must be positive when supplied")
+        if self.min_volume is not None and self.max_volume is not None and self.max_volume < self.min_volume:
+            raise ValueError("max_volume must be >= min_volume")
 
 
 @dataclass(frozen=True)
 class BacktestMarketContext:
     """Market inputs shared by single-symbol and portfolio backtests.
 
-    Cost models are keyed by (venue, symbol), with venue case-insensitive and
-    symbol case-insensitive normalization performed by the strict resolver.
+    Cost models are keyed by (venue, symbol), with venue and symbol
+    case-insensitive normalization performed by the strict resolver.
     FX conversion is evaluated at each event timestamp, not frozen at entry.
     """
 
