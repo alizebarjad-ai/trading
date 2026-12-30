@@ -195,7 +195,6 @@ def test_price_action_structure_uses_confirmed_breaks_and_configurable_scores() 
     assert full_signals[12]["score_components"]["structure"] == pytest.approx(1.5)
 
 
-
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
