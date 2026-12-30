@@ -10,7 +10,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Canonical data contracts and point-in-time bars | `libs/data/.../gateway.py::get_bars` | INTEGRATED | prove every consumer selects exact instrument and venue |
 | Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)` | IMPLEMENTED | enforce at research/training entry points |
 | Bybit historical ingestion | `libs/markets/crypto` | VERIFIED (historical repo status) | confirm current local coverage read-only |
-| Forexer historical ingestion | Forexer-specific development refs | BLOCKED in inspected main snapshot | selectively integrate and verify against local data; broker-spec branch migration 0019 conflicts with main's 0019_gold_asset_class and must be ported as a chained 0020 migration |
+| Forexer historical ingestion | existing `market_data.bars`, `tools/mt5/market_history.py`, history/inventory audit | PARTIAL (history already present; read-only audit integrated) | do not re-extract; verify source, timeframe coverage, received_at, gaps and incremental-ingestion behavior against local DB |
 | Historical spread access | `DataGateway.get_spread(s)/get_spread_history` | IMPLEMENTED | prove cost model consumes correct venue/time observations |
 | Technical analysis agent | `aat_intel/agents/technical.py` | INTEGRATED | expand feature/structure coverage and evidence lineage |
 | Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
