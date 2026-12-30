@@ -37,6 +37,8 @@ class AgentMessage(BaseModel):
 | `macro_agent` | `regime_bias` (risk_on/risk_off/neutral)، `policy_stance` هر بانک مرکزی، `key_rates`، `upcoming_events[]` با `impact` |
 | `fundamental_agent` | `valuation` (fair_value, margin_of_safety)، `growth`، `debt`، `cash_flow`، `sector_rank` |
 | `technical_agent` | `trend_direction` (up/down/sideways)، `timeframe`، `key_levels{support[],resistance[]}`، `indicators{}` |
+| `price_action_agent` | ساختار بازار تأییدشده، BOS/CHoCH، sweepهای نقدینگی، equal highs/lows، FVG، order-block candidate، الگوهای کندلی؛ context-only و بدون رأی جهت‌دار |
+| `session_agent` | جلسات فعال و هم‌پوشانی‌های DST-aware، سقف/کف سشن‌ها، trading-day range، ADR فقط از روزهای بسته‌شده؛ context-only و بدون رأی جهت‌دار |
 | `news_agent` | `events[]` هر کدام با `importance`، `sentiment`، `instruments[]`، `impact_horizon`، `event_class` (برای Event Impact Learning)، `historical_analog{mean_return,hit_rate,sample_size}` |
 | `sentiment_agent` | `score` [-1,1]، `dispersion`، `sources[]`، `anomaly` (bool) |
 | `market_regime_agent` | `regime` از مجموعهٔ ثابت `{bull, bear, sideways, high_volatility, low_volatility, crisis_shock, trend_transition}`، `regime_probabilities{}` (جمع=۱)، `model_ref` (HMM نسخه‌دار) |
@@ -61,7 +63,8 @@ class AgentMessage(BaseModel):
 ```
 START → data_freshness_check
       → [macro_agent, fundamental_agent (equities only), technical_agent,
-         news_agent, sentiment_agent, market_regime_agent]   (parallel fan-out)
+         price_action_agent, session_agent, news_agent, sentiment_agent,
+         market_regime_agent]   (parallel fan-out)
       → correlation_agent            (needs regime + instrument list)
       → chief_intelligence_agent     (fan-in, only after all or timeout)
       → strategy_runtime (deployments eligible for regime)  → Signal
