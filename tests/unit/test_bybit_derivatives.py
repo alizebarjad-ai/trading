@@ -35,6 +35,7 @@ def test_open_interest_cursor_pagination_and_ordering() -> None:
         },
     ]
 
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
@@ -55,6 +56,7 @@ def test_account_ratio_validates_holder_ratios() -> None:
             "nextPageCursor": "",
         },
     }
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
 
@@ -67,6 +69,7 @@ def test_account_ratio_rejects_out_of_range_values() -> None:
         "retCode": 0,
         "result": {"list": [{"timestamp": "1760000000000", "buyRatio": "1.1", "sellRatio": "-0.1"}]},
     }
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
 
@@ -91,6 +94,7 @@ def test_funding_history_walks_back_using_end_time() -> None:
             "result": {"list": [{"fundingRateTimestamp": "1759999200000", "fundingRate": "0.0003"}]},
         },
     ]
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
@@ -107,6 +111,7 @@ def test_funding_rejects_start_without_end() -> None:
 
 def test_bybit_error_response_is_fail_closed() -> None:
     payload = {"retCode": 10006, "retMsg": "too many visits"}
+
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
     with pytest.raises(VenueError, match="10006"):
