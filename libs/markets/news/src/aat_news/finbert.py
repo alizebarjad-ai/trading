@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+from importlib import import_module
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -42,15 +43,15 @@ class FinBERTSentimentModel:
         self._inference_context = inference_context or nullcontext
         if tokenizer is None or model is None:
             try:
-                import torch
-                from transformers import AutoModelForSequenceClassification, AutoTokenizer
+                torch = import_module("torch")
+                transformers = import_module("transformers")
             except ImportError as exc:
                 raise RuntimeError("FinBERT requires the optional aat-news[finbert] dependencies") from exc
-            tokenizer = AutoTokenizer.from_pretrained(
+            tokenizer = transformers.AutoTokenizer.from_pretrained(
                 model_name,
                 local_files_only=not allow_download,
             )
-            model = AutoModelForSequenceClassification.from_pretrained(
+            model = transformers.AutoModelForSequenceClassification.from_pretrained(
                 model_name,
                 local_files_only=not allow_download,
             )
