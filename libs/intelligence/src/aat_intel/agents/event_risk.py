@@ -5,8 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef
@@ -246,7 +246,11 @@ class EventRiskAgent:
                 str(item.get("event_key") or ""),
             )
         )
-        state = max((str(event["state"]) for event in events), key=lambda value: _STATE_RANK[value], default="Normal")
+        state = max(
+            (str(event["state"]) for event in events),
+            key=lambda value: _STATE_RANK[value],
+            default="Normal",
+        )
         release_ids: list[UUID] = []
         evidence = []
         included_keys = {event.get("event_key") for event in events}

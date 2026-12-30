@@ -19,7 +19,12 @@ class FakeGateway:
         self.releases = releases
 
     def get_releases(
-        self, *, kind: str, as_of: datetime, instrument_id: str | None = None, start: datetime | None = None
+        self,
+        *,
+        kind: str,
+        as_of: datetime,
+        instrument_id: str | None = None,
+        start: datetime | None = None,
     ) -> list[Release]:
         return [
             release
