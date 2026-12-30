@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
-
 import pytest
 
 
