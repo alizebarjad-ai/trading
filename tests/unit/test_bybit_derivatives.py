@@ -38,6 +38,7 @@ def test_open_interest_cursor_pagination_and_ordering() -> None:
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         calls.append(dict(params))
         return 200, json.dumps(payloads[len(calls) - 1])
+
     result = fetch_open_interest_history("BTCUSDT", get=get)
     assert len(result.pages) == 2
     assert len(result.observations) == 3
@@ -56,6 +57,7 @@ def test_account_ratio_validates_holder_ratios() -> None:
     }
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
+
     result = fetch_account_ratio_history("BTCUSDT", get=get)
     assert result.observations[0].values == {"long_account_ratio": 0.61, "short_account_ratio": 0.39}
 
@@ -67,6 +69,7 @@ def test_account_ratio_rejects_out_of_range_values() -> None:
     }
     def get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, json.dumps(payload)
+
     with pytest.raises(VenueError, match="between zero and one"):
         fetch_account_ratio_history("BTCUSDT", get=get)
 
