@@ -133,9 +133,9 @@ def contextual_bandit_select(
     import random
 
     if seed is None:
-        context_bytes = json.dumps(
-            context, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
+        context_bytes = json.dumps(context, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+            "utf-8"
+        )
         seed = int.from_bytes(hashlib.sha256(context_bytes).digest()[:8], "big")
     rng = random.Random(seed)
     if rng.random() < exploration_rate:
@@ -193,9 +193,9 @@ def build_opportunity(
         "as_of": as_of,
         "decision_ref": decision_ref,
     }
-    identity_bytes = json.dumps(
-        identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
+    identity_bytes = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode(
+        "utf-8"
+    )
     opp_id = hashlib.sha256(identity_bytes).hexdigest()[:24]
     opp = Opportunity(
         opportunity_id=opp_id,

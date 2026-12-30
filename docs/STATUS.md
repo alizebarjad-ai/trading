@@ -233,3 +233,6 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - هزینه‌های واقعی spread/commission/swap/slippage باید از داده و قرارداد بروکر اثبات شوند.
 - FX/Gold fundamental coverage، OOF Meta-Learner، opportunity economics و trade learning loop نیازمند تکمیل‌اند.
 - هیچ بک‌تست تازه، تست دستی، انتقال داده یا فعال‌سازی Live در این ممیزی انجام نشده است.
+
+
+اصلاح فرمت کد در commit بعدی اعمال شد؛ CI خودکار push قبلی فقط به‌دلیل اختلاف `ruff format --check` روی `opportunity_engine.py` شکست خورد. این اصلاح صرفاً فرمت است؛ تست دستی جدید اجرا نشده است.
