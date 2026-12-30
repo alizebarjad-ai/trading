@@ -37,3 +37,12 @@ The agent confidence field measures feature completeness only. It is not a direc
 ## Deliberate limitations
 
 This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Advanced multi-timeframe zone confluence, order-block lifecycle tracking, volume-profile liquidity, and instrument-specific thresholds remain subsequent work. No profitability claim is made.
+
+
+## Independent Price Action structure strategy
+
+The strategy catalogue now includes a separate `price_action_structure` family. It is not the legacy `price_action` template: it uses right-bar-confirmed swing points, close-through break-of-structure events, prior-range liquidity sweeps, fair-value-gap retests and candle confirmation. Entry scores are weighted evidence sums, not probabilities. The default score threshold requires confluence; parameter validation prevents a threshold that exceeds the maximum available score.
+
+Stops combine ATR distance with the latest confirmed structural invalidation level. Exits use opposite structural breaks, invalidation of the latest confirmed swing or a maximum holding period. All calculations use only bars available at the current close; execution remains on the next bar through the existing event-driven backtest engine. The H1 research batch configuration remains unchanged while backtest work is paused; this family is available for later evaluation.
+
+Implementation is not evidence of profitability. The family still requires cost-aware walk-forward, stress, regime-cohort and G1–G12 evaluation on existing Forexer, Gold and Bybit history.

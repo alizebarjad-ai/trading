@@ -72,6 +72,10 @@ def validate_params(template: str, params: dict[str, Any]) -> dict[str, Any]:
         merged[key] = int(value) if spec["type"] == "int" else float(value)
     if "fast" in merged and "slow" in merged and merged["fast"] >= merged["slow"]:
         raise ValueError("fast must be smaller than slow")
+    if template == "price_action_structure":
+        max_score = merged["structure_weight"] + merged["liquidity_weight"] + merged["fvg_weight"] + merged["candle_weight"]
+        if merged["score_threshold"] > max_score:
+            raise ValueError("score_threshold cannot exceed the sum of scoring weights")
     return merged
 
 
@@ -507,6 +511,180 @@ _PRICE_ACTION_ON_BAR = """
         return None
 """
 
+
+_PRICE_ACTION_STRUCTURE_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        closes = ctx["closes"]
+        highs = ctx["highs"]
+        lows = ctx["lows"]
+        opens = ctx.get("opens", [])
+        i = ctx["index"]
+        if not closes:
+            return None
+        c = closes[-1]
+        h = highs[-1]
+        l = lows[-1]
+        o = opens[-1] if opens else c
+        atr = st["atr"]
+        if atr <= 0.0:
+            return None
+
+        left = p["swing_left"]
+        right = p["swing_right"]
+        pivot = i - right
+        if pivot >= left:
+            pivot_high = highs[pivot]
+            left_highs = highs[pivot - left:pivot]
+            right_highs = highs[pivot + 1:i + 1]
+            if (
+                len(left_highs) == left
+                and len(right_highs) == right
+                and pivot_high >= max(left_highs)
+                and pivot_high > max(right_highs)
+            ):
+                st["pa_previous_swing_high"] = st.get("pa_last_swing_high")
+                st["pa_last_swing_high"] = pivot_high
+            pivot_low = lows[pivot]
+            left_lows = lows[pivot - left:pivot]
+            right_lows = lows[pivot + 1:i + 1]
+            if (
+                len(left_lows) == left
+                and len(right_lows) == right
+                and pivot_low <= min(left_lows)
+                and pivot_low < min(right_lows)
+            ):
+                st["pa_previous_swing_low"] = st.get("pa_last_swing_low")
+                st["pa_last_swing_low"] = pivot_low
+
+        previous_close = closes[-2] if len(closes) > 1 else c
+        swing_high = st.get("pa_last_swing_high")
+        swing_low = st.get("pa_last_swing_low")
+        bullish_break = swing_high is not None and previous_close <= swing_high < c
+        bearish_break = swing_low is not None and previous_close >= swing_low > c
+        st["pa_bullish_break"] = bullish_break
+        st["pa_bearish_break"] = bearish_break
+
+        lookback = p["liquidity_lookback"]
+        bullish_sweep = False
+        bearish_sweep = False
+        if len(highs) > lookback:
+            prior_high = max(highs[-lookback - 1:-1])
+            prior_low = min(lows[-lookback - 1:-1])
+            bullish_sweep = l < prior_low and c > prior_low
+            bearish_sweep = h > prior_high and c < prior_high
+
+        bullish_fvg_retest = False
+        bearish_fvg_retest = False
+        bull_zone = st.get("pa_bullish_fvg")
+        bear_zone = st.get("pa_bearish_fvg")
+        if bull_zone is not None and i > bull_zone["index"]:
+            midpoint = (bull_zone["low"] + bull_zone["high"]) / 2.0
+            bullish_fvg_retest = l <= bull_zone["high"] and c > midpoint
+            if l <= bull_zone["low"]:
+                st["pa_bullish_fvg"] = None
+        if bear_zone is not None and i > bear_zone["index"]:
+            midpoint = (bear_zone["low"] + bear_zone["high"]) / 2.0
+            bearish_fvg_retest = h >= bear_zone["low"] and c < midpoint
+            if h >= bear_zone["high"]:
+                st["pa_bearish_fvg"] = None
+        if len(highs) >= 3:
+            if l > highs[-3]:
+                st["pa_bullish_fvg"] = {"low": highs[-3], "high": l, "index": i}
+            if h < lows[-3]:
+                st["pa_bearish_fvg"] = {"low": h, "high": lows[-3], "index": i}
+
+        span = max(h - l, 1e-12)
+        body = max(abs(c - o), 1e-12)
+        upper_wick = h - max(o, c)
+        lower_wick = min(o, c) - l
+        bullish_pin = lower_wick >= 2.0 * body and lower_wick >= 0.5 * span
+        bearish_pin = upper_wick >= 2.0 * body and upper_wick >= 0.5 * span
+        previous_open = opens[-2] if len(opens) > 1 else previous_close
+        bullish_engulf = previous_close < previous_open and c > o and c >= previous_open and o <= previous_close
+        bearish_engulf = previous_close > previous_open and c < o and c <= previous_open and o >= previous_close
+        bullish_candle = bullish_pin or bullish_engulf
+        bearish_candle = bearish_pin or bearish_engulf
+
+        long_components = {
+            "structure": p["structure_weight"] if bullish_break else 0.0,
+            "liquidity": p["liquidity_weight"] if bullish_sweep else 0.0,
+            "fvg": p["fvg_weight"] if bullish_fvg_retest else 0.0,
+            "candle": p["candle_weight"] if bullish_candle else 0.0,
+        }
+        short_components = {
+            "structure": p["structure_weight"] if bearish_break else 0.0,
+            "liquidity": p["liquidity_weight"] if bearish_sweep else 0.0,
+            "fvg": p["fvg_weight"] if bearish_fvg_retest else 0.0,
+            "candle": p["candle_weight"] if bearish_candle else 0.0,
+        }
+        long_score = (
+            long_components["structure"] + long_components["liquidity"]
+            + long_components["fvg"] + long_components["candle"]
+        )
+        short_score = (
+            short_components["structure"] + short_components["liquidity"]
+            + short_components["fvg"] + short_components["candle"]
+        )
+        st["pa_long_score"] = long_score
+        st["pa_short_score"] = short_score
+        if ctx.get("in_position", False):
+            return None
+        if st["bars_seen"] < max(p["atr_period"] + 2, lookback + 1):
+            return None
+        last_signal = st.get("pa_last_signal_index", -1000000)
+        if i - last_signal < p["cooldown_bars"]:
+            return None
+        if long_score >= p["score_threshold"] and long_score > short_score:
+            stop_distance = atr * p["atr_stop"]
+            if swing_low is not None and swing_low < c:
+                stop_distance = max(stop_distance, c - swing_low + 0.1 * atr)
+            st["pa_last_signal_index"] = i
+            return {
+                "direction": "long",
+                "stop_distance": stop_distance,
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "price_action_structure_long",
+                "signal_score": long_score,
+                "score_components": long_components,
+            }
+        if short_score >= p["score_threshold"] and short_score > long_score:
+            stop_distance = atr * p["atr_stop"]
+            if swing_high is not None and swing_high > c:
+                stop_distance = max(stop_distance, swing_high - c + 0.1 * atr)
+            st["pa_last_signal_index"] = i
+            return {
+                "direction": "short",
+                "stop_distance": stop_distance,
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "price_action_structure_short",
+                "signal_score": short_score,
+                "score_components": short_components,
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        p = self.p
+        side = ctx["side"]
+        c = ctx["closes"][-1]
+        if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if side == "long" and (
+            st.get("pa_bearish_break", False)
+            or (st.get("pa_last_swing_low") is not None and c < st["pa_last_swing_low"])
+        ):
+            return {"action": "exit", "reason": "price_action_structure"}
+        if side == "short" and (
+            st.get("pa_bullish_break", False)
+            or (st.get("pa_last_swing_high") is not None and c > st["pa_last_swing_high"])
+        ):
+            return {"action": "exit", "reason": "price_action_structure"}
+        return None
+"""
+
 _SESSION_ADR_ON_BAR = """
     def on_bar(self, ctx):
         self._update(ctx)
@@ -637,6 +815,7 @@ _TEMPLATES = {
     "breakout": _BREAKOUT_ON_BAR,
     "asia_range": _ASIA_RANGE_ON_BAR,
     "price_action": _PRICE_ACTION_ON_BAR,
+    "price_action_structure": _PRICE_ACTION_STRUCTURE_ON_BAR,
     "session_adr": _SESSION_ADR_ON_BAR,
     "mean_reversion": _MEANREV_ON_BAR,
     "adx_trend": _ADX_TREND_ON_BAR,
