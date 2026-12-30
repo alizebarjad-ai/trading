@@ -31,9 +31,7 @@ def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
 
 def test_meta_learner_uses_chronological_calibration_and_untouched_test() -> None:
     rows, labels = _rows()
-    learner = MetaLearner(
-        MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30)
-    )
+    learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
     metrics = learner.train(rows, labels, [True] * len(rows))
     assert learner.is_trained
     assert metrics["n_train"] + metrics["n_calibration"] + metrics["n_test"] == len(rows)

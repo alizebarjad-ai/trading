@@ -264,8 +264,13 @@ class MetaLearner:
                 observed = float(np.mean(y_test[mask]))
                 ece += count / len(y_test) * abs(confidence - observed)
                 calibration_bins.append(
-                    {"lower": float(lower), "upper": float(upper), "count": count,
-                     "confidence": confidence, "observed_rate": observed}
+                    {
+                        "lower": float(lower),
+                        "upper": float(upper),
+                        "count": count,
+                        "confidence": confidence,
+                        "observed_rate": observed,
+                    }
                 )
 
         self._trained = True
@@ -295,9 +300,11 @@ class MetaLearner:
             "feature_names": list(self.config.feature_names),
             "split_boundaries": {
                 "train_end": rows[train_end - 1].timestamp.isoformat()
-                if rows[train_end - 1].timestamp else None,
+                if rows[train_end - 1].timestamp
+                else None,
                 "calibration_end": rows[calibration_end - 1].timestamp.isoformat()
-                if rows[calibration_end - 1].timestamp else None,
+                if rows[calibration_end - 1].timestamp
+                else None,
                 "test_start": test_first.timestamp.isoformat() if test_first.timestamp else None,
             },
             "oof_rows": sum(1 for flag in oof_flags if flag),
