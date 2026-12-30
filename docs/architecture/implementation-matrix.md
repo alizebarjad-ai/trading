@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main at `1e9bcd0972cde14fbe45d503e294c9dc6c5b45a2`, inspected 2026-12-30.  
+**Snapshot:** PR #35 head `ee3ab88ea935155ed2c130015db0730cb9d1274f`, inspected 2026-12-30. This includes the governing-specification alignment changes pending merge.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -8,13 +8,13 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Capability | Code / evidence | Main-branch status | Gap / next proof |
 |---|---|---|---|
 | Canonical data contracts and point-in-time bars | `libs/data/.../gateway.py::get_bars` | INTEGRATED | prove every consumer selects exact instrument and venue |
-| Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)` | IMPLEMENTED | enforce at research/training entry points |
+| Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)`, `aat_ml/train.py::instrument_id_for` | INTEGRATED (PR #35: explicit venue mapping; ambiguous matches fail closed) | audit all other consumers for symbol-only lookups |
 | Bybit historical ingestion | `libs/markets/crypto` | VERIFIED (historical repo status) | confirm current local coverage read-only |
 | Forexer historical ingestion | existing `market_data.bars`, `tools/mt5/market_history.py`, history/inventory audit | PARTIAL (history already present; read-only audit integrated) | do not re-extract; verify source, timeframe coverage, received_at, gaps and incremental-ingestion behavior against local DB |
 | Historical spread access | `DataGateway.get_spread(s)/get_spread_history` | IMPLEMENTED | prove cost model consumes correct venue/time observations |
 | Technical analysis agent | `aat_intel/agents/technical.py` | INTEGRATED | expand feature/structure coverage and evidence lineage |
 | Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
-| Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED | venue-safe datasets, full OOS report and production inference evidence |
+| Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED (PR #35 training resolves explicit venue and stores inactive candidates) | full rolling OOS report, economic gate and controlled promotion/inference evidence |
 | Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED | broader specialist fan-out, explicit abstention and horizon-aware conflict handling |
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context) | full CPI/NFP/GDP/central-bank event calendar, BOJ primary RSS, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
@@ -26,8 +26,8 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI/backtest validation pending | validate indicator parity against an independent reference, then evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py` | IMPLEMENTED (8 families: trend, momentum, breakout, mean reversion, Asia range breakout, price action, session ADR, ADX trend) | London momentum and New York continuation exist only as helper signals, not generated strategy families |
 | Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
-| Backtest / validation | strategy-lab backtest and validation modules | INTEGRATED (FX/gold research configs, explicit data venue and broker venue, per-symbol cost models) | run evidence-backed Forexer/Bybit backtests; prove nonzero spread, commission, financing, slippage and point-in-time contract coverage |
-| Opportunity Engine | `opportunity_engine.py` | PARTIALLY HARDENED; CI pending | explicit positive expected loss, nonzero/explicit cost, valuation currency, directional stop/target and bounded probability/confidence inputs are now required; still needs cost-model/FX conversion wiring, probability calibration evidence and end-to-end risk-path validation |
+| Backtest / validation | strategy-lab engine, walkforward, market_context_factory, costs | INTEGRATED (Forexer/Bybit configs, explicit data/broker venue, PIT FX, purge/embargo and G1–G12) | remove contract_size=1.0 fallbacks; prove broker cost/spec coverage and run independently evidenced OOS research |
+| Opportunity Engine | `opportunity_engine.py`, `economics.py`, `market_context.py` | PARTIALLY HARDENED (PR #33 merged) | economics helper validates broker costs, contract size, volume step and PIT FX; not yet connected to runtime opportunity ranking; legacy EV path and calibrated-probability evidence remain blockers |
 | Portfolio / Risk Kernel | `libs/portfolio`, `libs/risk_kernel`, `apps/risk-kernel` | INTEGRATED | prove full opportunity-to-risk request path and live operational controls |
 | Execution state machine / Paper | `libs/execution`, `apps/execution` | INTEGRATED | continuous paper evidence and broker-specific Forexer adapter |
 | Forexer broker specifications | `0020_broker_instrument_specs`, `aat_data.gateway`, `market_context_factory`, `tools/mt5/import_specs.py` | CODE INTEGRATED / NOT OPERATIONAL | inspect local Alembic revision, backup, apply migration only after approval, import report, validate effective/received windows; current snapshot is not historical contract evidence |\n| Forexer MT5 order adapter | `libs/execution`, Forexer broker integration still absent | BLOCKED | implement broker submit/modify/cancel/reconcile contract and paper-only validation; keep live disabled |
@@ -62,3 +62,15 @@ gold asset-class migration 0019. The migration and importer have not been run
 against the local database. Read-only MT5 export and bid/ask recording tools are integrated by PR #30,
 but have not been executed against the user's terminal/database. No live
 execution is enabled.
+
+
+## Governing specification / Phase 1 corrections — 2026-12-30
+
+| Capability | Code / evidence | Main-branch status after PR #35 | Gap / next proof |
+|---|---|---|---|
+| Point-in-time macro release eligibility | `aat_data.gateway.DataGateway.get_releases`; `aat_fred.sync` payload flag | PR #35 filters explicit `usable_for_point_in_time=false` releases | ALFRED API-key coverage is still required for true historical vintages; estimated fallback must remain excluded from PIT decisions |
+| Model candidate promotion safety | `aat_ml.train.train_symbol`, `aat_ml.registry` | PR #35 stores HMM/LightGBM as inactive candidates; no automatic activation on training | implement full walk-forward, baseline-relative, regime and after-cost acceptance evidence before promotion |
+| Instrument venue selection in ML training | `aat_ml.train.DEFAULT_INSTRUMENT_VENUES`, `instrument_id_for` | PR #35 maps Bybit BTC/ETH and Forexer FX/XAU explicitly; ambiguous lookups reject | keep venue explicit in all trainers, feature pipelines and research consumers |
+| Broker contract-size enforcement | `aat_strategy_lab.costs.CostModel`, `engine.py`, `economics.py` | PARTIAL | remove default/fallback contract size 1.0 for FX/Gold and validate against effective, received broker specifications |
+| Dedicated Session / Price Action graph agents | `session_adr.py`, `price_action.py`, graph build | NOT INTEGRATED | build dedicated evidence-bearing agents and connect them to LangGraph without giving them execution authority |
+

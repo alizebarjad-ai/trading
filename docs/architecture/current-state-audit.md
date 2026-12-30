@@ -1,8 +1,8 @@
 # AAT Current-State Audit
 
 **Audit date:** 2026-12-30  
-**Repository/ref inspected:** `alizebarjad-ai/trading` / `main`  
-**Inspected commit:** `c3206ccc91580eb59b5e5e77570828d46fb49a42`  
+**Repository/ref inspected:** `alizebarjad-ai/trading` / PR #35 head (existing development branch)  
+**Inspected commit:** `ee3ab88ea935155ed2c130015db0730cb9d1274f`  
 **Method:** read-only source and documentation inspection. No local workstation, PostgreSQL, broker account, or running-service access was available in this audit. No tests were run.
 
 ## Executive finding
@@ -104,3 +104,46 @@ received today cannot establish contract terms for earlier historical bars.
 Commission remains unknown; reported swap values are unverified observations.
 The research cost configurations remain estimates, not broker-validated
 financing/commission models.
+
+
+## Governing-specification alignment audit — 2026-12-30
+
+**Authority:** `GOVERNING_SPECIFICATION.md` (user-provided version 1.0; merged by PR #34). This section supersedes earlier priority statements where subsequent main-branch changes have altered the evidence.
+
+### Phase 0 — repository and architecture baseline
+
+The project has substantial implementations across data ingestion, point-in-time bar access, intelligence agents, LightGBM/HMM, strategy research, backtesting, Risk Kernel, execution state machines and Paper adapters. It is not yet a proven end-to-end autonomous research-to-trade-to-learning loop. Existing local Forexer/Bybit history is valuable evidence and must be inspected read-only; it must not be re-extracted as a routine repair.
+
+The repository-level audit cannot certify local database migration state, local bar counts, broker-terminal connectivity, current spread capture, or running services. Those remain operationally unverified until the existing local environment is inspected without mutation.
+
+### Phase 1 — data and validation prerequisites
+
+Implemented source-level foundations:
+
+- `DataGateway.get_bars` constrains both bar close time and receipt time to `as_of`; canonical instrument lookup supports explicit venue selection.
+- `DataGateway.get_releases` constrains publication and receipt time. PR #35 additionally excludes releases explicitly marked `usable_for_point_in_time=false`, preventing estimated FRED publication lags from entering historical macro analysis.
+- ALFRED vintage retrieval and storage exist. The FRED sync path still supports an estimated-lag fallback when no ALFRED API key is configured; those rows are retained as non-PIT evidence and must not be used by historical decision paths.
+- Strategy walk-forward code includes a purge derived from label horizon/maximum holding period and an embargo between validation and test windows.
+- The LightGBM direction model uses chronological train/calibration/test partitions and a purged/embargoed calibration-CV gate for isotonic calibration. It is not yet a complete rolling multi-window model acceptance process.
+- Strategy Lab has explicit venue-specific cost models, a strict market-context factory, point-in-time FX conversion, walk-forward, stress, sensitivity, Monte Carlo and G1–G12 gates.
+
+Remaining Phase 1 blockers:
+
+1. ML training previously resolved instruments by symbol with `LIMIT 1`; PR #35 replaces that with explicit default venue mappings (Bybit for BTC/ETH, Forexer for FX and XAU) and fail-closed ambiguity handling. This must remain enforced in every future trainer and consumer.
+2. Training previously activated HMM/LightGBM models immediately when a narrow metric gate passed. PR #35 now stores inactive candidates only. The existing registry gate is still not a substitute for the specification's full multi-window, baseline-relative, regime-stability and economic-after-costs acceptance gate. No candidate should be promoted until that gate is implemented and evidenced.
+3. ALFRED actual vintage dates are available only on the API-key path. Estimated fallback observations are now excluded from PIT reads, but historical macro coverage is incomplete without vintage data.
+4. Local Forexer source coverage, timestamps, duplicates, gaps, spread observations and importer/migration state have not been re-queried in this repository audit. No local database changes or data extraction were performed.
+5. The event-driven backtest still has a `contract_size=1.0` fallback in the execution path, while `CostModel` also defaults contract size to 1.0. FX/Gold research must fail closed when broker contract terms are absent or inconsistent; the broker economics helper added in PR #33 is not proof that every backtest path uses those terms.
+6. Opportunity economics helper `economics.py` now validates explicit payoff/loss, cost model, contract size, volume step and point-in-time FX conversion. It is not yet connected to the runtime opportunity-generation/ranking path; legacy opportunity scoring must not be treated as economically validated.
+
+### Subsequent phases — source-level status
+
+- Price Action and Session/ADR strategy components exist in Strategy Lab, but dedicated Price Action and Session agents are not yet proven in the LangGraph production graph.
+- News/macro intelligence is integrated in part. The event calendar remains incomplete (notably CPI/NFP/GDP and broader central-bank coverage); FinBERT is not installed/operational in the documented local environment; gold ETF flows and structured supply/demand are incomplete.
+- Meta-model components exist, but OOF training, evaluation, registry, inference and controlled promotion are not an integrated lifecycle.
+- Opportunity-to-portfolio-to-Risk Kernel-to-Execution and post-trade learning/attribution remain incomplete as one evidenced autonomous loop.
+- No Live activation is authorized by this audit or by the governing specification.
+
+### Execution order now in force
+
+Follow the governing specification's order: complete Phase 0 gap analysis; close Phase 1 point-in-time data, venue selection, purging/embargo, calibration, model acceptance and realistic-cost prerequisites; then proceed to Price Action (Phase 2), Session & ADR (Phase 3), news/economic coverage (Phase 4), derivatives/cross-market data (Phase 5), model expansion (Phase 6), aggregation (Phase 7), independent strategy and portfolio validation/Paper (Phase 8), and final explicit approval (Phase 9). Do not skip ahead because a strategy family or agent stub exists.
