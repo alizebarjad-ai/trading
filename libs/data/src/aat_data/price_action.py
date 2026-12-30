@@ -423,8 +423,8 @@ def _supply_demand_zones(
 
         base_index: int | None = None
         for candidate_index in range(index - 1, max(-1, index - 7), -1):
-            candidate = bars[candidate_index]
-            candidate_bullish = float(candidate.close) > float(candidate.open)
+            candidate_bar = bars[candidate_index]
+            candidate_bullish = float(candidate_bar.close) > float(candidate_bar.open)
             if (direction == "demand" and not candidate_bullish) or (
                 direction == "supply" and candidate_bullish
             ):
@@ -448,44 +448,44 @@ def _supply_demand_zones(
         )
 
     clusters: list[dict[str, Any]] = []
-    for candidate in candidates:
+    for zone_candidate in candidates:
         match: dict[str, Any] | None = None
         for cluster in reversed(clusters):
-            if cluster["type"] != candidate["type"]:
+            if cluster["type"] != zone_candidate["type"]:
                 continue
             gap = max(
                 0.0,
-                float(cluster["low"]) - float(candidate["high"]),
-                float(candidate["low"]) - float(cluster["high"]),
+                float(cluster["low"]) - float(zone_candidate["high"]),
+                float(zone_candidate["low"]) - float(cluster["high"]),
             )
-            if gap <= max(float(cluster["merge_distance"]), float(candidate["merge_distance"])):
+            if gap <= max(float(cluster["merge_distance"]), float(zone_zone_candidate["merge_distance"])):
                 match = cluster
                 break
         if match is None:
             clusters.append(
                 {
-                    "type": candidate["type"],
-                    "low": candidate["low"],
-                    "high": candidate["high"],
-                    "base_indices": [candidate["base_index"]],
-                    "displacement_indices": [candidate["displacement_index"]],
-                    "created_at": candidate["created_at"],
-                    "confirmed_at": candidate["confirmed_at"],
-                    "displacement_atr_max": candidate["displacement_atr"],
-                    "merge_distance": candidate["merge_distance"],
+                    "type": zone_candidate["type"],
+                    "low": zone_candidate["low"],
+                    "high": zone_candidate["high"],
+                    "base_indices": [zone_zone_candidate["base_index"]],
+                    "displacement_indices": [zone_zone_candidate["displacement_index"]],
+                    "created_at": zone_zone_candidate["created_at"],
+                    "confirmed_at": zone_zone_candidate["confirmed_at"],
+                    "displacement_atr_max": zone_zone_candidate["displacement_atr"],
+                    "merge_distance": zone_zone_candidate["merge_distance"],
                 }
             )
         else:
-            match["low"] = min(float(match["low"]), float(candidate["low"]))
-            match["high"] = max(float(match["high"]), float(candidate["high"]))
-            match["base_indices"].append(candidate["base_index"])
-            match["displacement_indices"].append(candidate["displacement_index"])
-            match["created_at"] = min(str(match["created_at"]), candidate["created_at"])
-            match["confirmed_at"] = max(str(match["confirmed_at"]), candidate["confirmed_at"])
+            match["low"] = min(float(match["low"]), float(zone_candidate["low"]))
+            match["high"] = max(float(match["high"]), float(zone_candidate["high"]))
+            match["base_indices"].append(zone_candidate["base_index"])
+            match["displacement_indices"].append(zone_candidate["displacement_index"])
+            match["created_at"] = min(str(match["created_at"]), zone_candidate["created_at"])
+            match["confirmed_at"] = max(str(match["confirmed_at"]), zone_candidate["confirmed_at"])
             match["displacement_atr_max"] = max(
-                float(match["displacement_atr_max"]), candidate["displacement_atr"]
+                float(match["displacement_atr_max"]), zone_candidate["displacement_atr"]
             )
-            match["merge_distance"] = max(float(match["merge_distance"]), candidate["merge_distance"])
+            match["merge_distance"] = max(float(match["merge_distance"]), zone_candidate["merge_distance"])
 
     result: list[dict[str, Any]] = []
     for cluster in clusters:
