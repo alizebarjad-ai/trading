@@ -25,6 +25,14 @@ class CostModel:
     swap_bps_per_day: float = 0.0
     latency_bars: int = 0
     reference_participation: float = 0.01
+    # Instrument / broker specification (Phase 2 of integrated backtest plan).
+    contract_size: float = 1.0
+    lot_step: float = 0.01
+    min_volume: float = 0.0
+    max_volume: float = 0.0  # 0.0 means unlimited
+    base_currency: str = ""
+    quote_currency: str = ""
+    account_currency: str = ""
 
     def __post_init__(self) -> None:
         numeric = (
@@ -42,6 +50,12 @@ class CostModel:
             raise CostModelError("spread, commission and slippage costs cannot be negative")
         if self.reference_participation < 0 or self.latency_bars < 0:
             raise CostModelError("participation and latency must be non-negative")
+        if self.contract_size <= 0 or self.lot_step <= 0:
+            raise CostModelError("contract_size and lot_step must be positive")
+        if self.min_volume < 0 or self.max_volume < 0:
+            raise CostModelError("volume limits must be non-negative")
+        if self.max_volume > 0 and self.max_volume < self.min_volume:
+            raise CostModelError("max_volume must be >= min_volume")
         if self.funding_bps_per_day != 0 and self.swap_bps_per_day != 0:
             raise CostModelError("configure either funding_bps_per_day or swap_bps_per_day, not both")
 
@@ -84,6 +98,13 @@ class CostModel:
             swap_bps_per_day=float(data.get("swap_bps_per_day", 0.0)),
             latency_bars=int(data.get("latency_bars", 0)),
             reference_participation=float(data.get("reference_participation", 0.01)),
+            contract_size=float(data.get("contract_size", 1.0)),
+            lot_step=float(data.get("lot_step", 0.01)),
+            min_volume=float(data.get("min_volume", 0.0)),
+            max_volume=float(data.get("max_volume", 0.0)),
+            base_currency=str(data.get("base_currency", "")),
+            quote_currency=str(data.get("quote_currency", "")),
+            account_currency=str(data.get("account_currency", "")),
         )
 
 
@@ -121,4 +142,36 @@ def stress_cost_model(
         swap_bps_per_day=model.swap_bps_per_day,
         latency_bars=model.latency_bars,
         reference_participation=model.reference_participation,
+        contract_size=model.contract_size,
+        lot_step=model.lot_step,
+        min_volume=model.min_volume,
+        max_volume=model.max_volume,
+        base_currency=model.base_currency,
+        quote_currency=model.quote_currency,
+        account_currency=model.account_currency,
     )
+
+
+def resolve_instrument_cost_model(
+    models: dict[tuple[str, str], CostModel],
+    *,
+    venue: str,
+    symbol: str,
+) -> CostModel:
+    """Resolve an explicitly configured (venue, symbol) cost model.
+
+    There is deliberately no asset-class or cross-venue fallback: a generic Yahoo
+    model must never silently become a Forexer execution-cost model.
+    """
+    normalized_venue = venue.strip().lower()
+    normalized_symbol = symbol.strip().upper()
+    if not normalized_venue or not normalized_symbol:
+        raise CostModelError("venue and symbol are required for instrument cost resolution")
+    model = models.get((normalized_venue, normalized_symbol))
+    if model is None:
+        raise CostModelError(
+            f"no explicit cost model configured for venue={normalized_venue!r}, symbol={normalized_symbol!r}"
+        )
+    if model.venue.strip().lower() != normalized_venue:
+        raise CostModelError("resolved cost model venue does not match requested venue")
+    return model

@@ -11,9 +11,16 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
-from aat_strategy_lab.costs import CostModel, CostModelError, load_cost_model, stress_cost_model
+from aat_strategy_lab.costs import (
+    CostModel,
+    CostModelError,
+    load_cost_model,
+    resolve_instrument_cost_model,
+    stress_cost_model,
+)
 from aat_strategy_lab.data import Dataset, filter_research_bars
 from aat_strategy_lab.engine import result_fingerprint, run_backtest
+from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, HistoricalFXBook
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
@@ -121,6 +128,135 @@ def test_cost_model_is_mandatory_and_loads_by_asset_class() -> None:
         load_cost_model("commodities")
     with pytest.raises(ValueError):
         run_backtest({"AAA": make_bars(60)}, "class TradingStrategy: pass", {}, None)  # type: ignore[arg-type]
+
+
+def test_position_sizing_includes_contract_size_and_cost_buffer() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    params = {**params, "risk_per_trade": 0.01, "max_spread_bps": 30.0}
+    base = dict(
+        venue="test",
+        asset_class="equity",
+        spread_bps=0.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+        contract_size=100.0,
+        lot_step=0.01,
+    )
+    no_cost = run_backtest({"AAA": bars}, source, params, CostModel(**base))
+    with_cost = run_backtest(
+        {"AAA": bars},
+        source,
+        params,
+        CostModel(**{**base, "spread_bps": 20.0, "commission_bps": 2.0}),
+    )
+    assert no_cost.trades and with_cost.trades
+    assert all(trade.qty >= 0.01 for trade in no_cost.trades + with_cost.trades)
+    # The wider cost buffer must not increase the position size at the same signal.
+    no_cost_entries = {trade.entry_ts: trade.qty for trade in no_cost.trades}
+    with_cost_entries = {trade.entry_ts: trade.qty for trade in with_cost.trades}
+    common = no_cost_entries.keys() & with_cost_entries.keys()
+    assert common
+    assert all(with_cost_entries[ts] <= no_cost_entries[ts] for ts in common)
+
+
+def test_forex_backtest_requires_explicit_fx_conversion() -> None:
+    bars = make_bars(80)
+    source, params, _ = breakout_source()
+    forex_cost = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+        run_backtest({"EUR-USD": bars}, source, params, forex_cost)
+
+
+def test_multi_symbol_backtest_uses_shared_equity_and_timestamp_union() -> None:
+    bars = make_bars(350)
+    shifted = make_bars(350, start=datetime(2024, 1, 1, 1, tzinfo=UTC))
+    source, params, _ = breakout_source()
+    cost = load_cost_model("equity")
+    single = run_backtest({"AAA": bars}, source, params, cost)
+    portfolio = run_backtest({"AAA": bars, "BBB": shifted}, source, params, cost)
+
+    assert portfolio.symbols == ["AAA", "BBB"]
+    assert len(portfolio.equity_curve) == 700
+    assert portfolio.equity_curve[0][1] == pytest.approx(10000.0)
+    assert portfolio.trades
+    single_first = next(trade for trade in single.trades if trade.symbol == "AAA")
+    portfolio_first = next(trade for trade in portfolio.trades if trade.symbol == "AAA")
+    # The portfolio does not split initial equity into isolated per-symbol accounts.
+    assert portfolio_first.qty == pytest.approx(single_first.qty)
+
+
+def test_multi_symbol_open_risk_limit_is_shared_across_symbols() -> None:
+    bars = make_bars(350)
+    source, params, _ = breakout_source()
+    limited = {**params, "risk_per_trade": 0.01, "max_open_risk_pct": 0.01}
+    portfolio = run_backtest(
+        {"AAA": bars, "BBB": bars},
+        source,
+        limited,
+        load_cost_model("equity"),
+    )
+    assert portfolio.trades
+    first_entry = min(trade.entry_ts for trade in portfolio.trades)
+    simultaneous = sorted(
+        (trade for trade in portfolio.trades if trade.entry_ts == first_entry),
+        key=lambda trade: trade.symbol,
+    )
+    # The first symbol uses the remaining account risk budget; the second is
+    # resized by the same shared Risk Kernel context rather than sized in isolation.
+    assert [trade.symbol for trade in simultaneous] == ["AAA", "BBB"]
+    assert simultaneous[1].qty < simultaneous[0].qty
+
+
+def test_multi_symbol_backtest_requires_fx_rate_for_each_forex_symbol() -> None:
+    bars = make_bars(100)
+    source, params, _ = breakout_source()
+    forex_cost = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.0,
+        slippage_base_bps=0.0,
+        slippage_k_sqrt=0.0,
+    )
+    with pytest.raises(ValueError, match="explicit quote-to-account FX"):
+        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost)
+    with pytest.raises(ValueError, match="missing quote-to-account FX rate"):
+        run_backtest({"EUR-USD": bars, "GBP-USD": bars}, source, params, forex_cost, fx_rate={"EUR-USD": 1.0})
+
+
+def test_stress_cost_model_preserves_instrument_specifications() -> None:
+    model = CostModel(
+        venue="test",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.5,
+        contract_size=100000.0,
+        lot_step=0.01,
+        min_volume=0.01,
+        max_volume=5.0,
+        base_currency="EUR",
+        quote_currency="USD",
+        account_currency="USD",
+    )
+    stressed = stress_cost_model(model, spread_mult=2.0, extra_slippage_bps=1.0)
+    assert stressed.contract_size == model.contract_size
+    assert stressed.lot_step == model.lot_step
+    assert stressed.min_volume == model.min_volume
+    assert stressed.max_volume == model.max_volume
+    assert stressed.base_currency == model.base_currency
+    assert stressed.quote_currency == model.quote_currency
+    assert stressed.account_currency == model.account_currency
 
 
 def test_backtest_is_reproducible_and_has_no_lookahead() -> None:
@@ -455,3 +591,86 @@ def test_monte_carlo_uses_portfolio_equity_curve_when_available() -> None:
     assert report["status"] == "valid"
     assert report["return_source"] == "portfolio_equity_curve"
     assert report["n_observations"] == 49
+
+
+def _fx_point(
+    base: str,
+    quote: str,
+    rate: float,
+    *,
+    minutes_ago: int = 0,
+    received_delay: int = 0,
+):
+    ts = datetime(2026, 1, 2, 12, 0, tzinfo=UTC) - timedelta(minutes=minutes_ago)
+    return FXRatePoint(base, quote, rate, ts, ts + timedelta(minutes=received_delay))
+
+
+def test_historical_fx_direct_inverse_and_cross_paths() -> None:
+    book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0),
+            _fx_point("EUR", "USD", 1.1),
+        ]
+    )
+    converted, detail = book.convert(
+        10.0,
+        "JPY",
+        "USD",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=5),
+    )
+    assert converted == pytest.approx(10.0 / 150.0)
+    assert detail.path == ("JPY", "USD")
+    cross, cross_detail = book.convert(
+        2.0,
+        "EUR",
+        "JPY",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=5),
+    )
+    assert cross == pytest.approx(330.0)
+    assert cross_detail.path == ("EUR", "USD", "JPY")
+
+
+def test_historical_fx_rejects_future_unreceived_and_stale_rates() -> None:
+    instant = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)
+    future_book = HistoricalFXBook(
+        [
+            _fx_point("USD", "JPY", 150.0, received_delay=1),
+            FXRatePoint("USD", "JPY", 155.0, instant + timedelta(minutes=1), instant + timedelta(minutes=1)),
+        ]
+    )
+    with pytest.raises(FXConversionError):
+        future_book.convert(100.0, "JPY", "USD", as_of=instant, max_age=timedelta(minutes=5))
+    stale_book = HistoricalFXBook([_fx_point("USD", "JPY", 150.0, minutes_ago=30)])
+    with pytest.raises(FXConversionError):
+        stale_book.convert(100.0, "JPY", "USD", as_of=instant, max_age=timedelta(minutes=5))
+
+
+def test_historical_fx_same_currency_is_identity() -> None:
+    amount, detail = HistoricalFXBook([]).convert(
+        12.5,
+        "USD",
+        "USD",
+        as_of=datetime(2026, 1, 2, 12, 0, tzinfo=UTC),
+        max_age=timedelta(minutes=1),
+    )
+    assert amount == 12.5
+    assert detail.rate == 1.0
+
+
+def test_cost_model_resolution_is_exact_by_venue_and_symbol() -> None:
+    model = CostModel(
+        venue="forexer",
+        asset_class="forex",
+        spread_bps=1.0,
+        commission_bps=0.2,
+        slippage_base_bps=0.1,
+        slippage_k_sqrt=0.0,
+    )
+    models = {("forexer", "EURUSD"): model}
+    assert resolve_instrument_cost_model(models, venue="Forexer", symbol="eurusd") is model
+    with pytest.raises(CostModelError):
+        resolve_instrument_cost_model(models, venue="yahoo", symbol="EURUSD")
+    with pytest.raises(CostModelError):
+        resolve_instrument_cost_model(models, venue="forexer", symbol="GBPUSD")

@@ -6,5 +6,12 @@
   "slippage_base_bps": 1.0,
   "slippage_k_sqrt": 5.0,
   "funding_bps_per_day": 0.0,
-  "reference_participation": 0.01
+  "reference_participation": 0.01,
+  "contract_size": 100000.0,
+  "lot_step": 0.01,
+  "min_volume": 0.01,
+  "max_volume": 0.0,
+  "base_currency": "",
+  "quote_currency": "",
+  "account_currency": "USD"
 }

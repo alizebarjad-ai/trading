@@ -146,10 +146,10 @@ source_modules = ["aat_crypto", "aat_yahoo", "aat_fred", "aat_sec", "aat_news", 
 forbidden_modules = ["aat_intel", "aat_api", "aat_risk", "aat_exec", "langgraph"]
 
 [[tool.importlinter.contracts]]
-name = "strategy lab never touches intelligence, risk kernel, execution, or api"
+name = "strategy lab may evaluate deterministic risk kernel but never touches execution or api"
 type = "forbidden"
 source_modules = ["aat_strategy_lab"]
-forbidden_modules = ["aat_intel", "aat_risk", "aat_exec", "aat_api", "langgraph", "openai", "anthropic"]
+forbidden_modules = ["aat_intel", "aat_exec", "aat_api", "langgraph", "openai", "anthropic"]
 ignored_imports = ["aat_strategy_lab.llm -> aat_intel.llm_gateway"]
 
 [[tool.importlinter.contracts]]
