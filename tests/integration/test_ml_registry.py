@@ -218,3 +218,16 @@ def test_train_symbol_end_to_end(engine: Engine) -> None:
     m = entry["direction_lgbm"]["metrics"]
     assert m["brier_calibrated"] <= m["brier_raw"] + 1e-9
     assert entry["direction_lgbm"]["evaluation_id"]
+    assert entry["venue"] == "bybit"
+    assert entry["regime_hmm"]["promotion_status"] == (
+        "candidate_pending_walk_forward_and_economic_validation"
+    )
+    assert entry["direction_lgbm"]["promotion_status"] == (
+        "candidate_pending_walk_forward_and_economic_validation"
+    )
+    with engine.connect() as conn:
+        active_count = conn.execute(
+            text("SELECT count(*) FROM ml.models WHERE timeframe = :tf AND active = TRUE"),
+            {"tf": tf},
+        ).scalar_one()
+    assert active_count == 0

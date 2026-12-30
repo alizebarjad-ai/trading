@@ -3,8 +3,8 @@
   python -m aat_ml train --timeframes 1d
 
 For every symbol/timeframe with enough stored history:
-  - fits the Gaussian HMM, stores it as active `regime_hmm` model
-  - fits the calibrated LightGBM, stores it as active `direction_lgbm` model
+  - fits the Gaussian HMM and stores an inactive candidate `regime_hmm` model
+  - fits the calibrated LightGBM, stores an inactive `direction_lgbm` candidate
     and saves its evaluation (Brier, calibration) in `ml.evaluations`
 Writes an aggregate Brier report JSON (default `reports/brier_report.json`).
 """
@@ -24,11 +24,19 @@ from sqlalchemy import Engine, text
 
 from aat_ml.direction import train_direction_model
 from aat_ml.regime import train_regime_hmm
-from aat_ml.registry import activate_model, passes_acceptance_gate, save_evaluation, save_model
+from aat_ml.registry import save_evaluation, save_model
 
 REGIME_MODEL_NAME = "regime_hmm"
 DIRECTION_MODEL_NAME = "direction_lgbm"
-DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY"
+DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,XAU-USD"
+DEFAULT_INSTRUMENT_VENUES = {
+    "BTC-USD": "bybit",
+    "ETH-USD": "bybit",
+    "EUR-USD": "forexer",
+    "GBP-USD": "forexer",
+    "USD-JPY": "forexer",
+    "XAU-USD": "forexer",
+}
 DEFAULT_REPORT = "reports/brier_report.json"
 
 
@@ -52,25 +60,54 @@ def _engine() -> Engine:
     return make_engine(url)
 
 
-def instrument_id_for(engine: Engine, symbol: str) -> str | None:
+def instrument_id_for(engine: Engine, symbol: str, *, venue: str | None = None) -> str | None:
+    """Resolve one canonical instrument; never choose an arbitrary venue match."""
+    query = "SELECT instrument_id, venue FROM market_data.instruments WHERE upper(symbol) = upper(:s)"
+    params: dict[str, str] = {"s": symbol}
+    if venue is not None:
+        query += " AND lower(venue) = lower(:v)"
+        params["v"] = venue
+    query += " ORDER BY lower(venue), instrument_id"
     with engine.connect() as conn:
-        value = conn.execute(
-            text("SELECT instrument_id FROM market_data.instruments WHERE symbol = :s LIMIT 1"),
-            {"s": symbol},
-        ).scalar()
-    return str(value) if value is not None else None
+        rows = conn.execute(text(query), params).mappings().all()
+    if not rows:
+        return None
+    if len(rows) != 1:
+        venues = sorted({str(row["venue"]) for row in rows})
+        raise ValueError(f"ambiguous instrument {symbol!r}: venues={venues}; configure an explicit venue")
+    return str(rows[0]["instrument_id"])
 
 
 def train_symbol(
-    engine: Engine, symbol: str, timeframe: str, *, now: datetime | None = None
+    engine: Engine,
+    symbol: str,
+    timeframe: str,
+    *,
+    now: datetime | None = None,
+    venue: str | None = None,
 ) -> dict[str, Any]:
-    """Train both models for one symbol/timeframe and return a JSON-friendly summary."""
-    instrument_id = instrument_id_for(engine, symbol)
+    """Train inactive model candidates from one explicitly resolved venue."""
+    selected_venue = venue or DEFAULT_INSTRUMENT_VENUES.get(symbol.strip().upper())
+    instrument_id = instrument_id_for(engine, symbol, venue=selected_venue)
     if instrument_id is None:
-        return {"symbol": symbol, "timeframe": timeframe, "skipped": "instrument not seeded"}
+        return {
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "venue": selected_venue,
+            "skipped": "instrument not seeded at configured venue",
+        }
     gateway = DataGateway(engine)
-    bars = gateway.get_bars(instrument_id=instrument_id, timeframe=timeframe, as_of=now or datetime.now(UTC))
-    entry: dict[str, Any] = {"symbol": symbol, "timeframe": timeframe, "bars": len(bars)}
+    bars = gateway.get_bars(
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        as_of=now or datetime.now(UTC),
+    )
+    entry: dict[str, Any] = {
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "venue": selected_venue,
+        "bars": len(bars),
+    }
 
     try:
         hmm = train_regime_hmm(bars)
@@ -97,14 +134,13 @@ def train_symbol(
             n_calibration=None,
             n_test=None,
         )
-        if passes_acceptance_gate(hmm_metrics):
-            activate_model(engine, model_id=rec.model_id, metrics=hmm_metrics)
         entry["regime_hmm"] = {
             "model_id": rec.model_id,
             "version": rec.version,
             "model_ref": rec.model_ref,
             "n_obs": hmm.n_obs,
             "state_to_regime": hmm.params.get("state_to_regime"),
+            "promotion_status": "candidate_pending_walk_forward_and_economic_validation",
         }
     except ValueError as exc:
         entry["regime_hmm"] = {"skipped": str(exc)}
@@ -130,8 +166,6 @@ def train_symbol(
             n_calibration=lgbm.n_calibration,
             n_test=lgbm.n_test,
         )
-        if passes_acceptance_gate(lgbm.metrics):
-            activate_model(engine, model_id=rec.model_id, metrics=lgbm.metrics)
         entry["direction_lgbm"] = {
             "model_id": rec.model_id,
             "version": rec.version,
@@ -139,6 +173,7 @@ def train_symbol(
             "evaluation_id": evaluation_id,
             "splits": lgbm.report["splits"],
             "metrics": lgbm.metrics,
+            "promotion_status": "candidate_pending_walk_forward_and_economic_validation",
         }
     except ValueError as exc:
         entry["direction_lgbm"] = {"skipped": str(exc)}
@@ -151,12 +186,25 @@ def train_all(
     symbols: list[str],
     timeframes: list[str],
     report_path: Path | None = None,
+    instrument_venues: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     now = datetime.now(UTC)
     entries: list[dict[str, Any]] = []
+    venue_overrides = {
+        key.strip().upper(): value.strip().lower() for key, value in (instrument_venues or {}).items()
+    }
+    venue_map = {**DEFAULT_INSTRUMENT_VENUES, **venue_overrides}
     for symbol in symbols:
         for timeframe in timeframes:
-            entries.append(train_symbol(engine, symbol, timeframe, now=now))
+            entries.append(
+                train_symbol(
+                    engine,
+                    symbol,
+                    timeframe,
+                    now=now,
+                    venue=venue_map.get(symbol.strip().upper()),
+                )
+            )
     report: dict[str, Any] = {
         "generated_at": datetime.now(UTC).isoformat(),
         "report": "out-of-sample Brier, calibration and accuracy on the chronological test split",
@@ -175,17 +223,37 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--symbols", default=DEFAULT_SYMBOLS)
     train.add_argument("--timeframes", default="1d")
     train.add_argument("--report", default=DEFAULT_REPORT)
+    train.add_argument(
+        "--instrument-venues",
+        default="{}",
+        help='JSON object mapping symbols to explicit venues, e.g. \'{"EUR-USD":"forexer"}\'',
+    )
     args = parser.parse_args(argv)
 
     engine = _engine()
     symbols = [s.strip() for s in args.symbols.split(",") if s.strip()]
     timeframes = [t.strip() for t in args.timeframes.split(",") if t.strip()]
     report_path = Path(args.report) if args.report else None
-    report = train_all(engine, symbols=symbols, timeframes=timeframes, report_path=report_path)
+    try:
+        instrument_venues = json.loads(args.instrument_venues)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"--instrument-venues must be valid JSON: {exc}") from exc
+    if not isinstance(instrument_venues, dict) or any(
+        not isinstance(k, str) or not isinstance(v, str) or not v.strip()
+        for k, v in instrument_venues.items()
+    ):
+        raise SystemExit("--instrument-venues must be a JSON object of symbol-to-venue strings")
+    report = train_all(
+        engine,
+        symbols=symbols,
+        timeframes=timeframes,
+        report_path=report_path,
+        instrument_venues=instrument_venues,
+    )
 
     failed = False
     for e in report["entries"]:
-        parts = [f"{e['symbol']} {e['timeframe']} bars={e.get('bars')}"]
+        parts = [f"{e['symbol']} venue={e.get('venue')} {e['timeframe']} bars={e.get('bars')}"]
         hmm = e.get("regime_hmm", {})
         if "skipped" in hmm:
             parts.append(f"regime_hmm=SKIP({hmm['skipped']})")

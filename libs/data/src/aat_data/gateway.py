@@ -272,14 +272,20 @@ class DataGateway:
         instrument_id: str | None = None,
         start: datetime | None = None,
     ) -> list[Release]:
-        """Releases visible at `as_of`: published_at <= as_of and received_at <= as_of.
+        """Return point-in-time eligible releases visible at `as_of`.
 
-        A release published or received after `as_of` is invisible, so no agent can
-        read macro or fundamental data before it was public. `instrument_id=None`
-        selects market-wide releases (instrument_id IS NULL).
+        Both publication and receipt must be no later than `as_of`. Rows explicitly
+        marked `usable_for_point_in_time=false` (for example, FRED observations with
+        estimated rather than actual publication dates) are excluded.
+        `instrument_id=None` selects market-wide releases.
         """
         as_of_utc = to_utc(as_of)
-        clauses = ["kind = :kind", "published_at <= :as_of", "received_at <= :as_of"]
+        clauses = [
+            "kind = :kind",
+            "published_at <= :as_of",
+            "received_at <= :as_of",
+            "COALESCE(payload->>'usable_for_point_in_time', 'true') <> 'false'",
+        ]
         params: dict[str, Any] = {"kind": kind, "as_of": as_of_utc}
         if instrument_id is None:
             clauses.append("instrument_id IS NULL")

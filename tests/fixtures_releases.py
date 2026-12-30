@@ -40,7 +40,27 @@ def fred_csv_body(series_id: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def fred_vintage_body(series_id: str) -> str:
+    fn = FRED_VALUES.get(series_id, lambda i: 1.0)
+    observations = []
+    for i in range(N_MONTHS):
+        day = BASE_DAY + timedelta(days=30 * i)
+        observations.append(
+            {
+                "date": day.isoformat(),
+                "value": str(fn(i)),
+                "realtime_start": (day + timedelta(days=45)).isoformat(),
+            }
+        )
+    return json.dumps({"observations": observations})
+
+
 def fred_get(url: str, params: dict[str, Any]) -> tuple[int, str]:
+    if "series_id" in params:
+        series_id = str(params.get("series_id"))
+        if series_id not in SERIES:
+            return 404, ""
+        return 200, fred_vintage_body(series_id)
     series_id = str(params.get("id"))
     if series_id not in SERIES:
         return 404, ""
@@ -130,7 +150,7 @@ def seed_releases(engine: Engine, *, now: datetime) -> None:
         )
         conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source = 'sec'"))
     for series_id in SERIES:
-        sync_series(engine, series_id, get=fred_get, now=now)
+        sync_series(engine, series_id, get=fred_get, now=now, api_key="fixture-key")
     for symbol in ("AAPL",):
         sync_company(engine, symbol, get=sec_get, now=now)
 

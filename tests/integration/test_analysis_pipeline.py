@@ -26,6 +26,7 @@ from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
 from aat_intel.service import analyze, resolve_instrument
+from aat_ml.registry import activate_model
 from aat_ml.train import train_symbol
 from alembic import command
 from alembic.config import Config
@@ -127,9 +128,32 @@ def seeded(engine: Engine) -> dict[str, str]:
     # Train and register HMM + calibrated LightGBM for the seeded instruments so
     # the analysis graph runs with real models.
     for symbol in SYMBOLS:
-        entry = train_symbol(engine, symbol, TF, now=AS_OF + timedelta(days=1))
+        ref = resolve_instrument(engine, symbol)
+        assert ref is not None, symbol
+        entry = train_symbol(
+            engine,
+            symbol,
+            TF,
+            now=AS_OF + timedelta(days=1),
+            venue=ref.venue,
+        )
         assert "skipped" not in entry["regime_hmm"], entry["regime_hmm"]
         assert "skipped" not in entry["direction_lgbm"], entry["direction_lgbm"]
+        # This fixture represents models that have already passed promotion.
+        # Production training now writes inactive candidates only.
+        activate_model(
+            engine,
+            model_id=entry["regime_hmm"]["model_id"],
+            metrics={
+                "n_obs": entry["regime_hmm"]["n_obs"],
+                "state_to_regime": entry["regime_hmm"]["state_to_regime"],
+            },
+        )
+        activate_model(
+            engine,
+            model_id=entry["direction_lgbm"]["model_id"],
+            metrics=entry["direction_lgbm"]["metrics"],
+        )
     # Macro (FRED), AAPL fundamentals (SEC) and news visible at AS_OF.
     seed_releases(engine, now=AS_OF)
     seed_news(engine, now=AS_OF, symbols=list(SYMBOLS))

@@ -9,9 +9,11 @@ import json
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from uuid import uuid4
 
 import pytest
 from aat_core.db.session import make_engine
+from aat_data.gateway import DataGateway
 from aat_fred.sync import sync_series
 from alembic import command
 from alembic.config import Config
@@ -98,3 +100,39 @@ def test_alfred_point_in_time_visibility(engine: Engine) -> None:
         kind="fred_series", as_of=datetime(2024, 3, 21, tzinfo=UTC), instrument_id=None
     )
     assert len(after_late) == 2
+
+
+def test_estimated_fred_release_is_excluded_from_point_in_time_reads(engine: Engine) -> None:
+    """An estimated release lag must never masquerade as an actual publication time."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.releases "
+                "(release_id, instrument_id, kind, published_at, received_at, source, source_url, "
+                "payload, content_hash) "
+                "VALUES (:id, NULL, 'fred_series', :published, :received, 'fred', :url, "
+                "CAST(:payload AS jsonb), :hash)"
+            ),
+            {
+                "id": str(uuid4()),
+                "published": datetime(2023, 2, 15, tzinfo=UTC),
+                "received": datetime(2023, 2, 15, tzinfo=UTC),
+                "url": "https://fred.stlouisfed.org/",
+                "payload": json.dumps(
+                    {
+                        "series_id": "FEDFUNDS",
+                        "publication_source": "estimated",
+                        "vintage_estimated": True,
+                        "usable_for_point_in_time": False,
+                    }
+                ),
+                "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            },
+        )
+    gw = DataGateway(engine)
+    visible = gw.get_releases(
+        kind="fred_series",
+        as_of=datetime(2023, 3, 1, tzinfo=UTC),
+        instrument_id=None,
+    )
+    assert visible == []
