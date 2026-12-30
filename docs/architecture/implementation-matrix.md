@@ -16,8 +16,8 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
 | Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED | venue-safe datasets, full OOS report and production inference evidence |
 | Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED | broader specialist fan-out, explicit abstention and horizon-aware conflict handling |
-| Macro / FRED | `aat_fred`, `agents/macro.py` | INTEGRATED | release-time/vintage coverage and FX/gold driver completeness |
-| Fundamental analysis | `agents/fundamental.py`, SEC pipeline | IMPLEMENTED (equity scope) | FX/gold-specific fundamental agent and source coverage |
+| Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context) | full CPI/NFP/GDP/central-bank event calendar, BOJ primary RSS, ALFRED vintage proof and ETF/supply-demand flows |
+| Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
 | News / sentiment | `agents/news.py`, `sentiment.py`, news pipeline | INTEGRATED | event impact validation and source freshness/quality |
 | Session analysis | strategy blocks and session utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |
 | Price Action / market structure | strategy blocks and market-structure utilities | IMPLEMENTED (research components) | dedicated agent and graph integration |

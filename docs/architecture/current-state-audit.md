@@ -36,7 +36,7 @@ It is **not yet evidenced as one autonomous end-to-end trading and learning syst
 - The LangGraph graph fans out to a bounded set of agents and aggregates structured messages. Execution is deliberately not a graph node.
 - The chief currently combines technical/regime votes and, when available, the direction model. Macro, news, sentiment, and correlation outputs are attached as context and some conflicts reduce confidence.
 - The current vote is not a full deliberative multi-agent arbitration engine. Several contextual agents do not independently determine a calibrated directional probability.
-- The documented fundamental agent is equity-oriented. Macro/FRED data and FX/gold context exist in the repository, but complete instrument-specific coverage for all requested FX and gold drivers is not proven by code presence alone.
+- The documented fundamental agent is equity-oriented. Separately, the main-branch Macro Agent is already connected to FRED releases and the CFTC gold COT release path: it computes FX relative-rate context, gold real-yield/USD/VIX context, and attaches CFTC managed-money positioning as non-directional evidence. This is a meaningful implementation already present in main, not merely branch work. Remaining gaps include a complete high-impact event calendar, official BOJ source coverage, ETF flows, structured gold supply/demand, and stronger source/vintage quality.
 - Dedicated Session and Price Action agents are not proven to be part of the production graph merely because strategy blocks or analysis utilities exist.
 
 ### Machine learning
@@ -64,7 +64,7 @@ It is **not yet evidenced as one autonomous end-to-end trading and learning syst
 
 ## Branch divergence
 
-The inspected development refs `feat/forexer-broker-specs`, `feat/backtest-market-context`, and `feat/fx-gold-fundamental-news-intelligence` contain substantial work not represented by the inspected main snapshot. They are divergent and must not be merged blindly. Before integration, compare their unique commits and file-level changes against the latest main, inspect migration ordering and dependency changes, then selectively port or merge with conflict review. Do not create another branch solely for this audit.
+The inspected development refs `feat/forexer-broker-specs` and `feat/backtest-market-context` contain substantial Forexer/market-context work not represented by the inspected main snapshot. Main already contains the FX/gold macro-news increment and CFTC ingestion (see `docs/09-fx-gold-fundamental-intelligence.md`, `aat_fred/cftc.py`, and `aat_intel/agents/macro.py`); the divergent `feat/fx-gold-fundamental-news-intelligence` ref therefore needs a unique-diff review rather than assuming all its changes are missing. All refs must be reviewed for unique commits, migration ordering, and code conflicts before selective integration. Before integration, compare their unique commits and file-level changes against the latest main, inspect migration ordering and dependency changes, then selectively port or merge with conflict review. Do not create another branch solely for this audit.
 
 ## Verification limits
 

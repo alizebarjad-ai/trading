@@ -236,3 +236,8 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 
 
 اصلاح فرمت کد در commit بعدی اعمال شد؛ CI خودکار push قبلی فقط به‌دلیل اختلاف `ruff format --check` روی `opportunity_engine.py` شکست خورد. این اصلاح صرفاً فرمت است؛ تست دستی جدید اجرا نشده است.
+
+
+### اصلاح تکمیلی ممیزی FX/طلا — 2026-12-30
+
+بررسی مستقیم کد main تأیید کرد که بخش مهمی از FX/Gold Macro Intelligence از قبل در main ادغام شده است: `aat_fred/cftc.py` دریافت CFTC Gold COT را پیاده می‌کند و `aat_intel/agents/macro.py` داده‌های CFTC را با فیلتر point-in-time به‌عنوان positioning context غیرجهت‌دار مصرف می‌کند. Macro Agent همچنین اختلاف نرخ کوتاه‌مدت FX و تغییرات ۲۰روزه real yields، broad USD و VIX برای طلا را محاسبه می‌کند. محدودیت‌های ثبت‌شده در `docs/09-fx-gold-fundamental-intelligence.md` همچنان پابرجاست: تقویم کامل CPI/NFP/GDP، منبع رسمی BOJ، جریان ETF طلا و داده ساختاریافته عرضه/تقاضا کامل نیستند. بنابراین شاخه واگرای FX/Gold نباید بدون مقایسه تغییرات منحصربه‌فرد با main ادغام شود.
