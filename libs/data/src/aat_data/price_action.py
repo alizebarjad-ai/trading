@@ -189,6 +189,7 @@ def _fair_value_gaps(bars: Sequence[Bar], max_zones: int) -> list[dict[str, Any]
     for i in range(2, len(bars)):
         first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
         current_high, current_low = float(bars[i].high), float(bars[i].low)
+        zone: dict[str, Any]
         if current_low > first_high:
             zone = {"type": "bullish_fvg", "low": first_high, "high": current_low}
         elif current_high < first_low:
