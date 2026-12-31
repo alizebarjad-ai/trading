@@ -68,10 +68,7 @@ def ks_statistic(reference: list[float], current: list[float]) -> float:
     values = sorted(set(ref).union(cur))
     n_ref, n_cur = len(ref), len(cur)
     distance = max(
-        abs(
-            bisect.bisect_right(ref, value) / n_ref
-            - bisect.bisect_right(cur, value) / n_cur
-        )
+        abs(bisect.bisect_right(ref, value) / n_ref - bisect.bisect_right(cur, value) / n_cur)
         for value in values
     )
     return round(distance, 6)
@@ -84,11 +81,7 @@ def performance_drift(
     min_sample_size: int = 20,
 ) -> dict[str, Any]:
     """Compare return distributions; insufficient evidence is explicitly inconclusive."""
-    if (
-        isinstance(min_sample_size, bool)
-        or not isinstance(min_sample_size, int)
-        or min_sample_size < 2
-    ):
+    if isinstance(min_sample_size, bool) or not isinstance(min_sample_size, int) or min_sample_size < 2:
         raise ValueError("min_sample_size must be an integer >= 2")
     if not reference_returns or not current_returns:
         return {
