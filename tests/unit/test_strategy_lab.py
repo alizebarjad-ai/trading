@@ -200,6 +200,7 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
     params = {
         **spec.params,
         "atr_period": 7,
+        "liquidity_lookback": 10,
         "score_threshold": 0.75,
         "structure_weight": 0.5,
         "liquidity_weight": 0.0,
@@ -208,10 +209,11 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
         "candle_weight": 0.0,
     }
     strategy = instantiate_strategy(generate_strategy_code(spec), params)
-    closes = [10.0, 12.0, 13.0, 11.0, 9.0, 10.0, 11.0, 10.5, 14.0, 11.8]
+    closes = [9.5, 10.0, 12.0, 13.0, 11.0, 9.0, 10.0, 11.0, 10.5, 15.0, 12.8]
     opens = [closes[0], *closes[:-1]]
     highs = [max(open_price, close) + 0.3 for open_price, close in zip(opens, closes, strict=True)]
     lows = [min(open_price, close) - 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    highs[3] = 14.0
     lows[-1] = 10.8
     state: dict[str, Any] = {}
     signal = None
@@ -224,7 +226,7 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
                 "highs": highs[: index + 1],
                 "lows": lows[: index + 1],
                 "state": state,
-                "in_position": index == 8,
+                "in_position": index == 9,
             }
         )
     assert state["pa_bullish_order_block"] is not None
