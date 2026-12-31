@@ -71,7 +71,9 @@ def _validate_persisted_label(
     if Decimal(str(record["success_threshold"])) != policy.success_threshold:
         raise MetaTrainingDatasetError("persisted outcome label threshold does not match policy")
     if not record["cost_complete"] or record["label"] not in (0, 1) or record["cost_return"] is None:
-        raise MetaTrainingDatasetError("only complete fee-adjusted binary labels can enter the training dataset")
+        raise MetaTrainingDatasetError(
+            "only complete fee-adjusted binary labels can enter the training dataset"
+        )
     if record["label_end_at"] != record["exit_at"]:
         raise MetaTrainingDatasetError("persisted label_end_at must equal its exit observation")
     if not isinstance(record["outcome_refs"], dict):
