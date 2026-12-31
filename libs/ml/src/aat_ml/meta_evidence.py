@@ -186,8 +186,12 @@ def assemble_persisted_meta_evidence(
         for item in technical.evidence
     ):
         raise MetaEvidenceError("technical message lacks closed-bar point-in-time evidence")
-    technical_hash = hashlib.sha256(_canonical_json(technical.model_dump(mode="json")).encode("utf-8")).hexdigest()
-    technical_trained_until = max(item.published_at for item in technical.evidence if item.published_at is not None)
+    technical_hash = hashlib.sha256(
+        _canonical_json(technical.model_dump(mode="json")).encode("utf-8")
+    ).hexdigest()
+    technical_trained_until = max(
+        item.published_at for item in technical.evidence if item.published_at is not None
+    )
     if technical_trained_until >= row["as_of"]:
         raise MetaEvidenceError("technical bar evidence does not precede the decision timestamp")
 
