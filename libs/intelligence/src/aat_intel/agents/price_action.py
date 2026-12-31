@@ -19,7 +19,8 @@ class PriceActionAgent:
     version = AGENT_VERSION
 
     def __call__(self, ctx: AgentContext) -> AgentMessage:
-        if ctx.gateway is None:
+        gateway = ctx.gateway
+        if gateway is None:
             return degraded_message(
                 agent=AgentName.PRICE_ACTION,
                 version=AGENT_VERSION,
@@ -27,8 +28,6 @@ class PriceActionAgent:
                 reason="no data source",
                 horizon="intraday",
             )
-        gateway = ctx.gateway
-        assert gateway is not None
         bars = load_bars(ctx)
         if len(bars) < MIN_BARS:
             return degraded_message(
