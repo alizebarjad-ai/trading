@@ -682,8 +682,13 @@ def _key_liquidity_levels(
 
     prior_days = [day for day in by_day if day < current_date]
     prior_weeks = [week for week in by_week if week < current_week]
-    previous_day = range_payload(by_day[max(prior_days)] if prior_days else None, str(max(prior_days)) if prior_days else "")
-    previous_week = range_payload(by_week[max(prior_weeks)] if prior_weeks else None, f"{max(prior_weeks)[0]}-W{max(prior_weeks)[1]:02d}" if prior_weeks else "")
+    previous_day = range_payload(
+        by_day[max(prior_days)] if prior_days else None, str(max(prior_days)) if prior_days else ""
+    )
+    previous_week = range_payload(
+        by_week[max(prior_weeks)] if prior_weeks else None,
+        f"{max(prior_weeks)[0]}-W{max(prior_weeks)[1]:02d}" if prior_weeks else "",
+    )
 
     asia_dates = [
         day
@@ -691,18 +696,24 @@ def _key_liquidity_levels(
         if day < current_date or (day == current_date and current_local.hour >= config.asia_end_hour)
     ]
     asia_date = max(asia_dates) if asia_dates else None
-    asia = range_payload(asia_by_day.get(asia_date) if asia_date is not None else None, str(asia_date) if asia_date else "")
+    asia = range_payload(
+        asia_by_day.get(asia_date) if asia_date is not None else None, str(asia_date) if asia_date else ""
+    )
     levels = {
         "timezone": config.session_timezone,
         "previous_day": previous_day,
         "previous_week": previous_week,
-        "asia_session": {
-            **asia,
-            "session_date": str(asia_date),
-            "start_hour": config.asia_start_hour,
-            "end_hour": config.asia_end_hour,
-            "completed": True,
-        } if asia is not None else None,
+        "asia_session": (
+            {
+                **asia,
+                "session_date": str(asia_date),
+                "start_hour": config.asia_start_hour,
+                "end_hour": config.asia_end_hour,
+                "completed": True,
+            }
+            if asia is not None
+            else None
+        ),
     }
 
     current = bars[-1]
