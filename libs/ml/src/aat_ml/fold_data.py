@@ -11,8 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import numpy as np
-
 from aat_data.canonical import Bar
+
 from aat_ml.direction import LABELS, labelled_frame
 from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
 from aat_ml.oof import WalkForwardFold
