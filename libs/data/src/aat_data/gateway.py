@@ -594,13 +594,15 @@ class DataGateway:
             ask=Decimal(str(row["ask"])) if row.get("ask") is not None else None,
             spread_bps=Decimal(str(row["spread_bps"])) if row.get("spread_bps") is not None else None,
             received_at=to_utc(row["received_at"]),
+            source=str(row["source"]) if row.get("source") is not None else None,
+            version=int(row["version"]) if row.get("version") is not None else None,
         )
 
     def get_spread(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
         """Latest spread observation visible at `as_of` (ts <= as_of, received_at <= as_of)."""
         as_of_utc = to_utc(as_of)
         sql = (
-            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at "
+            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at, source, version "
             "FROM market_data.spreads "
             "WHERE instrument_id = :i AND ts <= :as_of AND received_at <= :as_of "
             "ORDER BY ts DESC, received_at DESC LIMIT 1"
@@ -630,7 +632,7 @@ class DataGateway:
             clauses.append("ts <= :end")
             params["end"] = to_utc(end)
         sql = (
-            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at "
+            "SELECT spread_id, instrument_id, ts, bid, ask, spread_bps, received_at, source, version "
             f"FROM market_data.spreads WHERE {' AND '.join(clauses)} ORDER BY ts ASC, received_at ASC"
         )
         with self._engine.connect() as conn:
