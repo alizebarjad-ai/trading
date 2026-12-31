@@ -25,11 +25,11 @@ from aat_ml.registry import (
     latest_evaluation,
     load_active_model,
     load_meta_learner_candidate,
+    load_oof_fold_model,
     save_evaluation,
     save_meta_learner_candidate,
     save_model,
     save_oof_fold_model,
-    load_oof_fold_model,
 )
 from aat_ml.train import train_symbol
 from alembic import command
