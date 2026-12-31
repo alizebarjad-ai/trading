@@ -131,7 +131,9 @@ def _validate_source_graph_run(
     if str(run["instrument_id"]) != instrument_id or run["timeframe"] != timeframe:
         raise TrustedMetaEvidenceError("OOF source graph run instrument/timeframe mismatch")
     if run["status"] != "ok" or run["as_of"] < prediction_end:
-        raise TrustedMetaEvidenceError("OOF source graph run is unsuccessful or predates its prediction window")
+        raise TrustedMetaEvidenceError(
+            "OOF source graph run is unsuccessful or predates its prediction window"
+        )
 
 
 def assemble_trusted_meta_training_example(
@@ -214,12 +216,16 @@ def assemble_trusted_meta_training_example(
     if any(
         evidence.published_at is not None and evidence.published_at > as_of for evidence in technical.evidence
     ):
-        raise TrustedMetaEvidenceError("technical AgentMessage cites evidence published after its decision time")
+        raise TrustedMetaEvidenceError(
+            "technical AgentMessage cites evidence published after its decision time"
+        )
 
     predictions = load_oof_predictions(engine, row_id=str(row["row_id"]))
     by_model = {prediction.model_name: prediction for prediction in predictions}
     if len(predictions) != 2 or set(by_model) != {"direction", "regime"}:
-        raise TrustedMetaEvidenceError("exactly one persisted Direction and Regime OOF prediction is required")
+        raise TrustedMetaEvidenceError(
+            "exactly one persisted Direction and Regime OOF prediction is required"
+        )
     direction = by_model["direction"]
     regime = by_model["regime"]
     shared_lineage = (
@@ -230,15 +236,22 @@ def assemble_trusted_meta_training_example(
         and regime.prediction_as_of == as_of
     )
     if not shared_lineage:
-        raise TrustedMetaEvidenceError("Direction and Regime OOF predictions do not share one point-in-time fold")
+        raise TrustedMetaEvidenceError(
+            "Direction and Regime OOF predictions do not share one point-in-time fold"
+        )
     if direction.prediction_generated_at != regime.prediction_generated_at:
         raise TrustedMetaEvidenceError("Direction and Regime OOF predictions were not generated in one run")
 
     resolved_records: dict[str, Any] = {}
     for prediction in (direction, regime):
         record, artifact, metadata = load_oof_fold_model(engine, model_id=prediction.model_id)
-        if record.model_ref != prediction.model_ref or hashlib.sha256(artifact).hexdigest() != prediction.model_artifact_sha256:
-            raise TrustedMetaEvidenceError("OOF registry artifact does not match persisted prediction lineage")
+        if (
+            record.model_ref != prediction.model_ref
+            or hashlib.sha256(artifact).hexdigest() != prediction.model_artifact_sha256
+        ):
+            raise TrustedMetaEvidenceError(
+                "OOF registry artifact does not match persisted prediction lineage"
+            )
         if record.name != f"{prediction.model_name}__oof_fold":
             raise TrustedMetaEvidenceError("OOF registry model name does not match prediction type")
         if record.instrument_id != str(row["instrument_id"]) or record.timeframe != row["timeframe"]:
