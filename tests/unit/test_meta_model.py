@@ -114,7 +114,7 @@ def test_meta_learner_rejects_overlapping_forward_labels_at_split_boundary() -> 
         volatility=row.volatility,
     )
     with pytest.raises(ValueError, match="overlap the calibration"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_checks_all_training_label_horizons_at_split_boundary() -> None:
@@ -149,7 +149,7 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
     with pytest.raises(ValueError, match="finite"):
         MetaLearner().train(bad, labels, [True] * len(bad), oof_evidence=_oof_evidence(bad))
     with pytest.raises(ValueError, match="binary"):
-        MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows))
+        MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_artifact_round_trip_preserves_predictions() -> None:
