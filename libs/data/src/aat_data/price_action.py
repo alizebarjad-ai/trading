@@ -562,7 +562,10 @@ def _order_blocks(
     for index in range(config.atr_period + 1, len(bars)):
         current = bars[index]
         current_ts = to_utc(current.ts)
-        while swing_cursor < len(swings) and datetime.fromisoformat(swings[swing_cursor]["confirmed_at"]) <= current_ts:
+        while (
+            swing_cursor < len(swings)
+            and datetime.fromisoformat(swings[swing_cursor]["confirmed_at"]) <= current_ts
+        ):
             swing = swings[swing_cursor]
             (visible_highs if swing["kind"] == "high" else visible_lows).append(swing)
             swing_cursor += 1
@@ -586,9 +589,7 @@ def _order_blocks(
             direction = "demand"
             break_type = "bullish_bos"
         elif (
-            close < open_price
-            and visible_lows
-            and previous_close >= float(visible_lows[-1]["price"]) > close
+            close < open_price and visible_lows and previous_close >= float(visible_lows[-1]["price"]) > close
         ):
             direction = "supply"
             break_type = "bearish_bos"
@@ -608,11 +609,7 @@ def _order_blocks(
         base = bars[base_index]
         zone_low, zone_high = float(base.low), float(base.high)
         later = bars[index + 1 :]
-        touches = sum(
-            1
-            for bar in later
-            if float(bar.low) <= zone_high and float(bar.high) >= zone_low
-        )
+        touches = sum(1 for bar in later if float(bar.low) <= zone_high and float(bar.high) >= zone_low)
         invalidated = any(
             float(bar.close) < zone_low if direction == "demand" else float(bar.close) > zone_high
             for bar in later
