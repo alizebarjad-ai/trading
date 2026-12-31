@@ -242,6 +242,7 @@ def _meta_agent_messages() -> list[AgentMessage]:
 def _market_context() -> MetaMarketContext:
     return MetaMarketContext(
         instrument="EUR-USD",
+        instrument_id="instrument-eurusd",
         asset_class="forex",
         timeframe="1h",
         volatility=0.004,
@@ -275,6 +276,7 @@ def test_canonical_meta_feature_assembler_rejects_missing_agent_or_market_cost()
         assemble_meta_feature_row(_meta_agent_messages()[:-1], market=_market_context())
     invalid_market = MetaMarketContext(
         instrument="EUR-USD",
+        instrument_id="instrument-eurusd",
         asset_class="forex",
         timeframe="1h",
         volatility=0.004,
