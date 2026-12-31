@@ -85,6 +85,7 @@ def test_prepare_regime_fold_data_uses_identical_oof_timestamps() -> None:
 
     assert len(prepared.train_features) == len(fold.train_indices)
     assert len(prepared.prediction_features) == len(fold.prediction_indices)
+    assert len(prepared.filter_context_features) == 2
     assert prepared.train_timestamps == prepare_direction_fold_data(bars, fold).train_timestamps
     assert prepared.prediction_timestamps == prepare_direction_fold_data(bars, fold).prediction_timestamps
     assert prepared.training_label_end < prepared.prediction_start
