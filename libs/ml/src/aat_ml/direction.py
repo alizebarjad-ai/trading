@@ -351,8 +351,7 @@ def train_direction_model(
         training_data_start=training_data_start,
         training_data_end=training_data_end,
         training_label_end=training_label_end,
-    )
-
+     )
 
 
 @dataclass(frozen=True)
