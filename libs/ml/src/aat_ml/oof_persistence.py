@@ -215,9 +215,6 @@ def save_oof_prediction(
         prediction_sha256=prediction_hash,
     )
 
-
-
-
 @dataclass(frozen=True)
 class PersistedOOFPredictionBatch:
     batch_id: str
