@@ -50,9 +50,7 @@ def to_coordinator_signal(
     if not isinstance(reference_price, Decimal) or not reference_price.is_finite() or reference_price <= 0:
         raise ValueError("reference_price must be a finite positive Decimal")
     for value, name in ((stop_price, "stop_price"), (take_profit_price, "take_profit_price")):
-        if value is not None and (
-            not isinstance(value, Decimal) or not value.is_finite() or value <= 0
-        ):
+        if value is not None and (not isinstance(value, Decimal) or not value.is_finite() or value <= 0):
             raise ValueError(f"{name} must be a finite positive Decimal")
     if type(horizon_bars) is not int or horizon_bars < 1:
         raise ValueError("horizon_bars must be a positive integer")
