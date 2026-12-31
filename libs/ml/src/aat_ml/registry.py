@@ -465,7 +465,8 @@ def activate_model(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active FROM ml.models WHERE model_id = :id"
                 ),
                 {"id": model_id},
@@ -507,7 +508,8 @@ def activate_model(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active FROM ml.models WHERE model_id = :id FOR UPDATE"
                 ),
                 {"id": model_id},
@@ -534,7 +536,8 @@ def activate_model(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active FROM ml.models WHERE model_id = :id"
                 ),
                 {"id": model_id},
