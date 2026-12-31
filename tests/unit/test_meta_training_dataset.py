@@ -7,9 +7,10 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
+
+import pytest
 
 
 AS_OF = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
