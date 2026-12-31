@@ -372,6 +372,44 @@ def _candle_patterns(
     return patterns, metrics
 
 
+def _candle_pattern_confirmation(
+    bars: Sequence[Bar], atr_period: int
+) -> list[dict[str, Any]]:
+    """Confirm directional patterns from the preceding closed candle."""
+    if len(bars) < 2:
+        return []
+    previous_bars = bars[:-1]
+    previous_atr = _atr(previous_bars, atr_period)
+    patterns, _ = _candle_patterns(previous_bars, previous_atr)
+    current = bars[-1]
+    previous = bars[-2]
+    current_close = float(current.close)
+    confirmed: list[dict[str, Any]] = []
+    bullish = [name for name in patterns if name.startswith("bullish_") or name == "morning_star"]
+    bearish = [name for name in patterns if name.startswith("bearish_") or name == "evening_star"]
+    if bullish and current_close > float(previous.high):
+        confirmed.append(
+            {
+                "direction": "bullish",
+                "patterns": bullish,
+                "pattern_at": to_utc(previous.ts).isoformat(),
+                "confirmed_at": to_utc(current.ts).isoformat(),
+                "confirmation": "close_above_pattern_high",
+            }
+        )
+    if bearish and current_close < float(previous.low):
+        confirmed.append(
+            {
+                "direction": "bearish",
+                "patterns": bearish,
+                "pattern_at": to_utc(previous.ts).isoformat(),
+                "confirmed_at": to_utc(current.ts).isoformat(),
+                "confirmation": "close_below_pattern_low",
+            }
+        )
+    return confirmed
+
+
 def _order_block(
     bars: Sequence[Bar],
     atr: float | None,
@@ -745,7 +783,11 @@ def _key_liquidity_levels(
 
 
 def analyze_price_action(
-    bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
+    bars: Sequence[Bar],
+    *,
+    as_of: datetime,
+    config: PriceActionConfig | None = None,
+    timeframe: str | None = None,
 ) -> dict[str, Any]:
     """Build a reproducible snapshot using only closed bars visible at as_of."""
     cfg = config or PriceActionConfig()
@@ -756,16 +798,43 @@ def analyze_price_action(
     swings = _swings(visible, cfg.swing_left, cfg.swing_right)
     structure = _structure(swings)
     atr = _atr(visible, cfg.atr_period)
+    latest_close = float(visible[-1].close)
+    structure["timeframe"] = timeframe
+    structure["distance_to_swing_high"] = (
+        latest_close - float(structure["latest_swing_high"]["price"])
+        if structure["latest_swing_high"] is not None
+        else None
+    )
+    structure["distance_to_swing_low"] = (
+        latest_close - float(structure["latest_swing_low"]["price"])
+        if structure["latest_swing_low"] is not None
+        else None
+    )
+    structure["distance_to_swing_high_atr"] = (
+        structure["distance_to_swing_high"] / atr if atr and structure["distance_to_swing_high"] is not None else None
+    )
+    structure["distance_to_swing_low_atr"] = (
+        structure["distance_to_swing_low"] / atr if atr and structure["distance_to_swing_low"] is not None else None
+    )
+    directional_labels = (
+        {"HH", "HL"} if structure["trend"] == "bullish" else {"LH", "LL"} if structure["trend"] == "bearish" else set()
+    )
+    structure["strength"] = round(
+        min(1.0, sum(swing["label"] in directional_labels for swing in swings) / 6.0), 6
+    )
+    structure["strength_semantics"] = "confirmed_swing_evidence_heuristic_not_probability"
     latest_break = _latest_break(visible, swings, structure["trend"], atr)
     order_block = _order_block(visible, atr, cfg, latest_break)
     order_blocks = _order_blocks(visible, cfg, swings)
     supply_demand_zones = _supply_demand_zones(visible, swings, cfg, cfg.atr_period, atr)
     candle_patterns, candle_metrics = _candle_patterns(visible, atr)
+    candle_confirmations = _candle_pattern_confirmation(visible, cfg.atr_period)
     liquidity_levels, key_level_sweeps = _key_liquidity_levels(visible, cfg)
     liquidity_sweeps = _liquidity_sweeps(visible, cfg.liquidity_lookback, atr) + key_level_sweeps
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
         "as_of": to_utc(as_of).isoformat(),
+        "timeframe": timeframe,
         "bar_count": len(visible),
         "window_start": to_utc(visible[0].ts).isoformat(),
         "last_bar_at": to_utc(visible[-1].ts).isoformat(),
@@ -780,6 +849,7 @@ def analyze_price_action(
         "supply_demand_zones": supply_demand_zones,
         "candle_patterns": candle_patterns,
         "candle_metrics": candle_metrics,
+        "candle_confirmations": candle_confirmations,
         "scoring": {
             "available": False,
             "reason": "feature weights require out-of-sample calibration",
