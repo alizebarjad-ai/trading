@@ -26,12 +26,12 @@ from aat_ml.registry import (
     load_active_model,
     load_meta_learner_candidate,
     load_oof_fold_model,
-    save_oof_prediction,
     load_oof_predictions,
     save_evaluation,
     save_meta_learner_candidate,
     save_model,
     save_oof_fold_model,
+    save_oof_prediction,
 )
 from aat_ml.train import train_symbol
 from alembic import command
