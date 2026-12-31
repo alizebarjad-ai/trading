@@ -68,11 +68,14 @@ def to_coordinator_signal(
         "aggregation_version": 1,
         "strategy_id": str(strategy_id),
         "strategy_version": strategy_version,
+        "asset_class": asset_class,
+        "market": market,
         "instrument": aggregated.instrument,
         "timeframe": aggregated.timeframe,
         "direction": aggregated.direction,
         "signal_ts": aggregated.signal_ts.isoformat(),
         "data_ts": aggregated.data_ts.isoformat(),
+        "expires_at": aggregated.expires_at.isoformat(),
         "data_snapshot_hash": aggregated.data_snapshot_hash,
         "source_signal_ids": list(aggregated.source_signal_ids),
         "supporting_signal_ids": list(aggregated.supporting_signal_ids),
@@ -83,6 +86,9 @@ def to_coordinator_signal(
         "model_agreement": aggregated.model_agreement,
         "expected_value": str(aggregated.expected_value),
         "expected_risk": str(aggregated.expected_risk),
+        "horizon_bars": horizon_bars,
+        "model_ref": model_ref,
+        "model_version": model_version,
     }
     signal_id = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
