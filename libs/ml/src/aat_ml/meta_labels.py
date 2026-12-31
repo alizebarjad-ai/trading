@@ -213,7 +213,10 @@ def persist_meta_training_label(
         _aware(cost_received, "cost.received_at")
         if cost_observed > cost_received or cost_received > as_of:
             raise MetaLabelError("transaction cost reference was not known at decision time")
-        if _finite_decimal(cost_ref.get("value"), "cost.value") != outcome.cost_return:
+        cost_value = cost_ref.get("value")
+        if cost_value is None:
+            raise MetaLabelError("cost reference must include its numeric value")
+        if _finite_decimal(cost_value, "cost.value") != outcome.cost_return:
             raise MetaLabelError("transaction cost reference does not match cost_return")
     params = {
         "row_id": canonical_row_id,
