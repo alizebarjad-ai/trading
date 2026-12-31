@@ -9,7 +9,6 @@ from aat_strategy_lab.signal_aggregator import SignalAggregationContext, aggrega
 from aat_strategy_lab.signal_aggregator_adapter import to_coordinator_signal
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext, build_strategy_signal
 
-
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 
 
