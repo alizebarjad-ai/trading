@@ -12,7 +12,6 @@ from aat_strategy_lab.signal_pipeline import (
 )
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext
 
-
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 
 
