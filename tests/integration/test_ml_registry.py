@@ -26,7 +26,6 @@ from aat_ml.oof import WalkForwardFold, build_walk_forward_folds
 from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
 from aat_ml.oof_runner import run_technical_oof
 from aat_ml.regime import predict_regime, train_regime_hmm
-from aat_ml.trusted_meta_evidence import assemble_trusted_meta_training_example
 from aat_ml.registry import (
     ModelStore,
     activate_model,
@@ -40,6 +39,7 @@ from aat_ml.registry import (
     save_oof_fold_model,
 )
 from aat_ml.train import train_symbol
+from aat_ml.trusted_meta_evidence import assemble_trusted_meta_training_example
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
