@@ -18,8 +18,8 @@ def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
         signal = 0.8 if label else 0.2
         rows.append(
             MetaFeatureRow(
-                base_predictions={"technical": signal, "direction": signal},
-                base_confidences={"technical": 0.8, "direction": 0.75},
+                base_predictions={"technical": signal, "regime": 0.6, "direction": signal},
+                base_confidences={"technical": 0.8, "regime": 0.7, "direction": 0.75},
                 timestamp=ts,
                 label_end_at=ts + timedelta(hours=1),
                 volatility=0.01,
