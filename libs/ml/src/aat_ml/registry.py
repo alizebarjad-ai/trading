@@ -451,6 +451,13 @@ def activate_model(
     if row is None:
         raise ValueError(f"unknown model_id: {model_id}")
     record = _record(row)
+    # MetaLearner promotion remains disabled until its dedicated walk-forward,
+    # calibration, baseline-relative and after-cost economic evidence gate exists.
+    # This restriction cannot be bypassed with force=True or caller-supplied metrics.
+    if record.name == "meta_learner" or record.purpose == "meta_prediction":
+        raise ValueError(
+            "MetaLearner activation is disabled until dedicated promotion evidence is implemented"
+        )
     # HMM must never bypass the gate, even when force=True is requested.
     if _is_hmm(record):
         force = False
