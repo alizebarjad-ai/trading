@@ -279,6 +279,20 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
     assert record.active is False
     assert evaluation_id
 
+    with pytest.raises(ValueError, match="MetaLearner activation is disabled"):
+        activate_model(
+            engine,
+            model_id=record.model_id,
+            metrics={
+                "brier_skill_score": 0.5,
+                "brier_calibrated": 0.1,
+                "brier_raw": 0.2,
+                "accuracy_calibrated": 0.8,
+                "economic_performance_after_costs": 0.1,
+            },
+            force=True,
+        )
+
     loaded = load_meta_learner_candidate(engine, model_id=record.model_id)
     assert loaded is not None
     loaded_record, restored = loaded
