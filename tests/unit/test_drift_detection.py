@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import math
 
-import pytest
-
 from aat_strategy_lab.drift_detection import (
     drift_report,
     ks_statistic,
     performance_drift,
     population_stability_index,
 )
+import pytest
 
 
 def test_missing_or_small_samples_are_inconclusive_not_no_drift() -> None:
