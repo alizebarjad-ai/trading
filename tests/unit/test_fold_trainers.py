@@ -6,7 +6,7 @@ from decimal import Decimal
 import numpy as np
 import pytest
 from aat_data.canonical import Bar
-from aat_ml import direction
+from aat_ml import direction, regime
 from aat_ml.direction import labelled_frame, predict_direction_fold, train_direction_fold_model
 from aat_ml.fold_data import prepare_direction_fold_data
 from aat_ml.oof import build_walk_forward_folds
@@ -118,3 +118,51 @@ def test_causal_hmm_filter_is_invariant_to_unseen_future_observations() -> None:
     np.testing.assert_allclose(first[:2], second[:2])
     np.testing.assert_allclose(first.sum(axis=1), np.ones(3))
     np.testing.assert_allclose(second.sum(axis=1), np.ones(3))
+
+
+def test_regime_fold_artifact_uses_portable_parameters_not_pickle() -> None:
+    class FakeScaler:
+        mean_ = np.array([0.1, 0.2])
+        scale_ = np.array([0.5, 0.7])
+
+    class FakeHMM:
+        startprob_ = np.full(5, 0.2)
+        transmat_ = np.full((5, 5), 0.2)
+        means_ = np.arange(10, dtype=float).reshape(5, 2) / 10.0
+        covars_ = np.repeat(np.eye(2)[None, :, :], 5, axis=0)
+
+    mapping = {index: regime.REGIME_ORDER[index] for index in range(5)}
+    metadata = {
+        "fold_id": "wf-" + "a" * 20,
+        "data_version": "fixture-version",
+        "training_data_start": "2026-01-01T00:00:00+00:00",
+        "training_data_end": "2026-01-05T00:00:00+00:00",
+        "training_label_end": "2026-01-05T01:00:00+00:00",
+        "prediction_start": "2026-01-06T00:00:00+00:00",
+        "prediction_end": "2026-01-07T00:00:00+00:00",
+    }
+    artifact = regime._serialize_regime_fold_artifact(
+        scaler=FakeScaler(),
+        hmm=FakeHMM(),
+        state_to_regime=mapping,
+        metadata=metadata,
+    )
+    loaded = regime._load_regime_fold_artifact(artifact)
+    observations = np.array([[0.2, 0.3], [0.4, 0.5], [0.6, 0.7]])
+    original_scaled = (observations - FakeScaler.mean_) / FakeScaler.scale_
+    portable_scaled = loaded["scaler"].transform(observations)
+    np.testing.assert_allclose(original_scaled, portable_scaled)
+    expected = regime._causal_hmm_filter(
+        regime._PortableGaussianHMM(
+            FakeHMM.startprob_,
+            FakeHMM.transmat_,
+            FakeHMM.means_,
+            np.ones((5, 2)),
+        ),
+        original_scaled,
+    )
+    actual = regime._causal_hmm_filter(loaded["hmm"], portable_scaled)
+    np.testing.assert_allclose(expected, actual)
+    assert artifact.startswith(b"{")
+    assert b"aat-regime-fold" in artifact
+    assert b"pickle" not in artifact
