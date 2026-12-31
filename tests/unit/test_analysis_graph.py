@@ -56,6 +56,7 @@ def test_fresh_data_without_gateway_degrades_agents_and_chief() -> None:
         not in {
             AgentName.MACRO.value,
             AgentName.CORRELATION.value,
+            AgentName.EVENT_RISK.value,
             AgentName.PRICE_ACTION.value,
             AgentName.SESSION.value,
         }
