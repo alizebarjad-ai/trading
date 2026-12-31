@@ -382,8 +382,14 @@ class NativeDirectionBooster:
     def predict_proba(self, features: np.ndarray) -> np.ndarray:
         raw = np.asarray(self.booster.predict(features), dtype=float)
         if raw.ndim == 1:
-            raw = raw.reshape(-1, N_CLASSES)
-        return raw[:, self.classes_]
+            if len(self.classes_) != 1:
+                raise ValueError("native direction booster returned a flat output for multiple classes")
+            raw = raw.reshape(-1, 1)
+        if raw.ndim != 2 or raw.shape != (len(features), len(self.classes_)):
+            raise ValueError("native direction booster output does not match its persisted class mapping")
+        if not np.isfinite(raw).all() or np.any(raw < 0):
+            raise ValueError("native direction booster returned invalid probabilities")
+        return raw
 
 
 def _serialize_direction_fold_artifact(
@@ -430,7 +436,11 @@ def _load_direction_fold_artifact(artifact: bytes) -> dict[str, Any]:
     ):
         raise ValueError("unsupported direction fold artifact format")
     classes = payload["classes_present"]
-    if not classes or any(type(value) is not int or value < 0 or value >= N_CLASSES for value in classes):
+    if (
+        not classes
+        or any(type(value) is not int or value < 0 or value >= N_CLASSES for value in classes)
+        or classes != sorted(set(classes))
+    ):
         raise ValueError("direction fold artifact has invalid class metadata")
     kind = payload.get("model_kind")
     if kind == "constant":
@@ -439,7 +449,10 @@ def _load_direction_fold_artifact(artifact: bytes) -> dict[str, Any]:
             raise ValueError("direction fold artifact has an invalid constant class")
         model: Any = ConstantModel(constant_class)
     elif kind == "lightgbm_native":
-        model = NativeDirectionBooster(str(payload["model_text"]), classes)
+        model_text = payload.get("model_text")
+        if not isinstance(model_text, str) or not model_text.strip():
+            raise ValueError("direction fold artifact has an empty native model")
+        model = NativeDirectionBooster(model_text, classes)
     else:
         raise ValueError("direction fold artifact has an unsupported model kind")
     return {"model": model, "classes_present": classes, "oof_fold": payload["oof_fold"]}

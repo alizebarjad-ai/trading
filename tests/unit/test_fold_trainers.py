@@ -21,7 +21,7 @@ class FakeNativeBooster:
         return self.model_str
 
     def predict(self, features: np.ndarray) -> np.ndarray:
-        return np.full((len(features), 3), 1.0 / 3.0)
+        return np.full((len(features), 2), 1.0 / 2.0)
 
 
 class FakeClassifier:
@@ -100,6 +100,24 @@ def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch:
     assert trained.model_bytes.startswith(b"{")
     assert b"aat-direction-fold" in trained.model_bytes
     assert b"calibrators" not in trained.model_bytes
+
+
+def test_native_direction_booster_maps_subset_classes_without_global_column_indexing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class TwoClassBooster:
+        def __init__(self, model_str: str) -> None:
+            assert model_str == "two-class-native-model"
+
+        def predict(self, features: np.ndarray) -> np.ndarray:
+            return np.tile(np.array([[0.7, 0.3]]), (len(features), 1))
+
+    monkeypatch.setattr(direction, "Booster", TwoClassBooster)
+    model = direction.NativeDirectionBooster("two-class-native-model", [0, 2])
+
+    probabilities = direction._raw_full(model, np.zeros((2, len(direction.FEATURE_COLUMNS))))
+
+    np.testing.assert_allclose(probabilities, np.array([[0.7, 0.0, 0.3], [0.7, 0.0, 0.3]]))
 
 
 def test_causal_hmm_filter_is_invariant_to_unseen_future_observations() -> None:
