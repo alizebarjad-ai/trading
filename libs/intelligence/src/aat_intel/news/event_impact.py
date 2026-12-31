@@ -39,7 +39,7 @@ def _bars(engine: Engine, instrument_id: str, *, as_of: datetime) -> list[tuple[
         rows = conn.execute(
             text(
                 "SELECT ts, close FROM market_data.bars WHERE instrument_id = :i AND timeframe = :tf "
-                "AND ts <= :as_of ORDER BY ts"
+                "AND ts <= :as_of AND received_at <= :as_of ORDER BY ts"
             ),
             {"i": instrument_id, "tf": TIMEFRAME, "as_of": as_of},
         ).all()
