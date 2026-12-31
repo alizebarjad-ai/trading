@@ -312,9 +312,9 @@ class MetaLearner:
         assert calibration_last_ts is not None
         assert calibration_first.timestamp is not None
         assert test_first.timestamp is not None
-        if train_label_end > calibration_first.timestamp:
+        if train_label_end >= calibration_first.timestamp:
             raise ValueError("training labels overlap the calibration window; purge/embargo required")
-        if calibration_label_end > test_first.timestamp:
+        if calibration_label_end >= test_first.timestamp:
             raise ValueError("calibration labels overlap the test window; purge/embargo required")
 
         for row in rows:
