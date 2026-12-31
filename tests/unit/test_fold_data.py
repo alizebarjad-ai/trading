@@ -75,8 +75,6 @@ def test_prepare_direction_fold_data_rejects_forged_label_boundary() -> None:
     with pytest.raises(ValueError, match="label boundary"):
         prepare_direction_fold_data(bars, forged)
 
-
-
 def test_prepare_regime_fold_data_uses_identical_oof_timestamps() -> None:
     bars = _bars()
     fold = _first_fold(bars)
