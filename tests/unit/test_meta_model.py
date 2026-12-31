@@ -182,7 +182,6 @@ def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
         missing_cost.to_vector(MetaLearnerConfig().feature_names)
 
 
-
 def _agent_message(
     agent: AgentName, payload: dict[str, object], *, as_of: datetime | None = None
 ) -> AgentMessage:
