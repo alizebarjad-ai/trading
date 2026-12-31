@@ -11,8 +11,8 @@ import pytest
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 from aat_ml.meta_training_dataset import (
-    MetaTrainingDatasetError,
     _validate_persisted_label,
+    MetaTrainingDatasetError,
     load_trusted_meta_training_dataset,
 )
 
