@@ -10,6 +10,7 @@ from aat_strategy_lab.signal_aggregator import (
     StrategySignal,
     aggregate_strategy_signals,
 )
+
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 SNAPSHOT = "a" * 64
 
