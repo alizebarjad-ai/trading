@@ -2,7 +2,7 @@
 
 ## Purpose and boundary
 
-The Session & ADR Engine produces time-zone-aware session context from canonical closed bars. It is an analytical feature source for the Session Agent, not a directional strategy, trade signal, risk decision, or execution authority.
+The Session & ADR Engine produces time-zone-aware session context and non-authoritative setup candidates from canonical closed bars. It is an analytical feature source for the Session Agent, not a risk decision or execution authority.
 
 ## Market windows
 
