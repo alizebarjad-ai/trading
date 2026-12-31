@@ -198,6 +198,19 @@ def test_price_action_exposes_prior_day_week_and_completed_asia_levels() -> None
         item["level_source"] == "asia_session" and item["type"] == "buy_side_liquidity_sweep"
         for item in result["liquidity_sweeps"]
     )
+    before_asia_close = analyze_price_action(
+        bars[:-1],
+        as_of=bars[-2].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            session_timezone="UTC",
+            asia_start_hour=0,
+            asia_end_hour=8,
+        ),
+    )
+    assert before_asia_close["liquidity_levels"]["asia_session"] is None
 
 
 def test_price_action_confirms_directional_candle_pattern_on_next_close() -> None:
