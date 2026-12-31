@@ -123,7 +123,7 @@ def compute_event_impact(
             mean = sum(rets) / n
             stdev = math.sqrt(sum((r - mean) ** 2 for r in rets) / n) if n > 1 else 0.0
             hit_rate = sum(v[1] for v in values) / n
-            conn.execute(
+            result = conn.execute(
                 text(
                     "INSERT INTO intel.event_impact_stats "
                     "(event_class, instrument_id, horizon, sample_size, mean_return, stdev_return, "
@@ -142,17 +142,18 @@ def compute_event_impact(
                     "at": now_utc,
                 },
             )
-            stored.append(
-                {
-                    "event_class": event_class,
-                    "instrument_id": instrument_id,
-                    "horizon": horizon,
-                    "sample_size": n,
-                    "mean_return": round(mean, 6),
-                    "stdev_return": round(stdev, 6),
-                    "hit_rate": round(hit_rate, 3),
-                }
-            )
+            if result.rowcount:
+                stored.append(
+                    {
+                        "event_class": event_class,
+                        "instrument_id": instrument_id,
+                        "horizon": horizon,
+                        "sample_size": n,
+                        "mean_return": round(mean, 6),
+                        "stdev_return": round(stdev, 6),
+                        "hit_rate": round(hit_rate, 3),
+                    }
+                )
     return {
         "events": len(events),
         "groups": len(returns),
