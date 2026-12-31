@@ -87,7 +87,7 @@ def test_causal_hmm_filter_is_invariant_to_unseen_future_observations() -> None:
 
         def _compute_log_likelihood(self, observations: np.ndarray) -> np.ndarray:
             value = observations[:, 0]
-            return np.column_stack((-value**2, -(value - 1.0) ** 2))
+            return np.column_stack((-(value**2), -((value - 1.0) ** 2)))
 
     prefix = np.array([[0.1], [0.3]])
     first = _causal_hmm_filter(FakeHMM(), np.vstack((prefix, [[0.2]])))
