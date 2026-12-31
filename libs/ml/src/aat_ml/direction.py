@@ -44,6 +44,9 @@ class TrainedDirection:
     n_train: int
     n_calibration: int
     n_test: int
+    training_data_start: datetime
+    training_data_end: datetime
+    training_label_end: datetime
 
 
 def labelled_frame(bars: list[Bar]) -> pl.DataFrame:
@@ -295,6 +298,9 @@ def train_direction_model(
         "classes_in_test": [LABELS[c] for c in test_present],
         "onehot_size": int(onehot_test.shape[1]),
     }
+    training_data_start = df["ts"][0]
+    training_data_end = df["ts"][n_train_purged - 1]
+    training_label_end = df["ts"][n_train_purged]
     model_ref = f"lgbm:multiclass:isotonic:v1:{bars_data_version(bars)[:8]}"
     params: dict[str, Any] = {
         "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
@@ -320,6 +326,9 @@ def train_direction_model(
         "train_frac": train_frac,
         "calib_frac": calib_frac,
         "n_obs": n,
+        "training_data_start": training_data_start.isoformat(),
+        "training_data_end": training_data_end.isoformat(),
+        "training_label_end": training_label_end.isoformat(),
     }
     report: dict[str, Any] = {
         "model_ref": model_ref,
@@ -339,6 +348,9 @@ def train_direction_model(
         n_train=len(y_train),
         n_calibration=len(y_calib),
         n_test=len(y_test),
+        training_data_start=training_data_start,
+        training_data_end=training_data_end,
+        training_label_end=training_label_end,
     )
 
 
