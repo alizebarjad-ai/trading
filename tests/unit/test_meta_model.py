@@ -118,12 +118,9 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
         MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows))
 
 
-
 def test_meta_learner_artifact_round_trip_preserves_predictions() -> None:
     rows, labels = _rows()
-    learner = MetaLearner(
-        MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30)
-    )
+    learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
     learner.train(rows, labels, [True] * len(rows))
     expected = learner.predict(rows[-1])
 
@@ -143,6 +140,4 @@ def test_meta_learner_artifact_rejects_invalid_or_unsupported_payloads() -> None
     with pytest.raises(ValueError, match="invalid meta learner artifact JSON"):
         MetaLearner.from_bytes(b"not-json")
     with pytest.raises(ValueError, match="unsupported meta learner artifact version"):
-        MetaLearner.from_bytes(
-            b'{"format":"aat-meta-learner","version":2}'
-        )
+        MetaLearner.from_bytes(b'{"format":"aat-meta-learner","version":2}')
