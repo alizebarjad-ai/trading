@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef, InputRefs
 from aat_strategy_lab.agent_hypotheses import generate_agent_hypotheses
@@ -172,7 +171,6 @@ def test_future_messages_and_future_evidence_fail_closed() -> None:
         )
 
 
-
 def test_future_evidence_is_rejected_even_when_message_timestamp_is_valid() -> None:
     future_evidence = EvidenceRef(
         kind="macro_release",
@@ -202,6 +200,7 @@ def test_agent_messages_with_different_as_of_timestamps_are_rejected() -> None:
             timeframe="1h",
             decision_as_of=later,
         )
+
 
 def test_mixed_graph_runs_and_duplicate_agents_are_rejected() -> None:
     first = _message(AgentName.TECHNICAL, {"trend_direction": "up"})
