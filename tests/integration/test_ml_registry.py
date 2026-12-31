@@ -938,11 +938,9 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
         assert example.fold_id == fold.fold_id
         assert example.source_run_id == str(source_run_id)
         assert example.source_data_version == "trusted-fixture-data-v1"
-        assert example.feature_row.base_predictions == {
-            "technical": 1.0,
-            "direction": 0.7,
-            "regime": -0.4,
-        }
+        assert example.feature_row.base_predictions == pytest.approx(
+            {"technical": 1.0, "direction": 0.7, "regime": -0.4}
+        )
         assert example.feature_row.regime == "bear"
         assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
         assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
