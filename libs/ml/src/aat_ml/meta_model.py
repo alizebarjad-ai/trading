@@ -303,7 +303,9 @@ class MetaLearner:
                 or any(type(size) is not int or size < 1 for size in split_sizes)
                 or sum(split_sizes) != n
             ):
-                raise ValueError("split_sizes must contain three positive integer counts summing to rows length")
+                raise ValueError(
+                    "split_sizes must contain three positive integer counts summing to rows length"
+                )
             train_end, n_calibration, n_test = split_sizes
             calibration_end = train_end + n_calibration
         if train_end < 2 or n_calibration < self.config.min_calibration_samples:
