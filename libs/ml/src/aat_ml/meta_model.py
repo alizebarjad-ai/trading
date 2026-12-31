@@ -58,6 +58,17 @@ class MetaFeatureRow:
 
 
 @dataclass(frozen=True)
+class OOFRowEvidence:
+    """Auditable metadata for the base-model predictions in one meta row."""
+
+    fold_id: str
+    source_run_id: str
+    model_refs: dict[str, str]
+    trained_until: dict[str, datetime]
+    prediction_generated_at: dict[str, datetime]
+
+
+@dataclass(frozen=True)
 class MetaOutput:
     probability_success: float
     expected_value: float
@@ -119,12 +130,23 @@ class MetaLearner:
     def model_ref(self) -> str:
         return self._model_ref
 
-    def validate_oof(self, rows: list[MetaFeatureRow], oof_flags: list[bool]) -> None:
+    def validate_oof(
+        self,
+        rows: list[MetaFeatureRow],
+        oof_flags: list[bool],
+        oof_evidence: list[OOFRowEvidence] | None = None,
+    ) -> None:
         if not isinstance(oof_flags, list) or len(oof_flags) != len(rows):
             raise ValueError("oof_flags must be a list matching rows length")
         if any(type(flag) is not bool for flag in oof_flags):
             raise ValueError("every oof_flag must be a boolean")
         non_oof = sum(1 for flag in oof_flags if not flag)
+        if self.config.require_oof and oof_evidence is None:
+            raise ValueError("point-in-time OOF evidence is required; boolean flags alone are not proof")
+        if oof_evidence is not None and (
+            not isinstance(oof_evidence, list) or len(oof_evidence) != len(rows)
+        ):
+            raise ValueError("oof_evidence must contain one record per meta row")
         if self.config.require_oof and non_oof:
             raise ValueError(
                 "meta-learner requires out-of-fold predictions; "
@@ -147,6 +169,35 @@ class MetaLearner:
             if previous_ts is not None and timestamp <= previous_ts:
                 raise ValueError("meta rows must be strictly ordered by timestamp")
             previous_ts = timestamp
+            if oof_evidence is not None:
+                evidence = oof_evidence[index]
+                if not isinstance(evidence, OOFRowEvidence):
+                    raise ValueError(f"row {index} requires typed OOF evidence")
+                if not evidence.fold_id.strip() or not evidence.source_run_id.strip():
+                    raise ValueError(f"row {index} OOF evidence requires fold_id and source_run_id")
+                prediction_names = set(row.base_predictions)
+                if (
+                    set(evidence.model_refs) != prediction_names
+                    or set(evidence.trained_until) != prediction_names
+                    or set(evidence.prediction_generated_at) != prediction_names
+                ):
+                    raise ValueError(f"row {index} OOF evidence must cover every base prediction exactly")
+                for name in sorted(prediction_names):
+                    if not evidence.model_refs[name].strip():
+                        raise ValueError(f"row {index} OOF model_ref for {name} is empty")
+                    trained_until = evidence.trained_until[name]
+                    generated_at = evidence.prediction_generated_at[name]
+                    if (
+                        trained_until.tzinfo is None
+                        or trained_until.utcoffset() is None
+                        or generated_at.tzinfo is None
+                        or generated_at.utcoffset() is None
+                    ):
+                        raise ValueError(f"row {index} OOF timestamps for {name} must be timezone-aware")
+                    if trained_until >= timestamp:
+                        raise ValueError(f"row {index} base model {name} was trained on future or same-time data")
+                    if generated_at > timestamp:
+                        raise ValueError(f"row {index} base prediction {name} was generated after decision time")
 
         scopes = {(row.instrument, row.asset_class, row.timeframe) for row in rows}
         if len(scopes) > 1:
@@ -157,10 +208,12 @@ class MetaLearner:
         rows: list[MetaFeatureRow],
         labels: list[int],
         oof_flags: list[bool] | None = None,
+        *,
+        oof_evidence: list[OOFRowEvidence] | None = None,
     ) -> dict[str, Any]:
         if oof_flags is None:
             raise ValueError("oof_flags are required; meta-learner trains only on out-of-fold predictions")
-        self.validate_oof(rows, oof_flags)
+        self.validate_oof(rows, oof_flags, oof_evidence)
         if len(rows) < self.config.min_samples:
             raise ValueError(
                 "need at least " + str(self.config.min_samples) + " samples, got " + str(len(rows))
