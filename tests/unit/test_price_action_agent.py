@@ -114,15 +114,23 @@ def test_price_action_agent_reports_causal_higher_timeframe_context() -> None:
         asset_class=ctx.asset_class,
     )
     message = PriceActionAgent()(ctx)
+    intermediate = message.payload["intermediate_timeframe_context"]
     higher = message.payload["higher_timeframe_context"]
+    assert intermediate["available"] is True
+    assert intermediate["timeframe"] == "4h"
+    assert intermediate["last_bar_at"] == as_of.isoformat()
     assert higher["available"] is True
-    assert higher["timeframe"] == "4h"
+    assert higher["timeframe"] == "1d"
     assert higher["last_bar_at"] == as_of.isoformat()
-    assert "liquidity_sweeps" in higher
-    assert "fair_value_gaps" in higher
-    assert "order_block" in higher
-    assert "order_blocks" in higher
-    assert "supply_demand_zones" in higher
-    assert all(item["confirmed_at"] <= as_of.isoformat() for item in higher["supply_demand_zones"])
-    assert higher["directional_vote_input"] is False
+    for context in (intermediate, higher):
+        assert "liquidity_sweeps" in context
+        assert "liquidity_levels" in context
+        assert "fair_value_gaps" in context
+        assert "order_block" in context
+        assert "order_blocks" in context
+        assert "supply_demand_zones" in context
+        assert all(item["confirmed_at"] <= as_of.isoformat() for item in context["supply_demand_zones"])
+        assert context["directional_vote_input"] is False
     assert message.payload["directional_vote_input"] is False
+    assert message.payload["multi_timeframe_alignment"] in {"aligned", "conflict", "undetermined"}
+    assert message.model_ref == "price_action_engine:1.4.0"
