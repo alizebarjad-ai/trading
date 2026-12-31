@@ -15,7 +15,6 @@ from aat_strategy_lab.signal_aggregator import (
 from aat_strategy_lab.signal_aggregator_adapter import to_coordinator_signal
 from aat_strategy_lab.signal_coordinator import Signal
 
-
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 
 
