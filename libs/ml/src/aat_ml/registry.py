@@ -146,8 +146,6 @@ def load_active_model(
         raise ValueError("ml artifact hash mismatch")
     return record, artifact
 
-
-
 def save_meta_learner_candidate(
     engine: Engine,
     *,
