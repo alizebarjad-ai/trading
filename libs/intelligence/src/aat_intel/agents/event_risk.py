@@ -14,8 +14,8 @@ from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.0.0"
-MODEL_REF = "official_macro_calendar:event_risk:v1"
+AGENT_VERSION = "1.1.0"
+MODEL_REF = "official_macro_calendar:event_risk:v2"
 RELEASE_KIND = "macro_calendar"
 CURRENCY_BY_COUNTRY = {
     "US": "USD",
@@ -141,6 +141,38 @@ def _date_only_state(impact: str, days_until: int) -> str:
     return "Caution" if impact == "high" and days_until == 1 else "Normal"
 
 
+def _revision_key(release: Release) -> str:
+    """Return a stable identity shared by schedule revisions of one event."""
+    payload = release.payload
+    event_key = payload.get("event_key")
+    if isinstance(event_key, str) and event_key.strip():
+        return event_key.strip()
+    event_code = str(payload.get("event_code") or "").strip()
+    reference_period = str(payload.get("reference_period") or "").strip()
+    if event_code and reference_period:
+        return f"{release.source}:{event_code}:{reference_period.casefold()}"
+    name = str(payload.get("name") or "").strip().casefold()
+    day = str(payload.get("date") or "").strip()[:10]
+    return f"{release.source}:{event_code or name}:{day}"
+
+
+def _latest_revisions(releases: list[Release]) -> list[Release]:
+    """Collapse visible calendar snapshots to the latest known revision per event."""
+    latest: dict[str, Release] = {}
+    for release in releases:
+        key = _revision_key(release)
+        current = latest.get(key)
+        if current is None or (release.published_at, release.received_at) > (
+            current.published_at,
+            current.received_at,
+        ):
+            latest[key] = release
+    return sorted(
+        latest.values(),
+        key=lambda release: (_revision_key(release), release.published_at, release.received_at),
+    )
+
+
 def _visible_event(release: Release, ctx: AgentContext, cfg: EventRiskConfig) -> dict[str, Any] | None:
     event = release.payload
     if str(event.get("event_status", "scheduled")).casefold() in {"cancelled", "canceled"}:
@@ -231,9 +263,14 @@ class EventRiskAgent:
                 reason="no point-in-time macro calendar releases visible at as_of",
             )
 
-        events = [
-            item for release in releases if (item := _visible_event(release, ctx, self.config)) is not None
+        # Old schedule snapshots must not remain active after a reschedule or cancellation.
+        latest_releases = _latest_revisions(releases)
+        visible = [
+            (release, item)
+            for release in latest_releases
+            if (item := _visible_event(release, ctx, self.config)) is not None
         ]
+        events = [item for _, item in visible]
         events.sort(
             key=lambda item: (
                 item["minutes_until"]
@@ -249,10 +286,7 @@ class EventRiskAgent:
         )
         release_ids: list[UUID] = []
         evidence = []
-        included_keys = {event.get("event_key") for event in events}
-        for release in releases:
-            if release.payload.get("event_key") not in included_keys:
-                continue
+        for release, event in visible:
             try:
                 release_ids.append(UUID(release.release_id))
             except ValueError:
@@ -260,7 +294,7 @@ class EventRiskAgent:
             evidence.append(
                 EvidenceRef(
                     kind="macro_calendar",
-                    ref=str(release.payload.get("event_key") or release.release_id),
+                    ref=str(event.get("event_key") or release.release_id),
                     published_at=release.published_at,
                     note=str(release.payload.get("source") or release.source)[:200],
                 )
