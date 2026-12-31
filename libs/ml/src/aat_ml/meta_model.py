@@ -190,7 +190,8 @@ class MetaLearner:
                 prediction_names = set(row.base_predictions)
                 if (
                     set(evidence.model_refs) != prediction_names
-                    or set(evidence.model_artifact_sha256) | set(evidence.agent_message_sha256) != prediction_names
+                    or set(evidence.model_artifact_sha256) | set(evidence.agent_message_sha256)
+                    != prediction_names
                     or set(evidence.model_artifact_sha256) & set(evidence.agent_message_sha256)
                     or set(evidence.trained_until) != prediction_names
                     or set(evidence.prediction_as_of) != prediction_names
@@ -211,9 +212,7 @@ class MetaLearner:
                         or len(artifact_sha256) != 64
                         or any(char not in "0123456789abcdef" for char in artifact_sha256)
                     ):
-                        raise ValueError(
-                            f"row {index} OOF source hash for {name} must be lowercase SHA-256"
-                        )
+                        raise ValueError(f"row {index} OOF source hash for {name} must be lowercase SHA-256")
                     trained_until = evidence.trained_until[name]
                     prediction_as_of = evidence.prediction_as_of[name]
                     generated_at = evidence.prediction_generated_at[name]
