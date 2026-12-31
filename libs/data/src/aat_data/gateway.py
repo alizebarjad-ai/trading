@@ -73,6 +73,7 @@ class EventImpact:
     mean_return: float
     stdev_return: float
     hit_rate: float
+    computed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -259,16 +260,21 @@ class DataGateway:
             for r in rows
         ]
 
-    def get_event_impact(self, *, event_class: str, instrument_id: str, horizon: str) -> EventImpact | None:
+    def get_event_impact(
+        self, *, event_class: str, instrument_id: str, horizon: str, as_of: datetime
+    ) -> EventImpact | None:
+        """Return the newest impact snapshot computed no later than the decision time."""
+        as_of_utc = to_utc(as_of)
         with self._engine.connect() as conn:
             row = (
                 conn.execute(
                     text(
                         "SELECT event_class, instrument_id, horizon, sample_size, mean_return, "
-                        "stdev_return, hit_rate FROM intel.event_impact_stats "
-                        "WHERE event_class = :e AND instrument_id = :i AND horizon = :h"
+                        "stdev_return, hit_rate, computed_at FROM intel.event_impact_stats "
+                        "WHERE event_class = :e AND instrument_id = :i AND horizon = :h "
+                        "AND computed_at <= :as_of ORDER BY computed_at DESC LIMIT 1"
                     ),
-                    {"e": event_class, "i": instrument_id, "h": horizon},
+                    {"e": event_class, "i": instrument_id, "h": horizon, "as_of": as_of_utc},
                 )
                 .mappings()
                 .first()
@@ -283,6 +289,7 @@ class DataGateway:
             mean_return=float(row["mean_return"]),
             stdev_return=float(row["stdev_return"]),
             hit_rate=float(row["hit_rate"]),
+            computed_at=to_utc(row["computed_at"]),
         )
 
     def get_releases(
