@@ -88,7 +88,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0028_meta_training_labels"
+    assert rev == "0029_oof_prediction_batches"
     assert {
         "market_data.instrument_specs",
         "market_data.instrument_costs",
@@ -263,7 +263,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0028_meta_training_labels"
+    assert body["database"]["schema_revision"] == "0029_oof_prediction_batches"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 
