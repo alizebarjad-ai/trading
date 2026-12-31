@@ -12,9 +12,9 @@ from uuid import uuid4
 
 import pytest
 from aat_api.main import create_app
-from aat_data.gateway import DataGateway
 from aat_api.repository import SqlCommandCenterRepository
 from aat_api.settings import Settings
+from aat_data.gateway import DataGateway
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
