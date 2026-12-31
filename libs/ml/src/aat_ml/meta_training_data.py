@@ -223,6 +223,10 @@ def persist_meta_training_snapshot(
     Every feature input must point to a source observation or version. This
     function does not infer liquidity from bar volume and never supplies costs.
     """
+    missing = [key for key in _REQUIRED_SOURCE_UNITS if key not in source_refs]
+    if missing:
+        raise MetaTrainingDataError("missing point-in-time source references: " + ", ".join(missing))
+
     feature = assemble_meta_feature_row(messages, market=market)
     if feature.timestamp is None:
         raise MetaTrainingDataError("assembled feature row has no decision timestamp")
