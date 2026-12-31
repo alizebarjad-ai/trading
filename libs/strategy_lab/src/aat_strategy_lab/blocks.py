@@ -117,6 +117,7 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
         "atr_stop": {"type": "float", "low": 0.75, "high": 4.0, "default": 1.5, "step": 0.25},
         "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 3.0, "step": 0.5},
+        "min_reward_risk": {"type": "float", "low": 1.25, "high": 3.0, "default": 1.5, "step": 0.25},
         "score_threshold": {"type": "float", "low": 1.0, "high": 5.0, "default": 2.0, "step": 0.25},
         "structure_weight": {"type": "float", "low": 0.5, "high": 2.0, "default": 1.5, "step": 0.25},
         "liquidity_weight": {"type": "float", "low": 0.5, "high": 2.0, "default": 1.0, "step": 0.25},
