@@ -11,10 +11,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aat_data.canonical import Bar, to_utc
 
-PRICE_ACTION_SCHEMA_VERSION = "1.2.0"
+PRICE_ACTION_SCHEMA_VERSION = "1.3.0"
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,9 @@ class PriceActionConfig:
     max_zones: int = 10
     zone_lookback: int = 120
     zone_merge_tolerance_atr: float = 0.25
+    session_timezone: str = "UTC"
+    asia_start_hour: int = 0
+    asia_end_hour: int = 8
 
     def __post_init__(self) -> None:
         if self.swing_left < 1 or self.swing_right < 1:
@@ -38,6 +42,12 @@ class PriceActionConfig:
             raise ValueError("zone merge tolerance must be finite and non-negative")
         if not math.isfinite(self.equal_level_tolerance_bps) or self.equal_level_tolerance_bps < 0:
             raise ValueError("equal-level tolerance must be finite and non-negative")
+        if not 0 <= self.asia_start_hour < self.asia_end_hour <= 24:
+            raise ValueError("Asia session hours must satisfy 0 <= start < end <= 24")
+        try:
+            ZoneInfo(self.session_timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("session_timezone must be a valid IANA timezone") from exc
         if not math.isfinite(self.displacement_atr_multiple) or self.displacement_atr_multiple <= 0:
             raise ValueError("displacement multiple must be finite and positive")
 
@@ -250,11 +260,46 @@ def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[di
     return result
 
 
-def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> list[dict[str, Any]]:
+def _fair_value_gaps(
+    bars: Sequence[Bar],
+    config: PriceActionConfig,
+    atr: float | None,
+    swings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     zones = []
     for i in range(2, len(bars)):
         first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
         current_high, current_low = float(bars[i].high), float(bars[i].low)
+        displacement_bar = bars[i - 1]
+        displacement_atr_value = _atr(bars[:i], config.atr_period)
+        displacement_atr = (
+            abs(float(displacement_bar.close) - float(displacement_bar.open)) / displacement_atr_value
+            if displacement_atr_value and displacement_atr_value > 0
+            else None
+        )
+        confirmed_swings = [
+            swing
+            for swing in swings
+            if datetime.fromisoformat(swing["confirmed_at"]) <= to_utc(displacement_bar.ts)
+        ]
+        confirmed_highs = [swing for swing in confirmed_swings if swing["kind"] == "high"]
+        confirmed_lows = [swing for swing in confirmed_swings if swing["kind"] == "low"]
+        prior_structure = str(_structure(confirmed_swings)["trend"])
+        previous_close = float(bars[i - 2].close)
+        displacement_close = float(displacement_bar.close)
+        associated_break = None
+        if (
+            confirmed_highs
+            and displacement_close > float(displacement_bar.open)
+            and previous_close <= float(confirmed_highs[-1]["price"]) < displacement_close
+        ):
+            associated_break = "bullish_choch" if prior_structure == "bearish" else "bullish_bos"
+        elif (
+            confirmed_lows
+            and displacement_close < float(displacement_bar.open)
+            and previous_close >= float(confirmed_lows[-1]["price"]) > displacement_close
+        ):
+            associated_break = "bearish_choch" if prior_structure == "bullish" else "bearish_bos"
         if current_low > first_high:
             zone_type, zone_low, zone_high = "bullish_fvg", first_high, current_low
         elif current_high < first_low:
@@ -292,9 +337,15 @@ def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> 
                 "touches": touches,
                 "age_bars": len(bars) - i - 1,
                 "size_atr": width / atr if atr and atr > 0 else None,
+                "displacement_atr": round(displacement_atr, 6) if displacement_atr is not None else None,
+                "displacement_confirmed": (
+                    displacement_atr is not None and displacement_atr >= config.displacement_atr_multiple
+                ),
+                "associated_break": associated_break,
+                "prior_structure": prior_structure,
             }
         )
-    return zones[-max_zones:]
+    return zones[-config.max_zones :]
 
 
 def _candle_patterns(
@@ -328,6 +379,29 @@ def _candle_patterns(
             patterns.append("inside_bar")
         if h > ph and lo < pl:
             patterns.append("outside_bar")
+    if len(bars) >= 3:
+        first, middle = bars[-3], bars[-2]
+        first_open, first_close = float(first.open), float(first.close)
+        middle_open, middle_close = float(middle.open), float(middle.close)
+        first_body = abs(first_close - first_open)
+        middle_body = abs(middle_close - middle_open)
+        midpoint = (first_open + first_close) / 2.0
+        if (
+            first_close < first_open
+            and first_body > 0
+            and middle_body <= first_body * 0.3
+            and c > o
+            and c > midpoint
+        ):
+            patterns.append("morning_star")
+        if (
+            first_close > first_open
+            and first_body > 0
+            and middle_body <= first_body * 0.3
+            and c < o
+            and c < midpoint
+        ):
+            patterns.append("evening_star")
     metrics: dict[str, float | str | None] = {
         "direction": "bullish" if c > o else "bearish" if c < o else "neutral",
         "body_to_range": round(body_ratio, 6),
@@ -337,6 +411,42 @@ def _candle_patterns(
         "body_atr": body / atr if atr and atr > 0 else None,
     }
     return patterns, metrics
+
+
+def _candle_pattern_confirmation(bars: Sequence[Bar], atr_period: int) -> list[dict[str, Any]]:
+    """Confirm directional patterns from the preceding closed candle."""
+    if len(bars) < 2:
+        return []
+    previous_bars = bars[:-1]
+    previous_atr = _atr(previous_bars, atr_period)
+    patterns, _ = _candle_patterns(previous_bars, previous_atr)
+    current = bars[-1]
+    previous = bars[-2]
+    current_close = float(current.close)
+    confirmed: list[dict[str, Any]] = []
+    bullish = [name for name in patterns if name.startswith("bullish_") or name == "morning_star"]
+    bearish = [name for name in patterns if name.startswith("bearish_") or name == "evening_star"]
+    if bullish and current_close > float(previous.high):
+        confirmed.append(
+            {
+                "direction": "bullish",
+                "patterns": bullish,
+                "pattern_at": to_utc(previous.ts).isoformat(),
+                "confirmed_at": to_utc(current.ts).isoformat(),
+                "confirmation": "close_above_pattern_high",
+            }
+        )
+    if bearish and current_close < float(previous.low):
+        confirmed.append(
+            {
+                "direction": "bearish",
+                "patterns": bearish,
+                "pattern_at": to_utc(previous.ts).isoformat(),
+                "confirmed_at": to_utc(current.ts).isoformat(),
+                "confirmation": "close_below_pattern_low",
+            }
+        )
+    return confirmed
 
 
 def _order_block(
@@ -526,8 +636,226 @@ def _supply_demand_zones(
     return result[-config.max_zones :]
 
 
+def _order_blocks(
+    bars: Sequence[Bar],
+    config: PriceActionConfig,
+    swings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Return displacement-confirmed order blocks with point-in-time lifecycle state."""
+    candidates: list[dict[str, Any]] = []
+    swing_cursor = 0
+    visible_highs: list[dict[str, Any]] = []
+    visible_lows: list[dict[str, Any]] = []
+    visible_swings: list[dict[str, Any]] = []
+    for index in range(config.atr_period + 1, len(bars)):
+        current = bars[index]
+        current_ts = to_utc(current.ts)
+        while (
+            swing_cursor < len(swings)
+            and datetime.fromisoformat(swings[swing_cursor]["confirmed_at"]) <= current_ts
+        ):
+            swing = swings[swing_cursor]
+            (visible_highs if swing["kind"] == "high" else visible_lows).append(swing)
+            visible_swings.append(swing)
+            swing_cursor += 1
+        if not visible_highs and not visible_lows:
+            continue
+        atr = _atr(bars[: index + 1], config.atr_period)
+        if atr is None or atr <= 0:
+            continue
+        open_price, close = float(current.open), float(current.close)
+        displacement_atr = abs(close - open_price) / atr
+        if displacement_atr < config.displacement_atr_multiple:
+            continue
+        previous_close = float(bars[index - 1].close)
+        direction: str | None = None
+        break_type: str | None = None
+        prior_trend = str(_structure(visible_swings)["trend"])
+        if (
+            close > open_price
+            and visible_highs
+            and previous_close <= float(visible_highs[-1]["price"]) < close
+        ):
+            direction = "demand"
+            break_type = "bullish_choch" if prior_trend == "bearish" else "bullish_bos"
+        elif (
+            close < open_price and visible_lows and previous_close >= float(visible_lows[-1]["price"]) > close
+        ):
+            direction = "supply"
+            break_type = "bearish_choch" if prior_trend == "bullish" else "bearish_bos"
+        if direction is None:
+            continue
+        base_index: int | None = None
+        for candidate_index in range(index - 1, max(-1, index - 6), -1):
+            candidate = bars[candidate_index]
+            candidate_bullish = float(candidate.close) > float(candidate.open)
+            if (direction == "demand" and not candidate_bullish) or (
+                direction == "supply" and candidate_bullish
+            ):
+                base_index = candidate_index
+                break
+        if base_index is None:
+            continue
+        base = bars[base_index]
+        zone_low, zone_high = float(base.low), float(base.high)
+        later = bars[index + 1 :]
+        touches = sum(1 for bar in later if float(bar.low) <= zone_high and float(bar.high) >= zone_low)
+        invalidated = any(
+            float(bar.close) < zone_low if direction == "demand" else float(bar.close) > zone_high
+            for bar in later
+        )
+        status = "invalidated" if invalidated else "mitigated" if touches else "active"
+        candidates.append(
+            {
+                "type": direction,
+                "low": zone_low,
+                "high": zone_high,
+                "source_bar_at": to_utc(base.ts).isoformat(),
+                "confirmed_at": current_ts.isoformat(),
+                "break_type": break_type,
+                "prior_structure": prior_trend,
+                "displacement_atr": round(displacement_atr, 6),
+                "touches": touches,
+                "age_bars": len(bars) - index - 1,
+                "status": status,
+            }
+        )
+    return candidates[-config.max_zones :]
+
+
+def _key_liquidity_levels(
+    bars: Sequence[Bar], config: PriceActionConfig, atr: float | None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build prior completed day/week and completed Asia-session levels.
+
+    Calendar boundaries are explicit and timezone-aware. Asia levels are only
+    published after the configured session has ended.
+    """
+    if not bars:
+        return {}, []
+    zone = ZoneInfo(config.session_timezone)
+    local_bars = [(bar, to_utc(bar.ts).astimezone(zone)) for bar in bars]
+    current_local = local_bars[-1][1]
+    current_date = current_local.date()
+    current_week = current_local.isocalendar()[:2]
+    by_day: dict[Any, list[Bar]] = {}
+    by_week: dict[tuple[int, int], list[Bar]] = {}
+    asia_by_day: dict[Any, list[Bar]] = {}
+    last_local_time_by_day: dict[Any, datetime] = {}
+    for bar, local_ts in local_bars:
+        by_day.setdefault(local_ts.date(), []).append(bar)
+        last_local_time_by_day[local_ts.date()] = local_ts
+        iso = local_ts.isocalendar()
+        by_week.setdefault((iso.year, iso.week), []).append(bar)
+        if config.asia_start_hour < local_ts.hour + local_ts.minute / 60 <= config.asia_end_hour:
+            asia_by_day.setdefault(local_ts.date(), []).append(bar)
+
+    def range_payload(selected: list[Bar] | None, period: str) -> dict[str, Any] | None:
+        if not selected:
+            return None
+        high_bar = max(selected, key=lambda item: float(item.high))
+        low_bar = min(selected, key=lambda item: float(item.low))
+        return {
+            "period": period,
+            "high": float(high_bar.high),
+            "low": float(low_bar.low),
+            "high_at": to_utc(high_bar.ts).isoformat(),
+            "low_at": to_utc(low_bar.ts).isoformat(),
+        }
+
+    prior_days = [day for day in by_day if day < current_date]
+    prior_weeks = [week for week in by_week if week < current_week]
+    previous_day = range_payload(
+        by_day[max(prior_days)] if prior_days else None, str(max(prior_days)) if prior_days else ""
+    )
+    previous_week = range_payload(
+        by_week[max(prior_weeks)] if prior_weeks else None,
+        f"{max(prior_weeks)[0]}-W{max(prior_weeks)[1]:02d}" if prior_weeks else "",
+    )
+
+    asia_dates = [
+        day
+        for day, session_bars in asia_by_day.items()
+        if session_bars
+        and (
+            (config.asia_end_hour == 24 and day < current_date)
+            or last_local_time_by_day[day].hour >= config.asia_end_hour
+        )
+        and (day < current_date or (day == current_date and current_local.hour >= config.asia_end_hour))
+    ]
+    asia_date = max(asia_dates) if asia_dates else None
+    asia = range_payload(
+        asia_by_day.get(asia_date) if asia_date is not None else None, str(asia_date) if asia_date else ""
+    )
+    levels = {
+        "timezone": config.session_timezone,
+        "previous_day": previous_day,
+        "previous_week": previous_week,
+        "asia_session": (
+            {
+                **asia,
+                "session_date": str(asia_date),
+                "start_hour": config.asia_start_hour,
+                "end_hour": config.asia_end_hour,
+                "completed": True,
+            }
+            if asia is not None
+            else None
+        ),
+    }
+
+    current = bars[-1]
+    high, low, close = float(current.high), float(current.low), float(current.close)
+    for group in levels.values():
+        if isinstance(group, dict) and "high" in group and "low" in group:
+            group["signed_distance_to_high"] = close - float(group["high"])
+            group["signed_distance_to_low"] = close - float(group["low"])
+            group["distance_to_high"] = abs(group["signed_distance_to_high"])
+            group["distance_to_low"] = abs(group["signed_distance_to_low"])
+            group["distance_to_high_atr"] = (close - float(group["high"])) / atr if atr and atr > 0 else None
+            group["distance_to_low_atr"] = (close - float(group["low"])) / atr if atr and atr > 0 else None
+    sweeps: list[dict[str, Any]] = []
+    for group_name, group in levels.items():
+        if not isinstance(group, dict) or "high" not in group or "low" not in group:
+            continue
+        for side, level, direction in (
+            ("high", float(group["high"]), "buy_side_liquidity_sweep"),
+            ("low", float(group["low"]), "sell_side_liquidity_sweep"),
+        ):
+            swept = high > level and close < level if side == "high" else low < level and close > level
+            if swept:
+                sweeps.append(
+                    {
+                        "type": direction,
+                        "level": level,
+                        "level_source": group_name,
+                        "at": to_utc(current.ts).isoformat(),
+                        "sweep_distance_atr": (
+                            (high - level) / atr
+                            if side == "high" and atr and atr > 0
+                            else (level - low) / atr
+                            if atr and atr > 0
+                            else None
+                        ),
+                        "reclaim_distance_atr": (
+                            (level - close) / atr
+                            if side == "high" and atr and atr > 0
+                            else (close - level) / atr
+                            if atr and atr > 0
+                            else None
+                        ),
+                        "reclaimed": True,
+                    }
+                )
+    return levels, sweeps
+
+
 def analyze_price_action(
-    bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
+    bars: Sequence[Bar],
+    *,
+    as_of: datetime,
+    config: PriceActionConfig | None = None,
+    timeframe: str | None = None,
 ) -> dict[str, Any]:
     """Build a reproducible snapshot using only closed bars visible at as_of."""
     cfg = config or PriceActionConfig()
@@ -538,25 +866,66 @@ def analyze_price_action(
     swings = _swings(visible, cfg.swing_left, cfg.swing_right)
     structure = _structure(swings)
     atr = _atr(visible, cfg.atr_period)
+    latest_close = float(visible[-1].close)
+    structure["timeframe"] = timeframe
+    structure["distance_to_swing_high"] = (
+        latest_close - float(structure["latest_swing_high"]["price"])
+        if structure["latest_swing_high"] is not None
+        else None
+    )
+    structure["distance_to_swing_low"] = (
+        latest_close - float(structure["latest_swing_low"]["price"])
+        if structure["latest_swing_low"] is not None
+        else None
+    )
+    structure["distance_to_swing_high_atr"] = (
+        structure["distance_to_swing_high"] / atr
+        if atr and structure["distance_to_swing_high"] is not None
+        else None
+    )
+    structure["distance_to_swing_low_atr"] = (
+        structure["distance_to_swing_low"] / atr
+        if atr and structure["distance_to_swing_low"] is not None
+        else None
+    )
+    directional_labels = (
+        {"HH", "HL"}
+        if structure["trend"] == "bullish"
+        else {"LH", "LL"}
+        if structure["trend"] == "bearish"
+        else set()
+    )
+    structure["strength"] = round(
+        min(1.0, sum(swing["label"] in directional_labels for swing in swings) / 6.0), 6
+    )
+    structure["strength_semantics"] = "confirmed_swing_evidence_heuristic_not_probability"
     latest_break = _latest_break(visible, swings, structure["trend"], atr)
     order_block = _order_block(visible, atr, cfg, latest_break)
+    order_blocks = _order_blocks(visible, cfg, swings)
     supply_demand_zones = _supply_demand_zones(visible, swings, cfg, cfg.atr_period, atr)
     candle_patterns, candle_metrics = _candle_patterns(visible, atr)
+    candle_confirmations = _candle_pattern_confirmation(visible, cfg.atr_period)
+    liquidity_levels, key_level_sweeps = _key_liquidity_levels(visible, cfg, atr)
+    liquidity_sweeps = _liquidity_sweeps(visible, cfg.liquidity_lookback, atr) + key_level_sweeps
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
         "as_of": to_utc(as_of).isoformat(),
+        "timeframe": timeframe,
         "bar_count": len(visible),
         "window_start": to_utc(visible[0].ts).isoformat(),
         "last_bar_at": to_utc(visible[-1].ts).isoformat(),
         "structure": structure,
         "latest_break": latest_break,
-        "liquidity_sweeps": _liquidity_sweeps(visible, cfg.liquidity_lookback, atr),
+        "liquidity_sweeps": liquidity_sweeps,
+        "liquidity_levels": liquidity_levels,
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
-        "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones, atr),
+        "fair_value_gaps": _fair_value_gaps(visible, cfg, atr, swings),
         "order_block": order_block,
+        "order_blocks": order_blocks,
         "supply_demand_zones": supply_demand_zones,
         "candle_patterns": candle_patterns,
         "candle_metrics": candle_metrics,
+        "candle_confirmations": candle_confirmations,
         "scoring": {
             "available": False,
             "reason": "feature weights require out-of-sample calibration",

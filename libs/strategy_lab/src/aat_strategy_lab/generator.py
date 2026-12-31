@@ -83,6 +83,8 @@ def validate_params(template: str, params: dict[str, Any]) -> dict[str, Any]:
             + merged["liquidity_weight"]
             + merged["fvg_weight"]
             + merged["order_block_weight"]
+            + merged["supply_demand_weight"]
+            + merged["choch_weight"]
             + merged["candle_weight"]
         )
         if merged["score_threshold"] > max_score:
@@ -573,10 +575,25 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
         previous_close = closes[-2] if len(closes) > 1 else c
         swing_high = st.get("pa_last_swing_high")
         swing_low = st.get("pa_last_swing_low")
+        previous_swing_high = st.get("pa_previous_swing_high")
+        previous_swing_low = st.get("pa_previous_swing_low")
+        structure_trend = "neutral"
+        if previous_swing_high is not None and previous_swing_low is not None:
+            if swing_high > previous_swing_high and swing_low > previous_swing_low:
+                structure_trend = "bullish"
+            elif swing_high < previous_swing_high and swing_low < previous_swing_low:
+                structure_trend = "bearish"
+        st["pa_structure_trend"] = structure_trend
         bullish_break = swing_high is not None and previous_close <= swing_high < c
         bearish_break = swing_low is not None and previous_close >= swing_low > c
+        bullish_choch = bullish_break and structure_trend == "bearish"
+        bearish_choch = bearish_break and structure_trend == "bullish"
+        bullish_bos = bullish_break and not bullish_choch
+        bearish_bos = bearish_break and not bearish_choch
         st["pa_bullish_break"] = bullish_break
         st["pa_bearish_break"] = bearish_break
+        st["pa_bullish_choch"] = bullish_choch
+        st["pa_bearish_choch"] = bearish_choch
 
         lookback = p["liquidity_lookback"]
         bullish_sweep = False
@@ -603,6 +620,41 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
                         "consumed": False,
                     }
                     break
+
+        # Supply/demand is a compact pre-displacement base, distinct from
+        # the single opposing-candle Order Block.
+        if bullish_break or bearish_break:
+            base_start = max(0, len(closes) - 4)
+            base_highs = highs[base_start:-1]
+            base_lows = lows[base_start:-1]
+            if base_highs and base_lows:
+                zone_low = min(base_lows)
+                zone_high = max(base_highs)
+                if zone_high > zone_low and zone_high - zone_low <= 3.0 * atr:
+                    direction = "bullish" if bullish_break else "bearish"
+                    st["pa_bullish_supply_demand" if direction == "bullish" else "pa_bearish_supply_demand"] = {
+                        "low": zone_low,
+                        "high": zone_high,
+                        "index": i,
+                        "consumed": False,
+                    }
+
+        bullish_supply_demand_retest = False
+        bearish_supply_demand_retest = False
+        bull_sd = st.get("pa_bullish_supply_demand")
+        bear_sd = st.get("pa_bearish_supply_demand")
+        if bull_sd is not None and i > bull_sd["index"] and not bull_sd["consumed"]:
+            if c < bull_sd["low"]:
+                st["pa_bullish_supply_demand"] = None
+            elif l <= bull_sd["high"] and h >= bull_sd["low"] and c > (bull_sd["low"] + bull_sd["high"]) / 2.0:
+                bullish_supply_demand_retest = True
+                bull_sd["consumed"] = True
+        if bear_sd is not None and i > bear_sd["index"] and not bear_sd["consumed"]:
+            if c > bear_sd["high"]:
+                st["pa_bearish_supply_demand"] = None
+            elif h >= bear_sd["low"] and l <= bear_sd["high"] and c < (bear_sd["low"] + bear_sd["high"]) / 2.0:
+                bearish_supply_demand_retest = True
+                bear_sd["consumed"] = True
 
         bullish_order_block_retest = False
         bearish_order_block_retest = False
@@ -650,29 +702,57 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
         previous_open = opens[-2] if len(opens) > 1 else previous_close
         bullish_engulf = previous_close < previous_open and c > o and c >= previous_open and o <= previous_close
         bearish_engulf = previous_close > previous_open and c < o and c <= previous_open and o >= previous_close
-        bullish_candle = bullish_pin or bullish_engulf
-        bearish_candle = bearish_pin or bearish_engulf
+        bullish_star = False
+        bearish_star = False
+        if len(closes) >= 3 and len(opens) >= 3:
+            first_open, first_close = opens[-3], closes[-3]
+            middle_open, middle_close = opens[-2], closes[-2]
+            first_body = abs(first_close - first_open)
+            middle_body = abs(middle_close - middle_open)
+            first_midpoint = (first_open + first_close) / 2.0
+            bullish_star = (
+                first_close < first_open
+                and first_body >= 0.5 * atr
+                and middle_body <= 0.5 * first_body
+                and c > o
+                and c >= first_midpoint
+            )
+            bearish_star = (
+                first_close > first_open
+                and first_body >= 0.5 * atr
+                and middle_body <= 0.5 * first_body
+                and c < o
+                and c <= first_midpoint
+            )
+        bullish_candle = bullish_pin or bullish_engulf or bullish_star
+        bearish_candle = bearish_pin or bearish_engulf or bearish_star
 
         long_components = {
-            "structure": p["structure_weight"] if bullish_break else 0.0,
+            "structure": p["structure_weight"] if bullish_bos else 0.0,
+            "choch": p["choch_weight"] if bullish_choch else 0.0,
             "liquidity": p["liquidity_weight"] if bullish_sweep else 0.0,
+            "supply_demand": p["supply_demand_weight"] if bullish_supply_demand_retest else 0.0,
             "fvg": p["fvg_weight"] if bullish_fvg_retest else 0.0,
             "order_block": p["order_block_weight"] if bullish_order_block_retest else 0.0,
             "candle": p["candle_weight"] if bullish_candle else 0.0,
         }
         short_components = {
-            "structure": p["structure_weight"] if bearish_break else 0.0,
+            "structure": p["structure_weight"] if bearish_bos else 0.0,
+            "choch": p["choch_weight"] if bearish_choch else 0.0,
             "liquidity": p["liquidity_weight"] if bearish_sweep else 0.0,
+            "supply_demand": p["supply_demand_weight"] if bearish_supply_demand_retest else 0.0,
             "fvg": p["fvg_weight"] if bearish_fvg_retest else 0.0,
             "order_block": p["order_block_weight"] if bearish_order_block_retest else 0.0,
             "candle": p["candle_weight"] if bearish_candle else 0.0,
         }
         long_score = (
             long_components["structure"] + long_components["liquidity"]
+            + long_components["choch"] + long_components["supply_demand"]
             + long_components["fvg"] + long_components["order_block"] + long_components["candle"]
         )
         short_score = (
             short_components["structure"] + short_components["liquidity"]
+            + short_components["choch"] + short_components["supply_demand"]
             + short_components["fvg"] + short_components["order_block"] + short_components["candle"]
         )
         st["pa_long_score"] = long_score
@@ -688,11 +768,18 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             stop_distance = atr * p["atr_stop"]
             if swing_low is not None and swing_low < c:
                 stop_distance = max(stop_distance, c - swing_low + 0.1 * atr)
+            structural_target = swing_high - c if swing_high is not None and swing_high > c else None
+            minimum_target = stop_distance * p["min_reward_risk"]
+            take_profit_distance = (
+                structural_target
+                if structural_target is not None and structural_target >= minimum_target
+                else max(atr * p["take_profit_atr"], minimum_target)
+            )
             st["pa_last_signal_index"] = i
             return {
                 "direction": "long",
                 "stop_distance": stop_distance,
-                "take_profit_distance": atr * p["take_profit_atr"],
+                "take_profit_distance": take_profit_distance,
                 "rationale_code": "price_action_structure_long",
                 "signal_score": long_score,
                 "score_components": long_components,
@@ -701,11 +788,18 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             stop_distance = atr * p["atr_stop"]
             if swing_high is not None and swing_high > c:
                 stop_distance = max(stop_distance, swing_high - c + 0.1 * atr)
+            structural_target = c - swing_low if swing_low is not None and swing_low < c else None
+            minimum_target = stop_distance * p["min_reward_risk"]
+            take_profit_distance = (
+                structural_target
+                if structural_target is not None and structural_target >= minimum_target
+                else max(atr * p["take_profit_atr"], minimum_target)
+            )
             st["pa_last_signal_index"] = i
             return {
                 "direction": "short",
                 "stop_distance": stop_distance,
-                "take_profit_distance": atr * p["take_profit_atr"],
+                "take_profit_distance": take_profit_distance,
                 "rationale_code": "price_action_structure_short",
                 "signal_score": short_score,
                 "score_components": short_components,

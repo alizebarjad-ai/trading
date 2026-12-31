@@ -65,12 +65,189 @@ def test_price_action_returns_structured_features_only() -> None:
         as_of=bars[-1].ts,
         config=PriceActionConfig(atr_period=5, liquidity_lookback=5),
     )
-    assert result["schema_version"] == "1.2.0"
+    assert result["schema_version"] == "1.3.0"
     assert result["structure"]["trend"] in {"bullish", "bearish", "neutral"}
     assert "latest_break" in result and "liquidity_sweeps" in result
     assert "fair_value_gaps" in result and "supply_demand_zones" in result
     assert "candle_patterns" in result
     assert result["provenance"]["bar_timestamp_semantics"] == "candle_close_time"
+
+
+def test_price_action_detects_morning_and_evening_star_patterns() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    examples = {
+        "morning_star": [
+            (10.0, 10.5, 9.5, 10.0),
+            (12.0, 12.2, 9.8, 10.0),
+            (9.9, 10.1, 9.7, 9.95),
+            (10.0, 12.2, 9.9, 12.1),
+        ],
+        "evening_star": [
+            (10.0, 10.5, 9.5, 10.0),
+            (10.0, 12.2, 9.8, 12.0),
+            (12.1, 12.3, 12.0, 12.05),
+            (12.0, 12.2, 9.8, 9.9),
+        ],
+    }
+    for expected, values in examples.items():
+        bars = [
+            Bar(
+                ts=start + timedelta(hours=index + 1),
+                open=Decimal(str(open_price)),
+                high=Decimal(str(high)),
+                low=Decimal(str(low)),
+                close=Decimal(str(close)),
+                volume=Decimal("100"),
+            )
+            for index, (open_price, high, low, close) in enumerate(values)
+        ]
+        result = analyze_price_action(
+            bars,
+            as_of=bars[-1].ts,
+            config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+        )
+        assert expected in result["candle_patterns"]
+
+
+def test_order_block_lifecycle_is_point_in_time_and_tracks_retests() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (10.0, 10.5, 9.5, 10.0),
+        (10.0, 13.5, 9.8, 13.0),
+        (13.0, 13.2, 10.5, 11.0),
+        (11.0, 11.2, 9.5, 10.0),
+        (10.0, 11.5, 9.8, 11.0),
+        (11.0, 14.5, 10.8, 14.0),
+        (14.0, 14.2, 10.5, 11.0),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    config = PriceActionConfig(
+        swing_left=1,
+        swing_right=1,
+        atr_period=2,
+        displacement_atr_multiple=1.0,
+    )
+    at_break = analyze_price_action(bars, as_of=bars[5].ts, config=config)
+    assert len(at_break["order_blocks"]) == 1
+    assert at_break["order_blocks"][0]["status"] == "active"
+    assert at_break["order_blocks"][0]["touches"] == 0
+    after_retest = analyze_price_action(bars, as_of=bars[6].ts, config=config)
+    assert after_retest["order_blocks"][0]["status"] == "mitigated"
+    assert after_retest["order_blocks"][0]["touches"] == 1
+    assert after_retest["order_blocks"][0]["confirmed_at"] == bars[5].ts.isoformat()
+
+
+def test_price_action_exposes_prior_day_week_and_completed_asia_levels() -> None:
+    start = datetime(2026, 1, 2, tzinfo=UTC)
+    values = [
+        (9.0, 10.0, 8.0, 9.0),
+        (10.0, 12.0, 9.0, 11.0),
+        (10.0, 11.0, 9.0, 10.0),
+        (10.0, 13.0, 8.5, 12.0),
+        (12.0, 14.0, 9.0, 12.5),
+    ]
+    timestamps = [
+        start + timedelta(days=0, hours=7),
+        start + timedelta(days=3, hours=7),
+        start + timedelta(days=4, hours=1),
+        start + timedelta(days=4, hours=7),
+        start + timedelta(days=4, hours=10),
+    ]
+    bars = [
+        Bar(
+            ts=timestamp,
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for timestamp, (open_price, high, low, close) in zip(timestamps, values, strict=True)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            session_timezone="UTC",
+            asia_start_hour=0,
+            asia_end_hour=8,
+        ),
+    )
+    levels = result["liquidity_levels"]
+    assert levels["previous_day"]["period"] == "2026-01-05"
+    assert levels["previous_day"]["high"] == 12.0
+    assert levels["previous_week"]["period"] == "2026-W01"
+    assert levels["previous_week"]["low"] == 8.0
+    assert levels["asia_session"]["session_date"] == "2026-01-06"
+    assert levels["asia_session"]["high"] == 13.0
+    assert levels["asia_session"]["low"] == 8.5
+    assert any(
+        item["level_source"] == "asia_session" and item["type"] == "buy_side_liquidity_sweep"
+        for item in result["liquidity_sweeps"]
+    )
+    before_asia_close = analyze_price_action(
+        bars[:-1],
+        as_of=bars[-2].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            session_timezone="UTC",
+            asia_start_hour=0,
+            asia_end_hour=8,
+        ),
+    )
+    assert before_asia_close["liquidity_levels"]["asia_session"] is None
+
+
+def test_price_action_confirms_directional_candle_pattern_on_next_close() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (10.0, 10.4, 9.6, 10.0),
+        (10.0, 10.5, 9.5, 10.1),
+        (10.1, 10.4, 9.7, 10.0),
+        (10.0, 10.5, 8.0, 10.2),
+        (10.2, 11.2, 10.1, 11.0),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+        timeframe="1h",
+    )
+    assert result["timeframe"] == "1h"
+    assert result["structure"]["timeframe"] == "1h"
+    assert result["structure"]["distance_to_swing_high"] is not None
+    assert result["structure"]["distance_to_swing_low"] is not None
+    assert result["structure"]["strength_semantics"] == "confirmed_swing_evidence_heuristic_not_probability"
+    confirmation = next(item for item in result["candle_confirmations"] if item["direction"] == "bullish")
+    assert "bullish_pin_bar" in confirmation["patterns"]
+    assert confirmation["pattern_at"] == bars[-2].ts.isoformat()
+    assert confirmation["confirmed_at"] == bars[-1].ts.isoformat()
 
 
 def test_price_action_rejects_invalid_ohlc() -> None:
@@ -142,6 +319,47 @@ def test_fair_value_gap_tracks_fill_ratio_touches_and_age() -> None:
     assert zone["touches"] >= 1
     assert zone["age_bars"] == 3
     assert zone["size_atr"] > 0
+    assert "displacement_atr" in zone
+    assert "displacement_confirmed" in zone
+    assert "associated_break" in zone
+    assert "prior_structure" in zone
+
+
+def test_fvg_associates_displacement_confirmed_bos_without_lookahead() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (9.0, 10.0, 8.0, 9.0),
+        (9.0, 12.0, 8.8, 11.0),
+        (11.0, 11.5, 9.5, 10.5),
+        (10.5, 14.0, 10.5, 13.0),
+        (13.0, 14.0, 12.5, 13.5),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            displacement_atr_multiple=0.5,
+        ),
+    )
+    gap = next(zone for zone in result["fair_value_gaps"] if zone["created_at"] == bars[4].ts.isoformat())
+    assert gap["type"] == "bullish_fvg"
+    assert gap["displacement_confirmed"] is True
+    assert gap["associated_break"] == "bullish_bos"
+    assert gap["prior_structure"] == "neutral"
 
 
 def test_price_action_exposes_candle_metrics_and_uncalibrated_score_state() -> None:

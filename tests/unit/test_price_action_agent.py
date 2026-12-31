@@ -9,9 +9,15 @@ from aat_intel.agents.price_action import PriceActionAgent
 
 
 class FakeGateway:
-    def __init__(self, bars: list[Bar], higher_bars: list[Bar] | None = None) -> None:
+    def __init__(
+        self,
+        bars: list[Bar],
+        higher_bars: list[Bar] | None = None,
+        daily_bars: list[Bar] | None = None,
+    ) -> None:
         self.bars = bars
         self.higher_bars = higher_bars or []
+        self.daily_bars = daily_bars or []
 
     def get_bars(
         self,
@@ -22,7 +28,15 @@ class FakeGateway:
         start: datetime | None = None,
         end: datetime | None = None,
     ) -> list[Bar]:
-        source = self.bars if timeframe == "1h" else self.higher_bars if timeframe == "4h" else []
+        source = (
+            self.bars
+            if timeframe == "1h"
+            else self.higher_bars
+            if timeframe == "4h"
+            else self.daily_bars
+            if timeframe == "1d"
+            else []
+        )
         return [
             bar
             for bar in source
@@ -62,7 +76,7 @@ def test_price_action_agent_emits_causal_features_not_trade_signal() -> None:
     message = PriceActionAgent()(_context())
     assert message.agent is AgentName.PRICE_ACTION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "price_action_engine:1.3.0"
+    assert message.model_ref == "price_action_engine:1.4.0"
     assert message.payload["directional_vote_input"] is False
     assert message.payload["confidence_semantics"] == "feature_completeness_only"
     assert message.payload["provenance"]["future_bars_excluded"] is True
@@ -103,25 +117,50 @@ def test_price_action_agent_reports_causal_higher_timeframe_context() -> None:
             )
         )
         previous = close
+    daily_bars: list[Bar] = []
+    daily_previous = 100.0
+    daily_start = as_of - timedelta(days=79)
+    for index in range(80):
+        daily_close = 100.0 + index * 0.4
+        daily_bars.append(
+            Bar(
+                ts=daily_start + timedelta(days=index),
+                open=Decimal(str(daily_previous)),
+                high=Decimal(str(max(daily_previous, daily_close) + 0.6)),
+                low=Decimal(str(min(daily_previous, daily_close) - 0.6)),
+                close=Decimal(str(daily_close)),
+                volume=Decimal("1000"),
+            )
+        )
+        daily_previous = daily_close
     ctx = AgentContext(
         graph_run_id=ctx.graph_run_id,
         instrument_id=ctx.instrument_id,
         timeframe=ctx.timeframe,
         as_of=ctx.as_of,
         stale_bars=ctx.stale_bars,
-        gateway=FakeGateway(ctx.gateway.bars, higher_bars),  # type: ignore[union-attr,arg-type]
+        gateway=FakeGateway(ctx.gateway.bars, higher_bars, daily_bars),  # type: ignore[union-attr,arg-type]
         symbol=ctx.symbol,
         asset_class=ctx.asset_class,
     )
     message = PriceActionAgent()(ctx)
+    intermediate = message.payload["intermediate_timeframe_context"]
     higher = message.payload["higher_timeframe_context"]
+    assert intermediate["available"] is True
+    assert intermediate["timeframe"] == "4h"
+    assert intermediate["last_bar_at"] == as_of.isoformat()
     assert higher["available"] is True
-    assert higher["timeframe"] == "4h"
+    assert higher["timeframe"] == "1d"
     assert higher["last_bar_at"] == as_of.isoformat()
-    assert "liquidity_sweeps" in higher
-    assert "fair_value_gaps" in higher
-    assert "order_block" in higher
-    assert "supply_demand_zones" in higher
-    assert all(item["confirmed_at"] <= as_of.isoformat() for item in higher["supply_demand_zones"])
-    assert higher["directional_vote_input"] is False
+    for context in (intermediate, higher):
+        assert "liquidity_sweeps" in context
+        assert "liquidity_levels" in context
+        assert "fair_value_gaps" in context
+        assert "order_block" in context
+        assert "order_blocks" in context
+        assert "supply_demand_zones" in context
+        assert all(item["confirmed_at"] <= as_of.isoformat() for item in context["supply_demand_zones"])
+        assert context["directional_vote_input"] is False
     assert message.payload["directional_vote_input"] is False
+    assert message.payload["multi_timeframe_alignment"] in {"aligned", "conflict", "undetermined"}
+    assert message.model_ref == "price_action_engine:1.4.0"
