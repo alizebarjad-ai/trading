@@ -319,6 +319,10 @@ def test_fair_value_gap_tracks_fill_ratio_touches_and_age() -> None:
     assert zone["touches"] >= 1
     assert zone["age_bars"] == 3
     assert zone["size_atr"] > 0
+    assert "displacement_atr" in zone
+    assert "displacement_confirmed" in zone
+    assert "associated_break" in zone
+    assert "prior_structure" in zone
 
 
 def test_price_action_exposes_candle_metrics_and_uncalibrated_score_state() -> None:
