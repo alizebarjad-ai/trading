@@ -427,17 +427,19 @@ def test_event_impact_learning_stores_stats_and_gateway_reads_them(engine: Engin
             conn.execute(
                 text(
                     "INSERT INTO intel.news_analysis (news_id, importance, instruments, topics, event_class, "
-                    "sentiment, impact_horizon, contradictions, model_ref) "
+                    "sentiment, impact_horizon, contradictions, model_ref, created_at) "
                     "VALUES (:id, 0.8, ARRAY['AAPL'], ARRAY['earnings'], 'earnings', 0.5, 'days', "
-                    "'{}'::uuid[], 'test') ON CONFLICT (news_id) DO NOTHING"
+                    "'{}'::uuid[], 'test', :pub) ON CONFLICT (news_id) DO NOTHING"
                 ),
-                {"id": news_id},
+                {"id": news_id, "pub": published},
             )
     result = compute_event_impact(engine, now=NOW)
     assert result["stored"] >= 3
     gw = DataGateway(engine)
     for horizon in ("1h", "1d", "5d"):
-        impact = gw.get_event_impact(event_class="earnings", instrument_id=aapl_id, horizon=horizon)
+        impact = gw.get_event_impact(
+            event_class="earnings", instrument_id=aapl_id, horizon=horizon, as_of=NOW
+        )
         assert impact is not None, horizon
         assert impact.sample_size == 40  # cleaned state: exactly the 40 inserted events
         assert impact.mean_return > 0
@@ -450,6 +452,29 @@ def test_event_impact_learning_stores_stats_and_gateway_reads_them(engine: Engin
             {"i": aapl_id},
         ).scalar_one()
     assert rows >= 3
+
+    # Snapshot writes are idempotent for the same computation cutoff.
+    repeated = compute_event_impact(engine, now=NOW)
+    assert repeated["stored"] == 0
+
+    # A historical decision cannot see snapshots computed later.
+    assert (
+        gw.get_event_impact(
+            event_class="earnings", instrument_id=aapl_id, horizon="1d", as_of=NOW - timedelta(days=1)
+        )
+        is None
+    )
+
+    # Recompute at an earlier cutoff: forward horizons without a fully observed exit are excluded.
+    historical_cutoff = NOW - timedelta(days=4)
+    historical = compute_event_impact(engine, now=historical_cutoff)
+    assert historical["stored"] >= 2
+    assert (
+        gw.get_event_impact(
+            event_class="earnings", instrument_id=aapl_id, horizon="5d", as_of=historical_cutoff
+        )
+        is None
+    )
 
     # With a high min_sample the job stores nothing (sample_size < threshold).
     strict = compute_event_impact(engine, now=NOW, min_sample=1000)

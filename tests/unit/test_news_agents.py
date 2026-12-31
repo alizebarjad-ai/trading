@@ -90,8 +90,13 @@ class FakeGateway:
         ]
         return sorted(out, key=lambda n: n.published_at, reverse=True)[:limit]
 
-    def get_event_impact(self, *, event_class: str, instrument_id: str, horizon: str) -> EventImpact | None:
-        return self.impacts.get((event_class, horizon))
+    def get_event_impact(
+        self, *, event_class: str, instrument_id: str, horizon: str, as_of: datetime
+    ) -> EventImpact | None:
+        impact = self.impacts.get((event_class, horizon))
+        if impact is not None and impact.computed_at is not None and impact.computed_at > as_of:
+            return None
+        return impact
 
 
 def _ctx(gateway: Any, *, symbol: str | None = "AAPL", as_of: datetime = AS_OF) -> AgentContext:

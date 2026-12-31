@@ -69,6 +69,7 @@ class NewsAgent:
                 event_class=rec.event_class or "general",
                 instrument_id=str(ctx.instrument_id),
                 horizon=HORIZON_TO_IMPACT[horizon],
+                as_of=ctx.as_of,
             )
             analog = None
             if impact is not None and impact.sample_size >= MIN_SAMPLE:
