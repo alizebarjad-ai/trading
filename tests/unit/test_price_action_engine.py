@@ -73,6 +73,80 @@ def test_price_action_returns_structured_features_only() -> None:
     assert result["provenance"]["bar_timestamp_semantics"] == "candle_close_time"
 
 
+def test_price_action_detects_morning_and_evening_star_patterns() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    examples = {
+        "morning_star": [
+            (10.0, 10.5, 9.5, 10.0),
+            (12.0, 12.2, 9.8, 10.0),
+            (9.9, 10.1, 9.7, 9.95),
+            (10.0, 12.2, 9.9, 12.1),
+        ],
+        "evening_star": [
+            (10.0, 10.5, 9.5, 10.0),
+            (10.0, 12.2, 9.8, 12.0),
+            (12.1, 12.3, 12.0, 12.05),
+            (12.0, 12.2, 9.8, 9.9),
+        ],
+    }
+    for expected, values in examples.items():
+        bars = [
+            Bar(
+                ts=start + timedelta(hours=index + 1),
+                open=Decimal(str(open_price)),
+                high=Decimal(str(high)),
+                low=Decimal(str(low)),
+                close=Decimal(str(close)),
+                volume=Decimal("100"),
+            )
+            for index, (open_price, high, low, close) in enumerate(values)
+        ]
+        result = analyze_price_action(
+            bars,
+            as_of=bars[-1].ts,
+            config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+        )
+        assert expected in result["candle_patterns"]
+
+
+def test_order_block_lifecycle_is_point_in_time_and_tracks_retests() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (10.0, 10.5, 9.5, 10.0),
+        (10.0, 13.5, 9.8, 13.0),
+        (13.0, 13.2, 10.5, 11.0),
+        (11.0, 11.2, 9.5, 10.0),
+        (10.0, 11.5, 9.8, 11.0),
+        (11.0, 14.5, 10.8, 14.0),
+        (14.0, 14.2, 10.5, 11.0),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    config = PriceActionConfig(
+        swing_left=1,
+        swing_right=1,
+        atr_period=2,
+        displacement_atr_multiple=1.0,
+    )
+    at_break = analyze_price_action(bars, as_of=bars[5].ts, config=config)
+    assert len(at_break["order_blocks"]) == 1
+    assert at_break["order_blocks"][0]["status"] == "active"
+    assert at_break["order_blocks"][0]["touches"] == 0
+    after_retest = analyze_price_action(bars, as_of=bars[6].ts, config=config)
+    assert after_retest["order_blocks"][0]["status"] == "mitigated"
+    assert after_retest["order_blocks"][0]["touches"] == 1
+    assert after_retest["order_blocks"][0]["confirmed_at"] == bars[5].ts.isoformat()
+
+
 def test_price_action_rejects_invalid_ohlc() -> None:
     bars = _bars([10 + i for i in range(20)])
     last = bars[-1]
