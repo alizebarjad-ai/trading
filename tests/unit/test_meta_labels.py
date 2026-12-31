@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-
 from aat_ml.meta_labels import MetaLabelError, MetaOutcomePolicy, build_meta_outcome_label
 
 
