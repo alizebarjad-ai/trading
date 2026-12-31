@@ -85,20 +85,23 @@ def _validate_partition(
     selected_flags = [*train_flags, *calibration_flags, *test_flags]
     selected_evidence = [*train_evidence, *calibration_evidence, *test_evidence]
     timestamps = [row.timestamp for row in selected_rows]
-    if any(value is None for value in timestamps) or any(
-        current <= previous for previous, current in zip(timestamps, timestamps[1:])
+    if any(value is None for value in timestamps):
+        raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} contains a row without a timestamp")
+    ordered_timestamps = [value for value in timestamps if value is not None]
+    if any(
+        current <= previous for previous, current in zip(ordered_timestamps, ordered_timestamps[1:])
     ):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} rows are not strictly chronological")
     if not all(selected_flags):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} contains non-OOF rows")
-    if timestamps[0] != fold.training_data_start or timestamps[len(train_rows) - 1] != fold.training_data_end:
+    if ordered_timestamps[0] != fold.training_data_start or ordered_timestamps[len(train_rows) - 1] != fold.training_data_end:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} training timestamps do not match its plan")
-    if timestamps[len(train_rows)] != fold.calibration_start:
+    if ordered_timestamps[len(train_rows)] != fold.calibration_start:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} calibration start does not match its plan")
     calibration_end_index = len(train_rows) + len(calibration_rows) - 1
-    if timestamps[calibration_end_index] != fold.calibration_end:
+    if ordered_timestamps[calibration_end_index] != fold.calibration_end:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} calibration end does not match its plan")
-    if timestamps[calibration_end_index + 1] != fold.test_start or timestamps[-1] != fold.test_end:
+    if ordered_timestamps[calibration_end_index + 1] != fold.test_start or ordered_timestamps[-1] != fold.test_end:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} test timestamps do not match its plan")
 
     train_label_end = max(row.label_end_at for row in train_rows if row.label_end_at is not None)
