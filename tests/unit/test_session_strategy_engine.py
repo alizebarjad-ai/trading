@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
@@ -42,8 +43,8 @@ def _history(
     return rows
 
 
-def _signals(result: dict[str, object]) -> dict[str, dict[str, object]]:
-    return {str(signal["pattern"]): signal for signal in result["signals"]}  # type: ignore[index]
+def _signals(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {str(signal["pattern"]): signal for signal in result["signals"]}
 
 
 def test_asia_range_breakout_uses_completed_tokyo_range_and_real_adr() -> None:
