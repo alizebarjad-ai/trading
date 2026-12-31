@@ -11,6 +11,7 @@ Brier, accuracy, log-loss, reliability bins and a climatology baseline.
 
 from __future__ import annotations
 
+import json
 import pickle
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,7 +20,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 from aat_data.canonical import Bar, bars_data_version
-from lightgbm import LGBMClassifier
+from lightgbm import Booster, LGBMClassifier
 from sklearn.isotonic import IsotonicRegression  # type: ignore[import-untyped]
 
 from aat_ml.features import FEATURE_COLUMNS, feature_frame
@@ -371,6 +372,79 @@ class TrainedDirectionFold:
     prediction_end: datetime
 
 
+class NativeDirectionBooster:
+    """Small sklearn-compatible view over a portable native LightGBM Booster."""
+
+    def __init__(self, model_text: str, classes: list[int]) -> None:
+        self.booster = Booster(model_str=model_text)
+        self.classes_ = np.asarray(classes, dtype=int)
+
+    def predict_proba(self, features: np.ndarray) -> np.ndarray:
+        raw = np.asarray(self.booster.predict(features), dtype=float)
+        if raw.ndim == 1:
+            raw = raw.reshape(-1, N_CLASSES)
+        return raw[:, self.classes_]
+
+
+def _serialize_direction_fold_artifact(
+    model: Any,
+    *,
+    present: list[int],
+    metadata: dict[str, Any],
+) -> bytes:
+    if isinstance(model, ConstantModel):
+        payload = {
+            "format": "aat-direction-fold",
+            "version": 1,
+            "model_kind": "constant",
+            "constant_class": int(present[0]),
+            "classes_present": present,
+            "oof_fold": metadata,
+        }
+    else:
+        booster = getattr(model, "booster_", None)
+        if booster is None or not callable(getattr(booster, "model_to_string", None)):
+            raise ValueError("direction fold model does not expose a native LightGBM Booster")
+        payload = {
+            "format": "aat-direction-fold",
+            "version": 1,
+            "model_kind": "lightgbm_native",
+            "model_text": booster.model_to_string(),
+            "classes_present": present,
+            "oof_fold": metadata,
+        }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _load_direction_fold_artifact(artifact: bytes) -> dict[str, Any]:
+    try:
+        payload = json.loads(artifact)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("direction fold artifact is not valid portable JSON") from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("format") != "aat-direction-fold"
+        or payload.get("version") != 1
+        or not isinstance(payload.get("oof_fold"), dict)
+        or not isinstance(payload.get("classes_present"), list)
+    ):
+        raise ValueError("unsupported direction fold artifact format")
+    classes = payload["classes_present"]
+    if not classes or any(type(value) is not int or value < 0 or value >= N_CLASSES for value in classes):
+        raise ValueError("direction fold artifact has invalid class metadata")
+    kind = payload.get("model_kind")
+    if kind == "constant":
+        constant_class = payload.get("constant_class")
+        if type(constant_class) is not int or constant_class not in range(N_CLASSES):
+            raise ValueError("direction fold artifact has an invalid constant class")
+        model: Any = ConstantModel(constant_class)
+    elif kind == "lightgbm_native":
+        model = NativeDirectionBooster(str(payload["model_text"]), classes)
+    else:
+        raise ValueError("direction fold artifact has an unsupported model kind")
+    return {"model": model, "classes_present": classes, "oof_fold": payload["oof_fold"]}
+
+
 def train_direction_fold_model(
     bars: list[Bar],
     fold: Any,
@@ -418,12 +492,7 @@ def train_direction_fold_model(
         "prediction_start": prepared.prediction_start.isoformat(),
         "prediction_end": prepared.prediction_end.isoformat(),
     }
-    artifact = {
-        "model": model,
-        "calibrators": [IdentityCalibrator() for _ in range(N_CLASSES)],
-        "classes_present": present,
-        "oof_fold": metadata,
-    }
+    artifact = _serialize_direction_fold_artifact(model, present=present, metadata=metadata)
     model_ref = f"lgbm:multiclass:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}"
     params: dict[str, Any] = {
         "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
@@ -438,7 +507,7 @@ def train_direction_fold_model(
         "data_version": prepared.data_version,
     }
     return TrainedDirectionFold(
-        model_bytes=pickle.dumps(artifact),
+        model_bytes=artifact,
         model_ref=model_ref,
         params=params,
         fold_id=prepared.fold_id,
@@ -457,14 +526,14 @@ def predict_direction_fold(
     prepared: Any,
 ) -> list[tuple[datetime, dict[str, float]]]:
     """Generate aligned, fold-scoped probabilities for the planned prediction rows."""
-    data = pickle.loads(artifact)
+    data = _load_direction_fold_artifact(artifact)
     metadata = data.get("oof_fold")
     if not isinstance(metadata, dict):
         raise ValueError("direction artifact is missing OOF fold metadata")
     if metadata.get("fold_id") != prepared.fold_id or metadata.get("data_version") != prepared.data_version:
         raise ValueError("direction artifact does not match the prepared fold dataset")
     raw = _raw_full(data["model"], prepared.prediction_features)
-    probabilities = _calibrated(raw, data["calibrators"])
+    probabilities = raw
     results: list[tuple[datetime, dict[str, float]]] = []
     for timestamp, row in zip(prepared.prediction_timestamps, probabilities, strict=True):
         values = {label: max(0.0, float(row[index])) for index, label in enumerate(LABELS)}

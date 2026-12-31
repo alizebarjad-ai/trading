@@ -11,6 +11,7 @@ stored in `ml.models`; live inference returns normalised probabilities.
 
 from __future__ import annotations
 
+import json
 import pickle
 from dataclasses import dataclass
 from datetime import datetime
@@ -146,6 +147,111 @@ class TrainedRegimeFold:
     prediction_end: datetime
 
 
+class _PortableScaler:
+    def __init__(self, mean: np.ndarray, scale: np.ndarray) -> None:
+        self.mean_: np.ndarray = mean
+        self.scale_: np.ndarray = scale
+
+    def transform(self, values: np.ndarray) -> np.ndarray:
+        return np.asarray((values - self.mean_) / self.scale_, dtype=float)
+
+
+class _PortableGaussianHMM:
+    """Minimal Gaussian-diagonal HMM view needed by the causal forward filter."""
+
+    def __init__(
+        self, startprob: np.ndarray, transmat: np.ndarray, means: np.ndarray, variances: np.ndarray
+    ) -> None:
+        self.startprob_: np.ndarray = startprob
+        self.transmat_: np.ndarray = transmat
+        self.means_: np.ndarray = means
+        self.variances: np.ndarray = variances
+
+    def _compute_log_likelihood(self, observations: np.ndarray) -> np.ndarray:
+        diff: np.ndarray = observations[:, None, :] - self.means_[None, :, :]
+        log_likelihood: np.ndarray = -0.5 * (
+            self.means_.shape[1] * np.log(2.0 * np.pi)
+            + np.log(self.variances).sum(axis=1)[None, :]
+            + (diff**2 / self.variances[None, :, :]).sum(axis=2)
+        )
+        return np.asarray(log_likelihood, dtype=float)
+
+
+def _serialize_regime_fold_artifact(
+    *,
+    scaler: Any,
+    hmm: Any,
+    state_to_regime: dict[int, str],
+    metadata: dict[str, Any],
+) -> bytes:
+    covars = np.asarray(hmm.covars_, dtype=float)
+    variances = np.diagonal(covars, axis1=1, axis2=2) if covars.ndim == 3 else covars
+    payload = {
+        "format": "aat-regime-fold",
+        "version": 1,
+        "scaler_mean": np.asarray(scaler.mean_, dtype=float).tolist(),
+        "scaler_scale": np.asarray(scaler.scale_, dtype=float).tolist(),
+        "startprob": np.asarray(hmm.startprob_, dtype=float).tolist(),
+        "transmat": np.asarray(hmm.transmat_, dtype=float).tolist(),
+        "means": np.asarray(hmm.means_, dtype=float).tolist(),
+        "variances": variances.tolist(),
+        "state_to_regime": {str(key): value for key, value in state_to_regime.items()},
+        "oof_fold": metadata,
+    }
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _load_regime_fold_artifact(artifact: bytes) -> dict[str, Any]:
+    try:
+        payload = json.loads(artifact)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("regime fold artifact is not valid portable JSON") from exc
+    if (
+        not isinstance(payload, dict)
+        or payload.get("format") != "aat-regime-fold"
+        or payload.get("version") != 1
+        or not isinstance(payload.get("oof_fold"), dict)
+        or not isinstance(payload.get("state_to_regime"), dict)
+    ):
+        raise ValueError("unsupported regime fold artifact format")
+    try:
+        mean = np.asarray(payload["scaler_mean"], dtype=float)
+        scale = np.asarray(payload["scaler_scale"], dtype=float)
+        startprob = np.asarray(payload["startprob"], dtype=float)
+        transmat = np.asarray(payload["transmat"], dtype=float)
+        means = np.asarray(payload["means"], dtype=float)
+        variances = np.asarray(payload["variances"], dtype=float)
+        state_to_regime = {int(key): str(value) for key, value in payload["state_to_regime"].items()}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("regime fold artifact contains invalid numeric parameters") from exc
+    n_states = len(startprob)
+    n_features = len(mean)
+    if (
+        n_states != N_STATES
+        or n_features != len(REGIME_FEATURES)
+        or scale.shape != mean.shape
+        or transmat.shape != (n_states, n_states)
+        or means.shape != (n_states, n_features)
+        or variances.shape != (n_states, n_features)
+        or set(state_to_regime) != set(range(n_states))
+        or set(state_to_regime.values()) != set(REGIME_ORDER)
+        or not all(np.isfinite(array).all() for array in (mean, scale, startprob, transmat, means, variances))
+        or np.any(scale <= 0)
+        or np.any(variances <= 0)
+        or np.any(startprob < 0)
+        or np.any(transmat < 0)
+    ):
+        raise ValueError("regime fold artifact parameters failed shape or numeric validation")
+    if abs(float(startprob.sum()) - 1.0) > 1e-5 or not np.allclose(transmat.sum(axis=1), 1.0, atol=1e-5):
+        raise ValueError("regime fold artifact probabilities are not normalized")
+    return {
+        "scaler": _PortableScaler(mean, scale),
+        "hmm": _PortableGaussianHMM(startprob, transmat, means, variances),
+        "state_to_regime": state_to_regime,
+        "oof_fold": payload["oof_fold"],
+    }
+
+
 def train_regime_fold_model(
     bars: list[Bar],
     fold: Any,
@@ -197,12 +303,12 @@ def train_regime_fold_model(
         "prediction_start": prepared.prediction_start.isoformat(),
         "prediction_end": prepared.prediction_end.isoformat(),
     }
-    artifact = {
-        "scaler": scaler,
-        "hmm": hmm,
-        "state_to_regime": state_to_regime,
-        "oof_fold": metadata,
-    }
+    artifact = _serialize_regime_fold_artifact(
+        scaler=scaler,
+        hmm=hmm,
+        state_to_regime=state_to_regime,
+        metadata=metadata,
+    )
     model_ref = f"hmm:gaussian:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}"
     params: dict[str, Any] = {
         "n_states": n_states,
@@ -215,7 +321,7 @@ def train_regime_fold_model(
         "data_version": prepared.data_version,
     }
     return TrainedRegimeFold(
-        model_bytes=pickle.dumps(artifact),
+        model_bytes=artifact,
         model_ref=model_ref,
         params=params,
         fold_id=prepared.fold_id,
@@ -265,7 +371,7 @@ def predict_regime_fold(
     prepared: Any,
 ) -> list[tuple[datetime, dict[str, float]]]:
     """Produce causal, timestamp-aligned regime probabilities for one OOF window."""
-    data = pickle.loads(artifact)
+    data = _load_regime_fold_artifact(artifact)
     metadata = data.get("oof_fold")
     if not isinstance(metadata, dict):
         raise ValueError("regime artifact is missing OOF fold metadata")
