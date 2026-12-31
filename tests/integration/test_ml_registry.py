@@ -239,6 +239,7 @@ def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: En
             },
         )
 
+    record_id: str | None = None
     try:
         artifact = b"immutable-fold-model-artifact"
         record = save_oof_fold_model(
@@ -252,6 +253,7 @@ def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: En
             timeframe="1h",
             params={"seed": 42},
         )
+        record_id = record.model_id
         assert record.active is False
         assert record.purpose == "oof_fold_base_model"
         assert record.training_data_start == fold.training_data_start
@@ -276,7 +278,8 @@ def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: En
             load_oof_fold_model(engine, model_id=record.model_id)
     finally:
         with engine.begin() as conn:
-            conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": record.model_id})
+            if record_id is not None:
+                conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": record_id})
             conn.execute(text("DELETE FROM intel.graph_runs WHERE graph_run_id = :id"), {"id": run_id})
 
 
