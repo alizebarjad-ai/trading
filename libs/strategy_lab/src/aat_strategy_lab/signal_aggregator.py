@@ -114,9 +114,17 @@ def _validate_signal(signal: StrategySignal) -> None:
     _unit_interval(signal.confidence, "confidence")
     _unit_interval(signal.signal_strength, "signal_strength")
     _unit_interval(signal.model_agreement, "model_agreement")
-    if not isinstance(signal.stop_distance, Decimal) or not signal.stop_distance.is_finite() or signal.stop_distance <= 0:
+    if (
+        not isinstance(signal.stop_distance, Decimal)
+        or not signal.stop_distance.is_finite()
+        or signal.stop_distance <= 0
+    ):
         raise ValueError("stop_distance must be a finite positive Decimal")
-    if not isinstance(signal.take_profit_distance, Decimal) or not signal.take_profit_distance.is_finite() or signal.take_profit_distance <= 0:
+    if (
+        not isinstance(signal.take_profit_distance, Decimal)
+        or not signal.take_profit_distance.is_finite()
+        or signal.take_profit_distance <= 0
+    ):
         raise ValueError("take_profit_distance must be a finite positive Decimal")
     if not isinstance(signal.expected_value, Decimal) or not signal.expected_value.is_finite():
         raise ValueError("expected_value must be a finite Decimal")
