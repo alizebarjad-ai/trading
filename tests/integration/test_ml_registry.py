@@ -236,7 +236,6 @@ def test_train_symbol_end_to_end(engine: Engine) -> None:
     assert active_count == 0
 
 
-
 def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine) -> None:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     rows: list[MetaFeatureRow] = []
