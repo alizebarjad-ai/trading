@@ -14,6 +14,7 @@ import pytest
 from aat_api.main import create_app
 from aat_api.repository import SqlCommandCenterRepository
 from aat_api.settings import Settings
+from aat_data.gateway import DataGateway
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -139,6 +140,51 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "trading.positions",
         "ops.reconciliation_issues",
     } <= tables
+
+
+def test_spread_source_provenance_round_trips_through_gateway(engine: Engine) -> None:
+    instrument_id = str(uuid4())
+    symbol = f"TEST-SPREAD-{uuid4().hex[:8]}"
+    observed_at = datetime.now(UTC)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.instruments "
+                "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                "contract_size, tick_size, lot_step, min_notional, tradable, venue_symbol) "
+                "VALUES (:id, :symbol, 'forex', 'forexer', 'EUR', 'USD', "
+                "100000, 0.00001, 0.01, 0, FALSE, :venue_symbol)"
+            ),
+            {"id": instrument_id, "symbol": symbol, "venue_symbol": symbol},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.spreads "
+                "(instrument_id, ts, bid, ask, spread_bps, received_at, source, version) "
+                "VALUES (:id, :ts, 1.1, 1.1002, 1.818, :received, 'forexer_mt5_ticks', 1)"
+            ),
+            {"id": instrument_id, "ts": observed_at, "received": observed_at},
+        )
+
+    try:
+        spread = DataGateway(engine).get_spread(
+            instrument_id=instrument_id,
+            as_of=observed_at,
+        )
+        assert spread is not None
+        assert spread.source == "forexer_mt5_ticks"
+        assert spread.version == 1
+        assert spread.instrument_id == instrument_id
+        assert spread.ts == observed_at
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM market_data.spreads WHERE instrument_id = :id"), {"id": instrument_id}
+            )
+            conn.execute(
+                text("DELETE FROM market_data.instruments WHERE instrument_id = :id"),
+                {"id": instrument_id},
+            )
 
 
 def test_gold_asset_class_is_accepted_by_database(engine: Engine) -> None:
