@@ -172,7 +172,11 @@ def _validate_price_ref(
     observed_at = _reference_timestamp(ref, key, "observed_at")
     received_at = _reference_timestamp(ref, key, "received_at")
     _aware(expected_observation_at, f"{key}.expected_observation_at")
-    if observed_at != expected_observation_at or observed_at > received_at or received_at > expected_observation_at:
+    if (
+        observed_at != expected_observation_at
+        or observed_at > received_at
+        or received_at > expected_observation_at
+    ):
         raise MetaLabelError(f"{key} price reference is stale or was not available at its observation time")
     ref_value = _finite_decimal(ref["value"], f"{key}.value")
     if ref_value != expected_value:
