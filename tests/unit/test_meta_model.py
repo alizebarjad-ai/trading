@@ -112,7 +112,8 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
     bad = list(rows)
     row = bad[0]
     bad[0] = MetaFeatureRow(
-        base_predictions={"technical": float("nan"), "direction": 0.5},
+        base_predictions={"technical": float("nan"), "regime": 0.6, "direction": 0.5},
+        base_confidences={"technical": 0.8, "regime": 0.7, "direction": 0.75},
         timestamp=row.timestamp,
         label_end_at=row.label_end_at,
         liquidity=0.5,
