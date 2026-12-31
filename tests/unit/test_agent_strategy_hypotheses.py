@@ -9,7 +9,6 @@ from aat_core.contracts.agent import AgentMessage, EvidenceRef, InputRefs
 from aat_strategy_lab.agent_hypotheses import generate_agent_hypotheses
 from aat_strategy_lab.alpha_discovery import compose_candidate
 
-
 AS_OF = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 RUN_ID = uuid4()
 
