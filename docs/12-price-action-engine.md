@@ -15,7 +15,7 @@ The first implementation emits:
 - Equal-high and equal-low clusters.
 - Three-candle fair-value gaps with open, mitigated, or filled state.
 - Displacement-confirmed order-block candidates and supply/demand zones.
-- Doji, pin-bar, engulfing, and inside-bar patterns.
+- Doji, pin-bar, engulfing, inside-bar, outside-bar, rejection, momentum, morning-star and evening-star patterns.
 - ATR and explicit data provenance.
 
 ## Causality and data contract
@@ -36,7 +36,7 @@ The agent confidence field measures feature completeness only. It is not a direc
 
 ## Deliberate limitations
 
-This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Cross-timeframe zone scoring and calibrated confluence weights remain deferred until out-of-sample validation. The strategy template now detects a close-confirmed structure break, identifies the nearest opposing candle as an order-block candidate, tracks invalidation, and permits one later confirmed retest as a separately weighted entry component. No volume-profile or synthetic liquidity proxy is used. Instrument-specific thresholds remain configurable work for later calibration. No profitability claim is made.
+This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Cross-timeframe zone scoring and calibrated confluence weights remain deferred until out-of-sample validation. The strategy template now detects a close-confirmed structure break, identifies the nearest opposing candle as an order-block candidate, tracks invalidation, and permits one later confirmed retest as a separately weighted entry component. The feature engine also returns a bounded collection of displacement-confirmed order blocks with active, mitigated or invalidated lifecycle state, evaluated only through the requested as-of time. No volume-profile or synthetic liquidity proxy is used. Instrument-specific thresholds remain configurable work for later calibration. No profitability claim is made.
 
 
 ## Independent Price Action structure strategy
