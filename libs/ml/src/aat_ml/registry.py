@@ -147,6 +147,89 @@ def load_active_model(
     return record, artifact
 
 
+
+def save_meta_learner_candidate(
+    engine: Engine,
+    *,
+    learner: Any,
+    instrument_id: str,
+    timeframe: str,
+) -> tuple[ModelRecord, str]:
+    """Persist a trained MetaLearner as an inactive candidate with its evaluation.
+
+    This helper deliberately has no activation option. MetaLearner's current
+    chronological holdout metrics are not a substitute for the full promotion
+    gate (walk-forward stability, economic performance after costs and
+    instrument-specific evidence).
+    """
+    if not getattr(learner, "is_trained", False):
+        raise ValueError("only a trained MetaLearner can be registered")
+    artifact = learner.to_bytes()
+    metrics = learner.training_metrics
+    record = save_model(
+        engine,
+        name="meta_learner",
+        purpose="meta_prediction",
+        model_ref=learner.model_ref,
+        artifact=artifact,
+        params={"training_metrics": metrics},
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        activate=False,
+    )
+    evaluation_id = save_evaluation(
+        engine,
+        model_id=record.model_id,
+        metrics=metrics,
+        report={
+            "model_ref": learner.model_ref,
+            "feature_names": list(learner.config.feature_names),
+            "artifact_format": "aat-meta-learner",
+            "artifact_version": 1,
+            "promotion_status": "candidate_pending_walk_forward_and_economic_validation",
+        },
+        n_train=metrics.get("n_train"),
+        n_calibration=metrics.get("n_calibration"),
+        n_test=metrics.get("n_test"),
+    )
+    return record, evaluation_id
+
+
+def load_meta_learner_candidate(
+    engine: Engine,
+    *,
+    model_id: str,
+) -> tuple[ModelRecord, Any]:
+    """Load one exact MetaLearner registry version, active or inactive, with integrity checks."""
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "timeframe, params, active, artifact FROM ml.models WHERE model_id = :id"
+                ),
+                {"id": model_id},
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        raise ValueError(f"unknown model_id: {model_id}")
+    record = _record(row)
+    if record.name != "meta_learner" or record.purpose != "meta_prediction":
+        raise ValueError("registry record is not a MetaLearner candidate")
+    artifact = bytes(row["artifact"])
+    expected = record.params.get("_artifact_sha256")
+    if expected is not None and hashlib.sha256(artifact).hexdigest() != expected:
+        raise ValueError("ml artifact hash mismatch")
+    from aat_ml.meta_model import MetaLearner
+
+    learner = MetaLearner.from_bytes(artifact)
+    if learner.model_ref != record.model_ref:
+        raise ValueError("MetaLearner artifact model_ref does not match registry record")
+    return record, learner
+
+
 def save_evaluation(
     engine: Engine,
     *,
