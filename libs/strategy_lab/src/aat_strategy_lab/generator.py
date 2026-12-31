@@ -768,11 +768,18 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             stop_distance = atr * p["atr_stop"]
             if swing_low is not None and swing_low < c:
                 stop_distance = max(stop_distance, c - swing_low + 0.1 * atr)
+            structural_target = swing_high - c if swing_high is not None and swing_high > c else None
+            minimum_target = stop_distance * p["min_reward_risk"]
+            take_profit_distance = (
+                structural_target
+                if structural_target is not None and structural_target >= minimum_target
+                else max(atr * p["take_profit_atr"], minimum_target)
+            )
             st["pa_last_signal_index"] = i
             return {
                 "direction": "long",
                 "stop_distance": stop_distance,
-                "take_profit_distance": atr * p["take_profit_atr"],
+                "take_profit_distance": take_profit_distance,
                 "rationale_code": "price_action_structure_long",
                 "signal_score": long_score,
                 "score_components": long_components,
@@ -781,11 +788,18 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             stop_distance = atr * p["atr_stop"]
             if swing_high is not None and swing_high > c:
                 stop_distance = max(stop_distance, swing_high - c + 0.1 * atr)
+            structural_target = c - swing_low if swing_low is not None and swing_low < c else None
+            minimum_target = stop_distance * p["min_reward_risk"]
+            take_profit_distance = (
+                structural_target
+                if structural_target is not None and structural_target >= minimum_target
+                else max(atr * p["take_profit_atr"], minimum_target)
+            )
             st["pa_last_signal_index"] = i
             return {
                 "direction": "short",
                 "stop_distance": stop_distance,
-                "take_profit_distance": atr * p["take_profit_atr"],
+                "take_profit_distance": take_profit_distance,
                 "rationale_code": "price_action_structure_short",
                 "signal_score": short_score,
                 "score_components": short_components,
