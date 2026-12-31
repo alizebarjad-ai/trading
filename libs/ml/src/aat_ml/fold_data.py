@@ -14,7 +14,7 @@ import numpy as np
 
 from aat_data.canonical import Bar
 from aat_ml.direction import LABELS, labelled_frame
-from aat_ml.features import FEATURE_COLUMNS
+from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
 from aat_ml.oof import WalkForwardFold
 
 
@@ -33,6 +33,51 @@ class DirectionFoldData:
     prediction_start: datetime
     prediction_end: datetime
 
+
+
+@dataclass(frozen=True)
+class RegimeFoldData:
+    """Causal regime features aligned to the exact supervised OOF row universe."""
+
+    train_features: np.ndarray
+    prediction_features: np.ndarray
+    train_timestamps: tuple[datetime, ...]
+    prediction_timestamps: tuple[datetime, ...]
+    training_data_start: datetime
+    training_data_end: datetime
+    training_label_end: datetime
+    prediction_start: datetime
+    prediction_end: datetime
+
+
+def prepare_regime_fold_data(
+    bars: list[Bar],
+    fold: WalkForwardFold,
+) -> RegimeFoldData:
+    """Prepare HMM fold inputs on the same row indices used by direction OOF.
+
+    Regime features need less warm-up than direction features. Reusing the
+    labelled direction row universe deliberately keeps all base-model
+    predictions aligned by timestamp for later MetaLearner assembly.
+    """
+    validated = prepare_direction_fold_data(bars, fold)
+    frame = labelled_frame(bars)
+    features = frame.select(REGIME_FEATURES).to_numpy().astype(float)
+    train_features = features[list(fold.train_indices)].copy()
+    prediction_features = features[list(fold.prediction_indices)].copy()
+    if not np.isfinite(train_features).all() or not np.isfinite(prediction_features).all():
+        raise ValueError("regime fold features contain non-finite values")
+    return RegimeFoldData(
+        train_features=train_features,
+        prediction_features=prediction_features,
+        train_timestamps=validated.train_timestamps,
+        prediction_timestamps=validated.prediction_timestamps,
+        training_data_start=validated.training_data_start,
+        training_data_end=validated.training_data_end,
+        training_label_end=validated.training_label_end,
+        prediction_start=validated.prediction_start,
+        prediction_end=validated.prediction_end,
+    )
 
 def prepare_direction_fold_data(
     bars: list[Bar],
