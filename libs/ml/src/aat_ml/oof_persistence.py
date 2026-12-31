@@ -142,10 +142,10 @@ def save_oof_prediction(
             ),
             {
                 "row_id": row_id,
-                "model_id": model_id,
+                "model_id": str(model_id),
                 "model_name": model_name,
                 "fold_id": fold_id,
-                "source_run_id": source_run_id,
+                "source_run_id": str(source_run_id),
                 "model_ref": record.model_ref,
                 "artifact_hash": actual_hash,
                 "data_version": data_version,
