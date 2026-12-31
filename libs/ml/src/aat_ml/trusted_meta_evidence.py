@@ -294,7 +294,7 @@ def assemble_trusted_meta_training_example(
     prediction_uncertainty = math.sqrt(
         sum((value - mean_prediction) ** 2 for value in base_predictions.values()) / len(base_predictions)
     )
-    regime_label = max(regime_probs, key=regime_probs.get)
+    regime_label = max(regime_probs, key=lambda name: regime_probs[name])
     feature_row = replace(
         canonical_feature,
         base_predictions=base_predictions,
