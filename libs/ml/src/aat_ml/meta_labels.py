@@ -6,7 +6,6 @@ It never reads market data, downloads bars, executes trades, or runs backtests.
 from __future__ import annotations
 
 import hashlib
-import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
