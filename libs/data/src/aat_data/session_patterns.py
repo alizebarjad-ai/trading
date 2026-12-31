@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from aat_data.canonical import Bar
 from aat_data.sessions import SessionConfig, active_sessions, analyze_sessions, forex_trading_day
