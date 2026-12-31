@@ -237,6 +237,109 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
     assert signal["score_components"]["order_block"] == pytest.approx(0.75)
 
 
+def test_price_action_structure_scores_supply_demand_retest() -> None:
+    spec = spec_from_family("pa_supply_demand", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "liquidity_lookback": 10,
+        "score_threshold": 0.75,
+        "structure_weight": 0.0,
+        "liquidity_weight": 0.0,
+        "fvg_weight": 0.0,
+        "order_block_weight": 0.0,
+        "supply_demand_weight": 0.75,
+        "choch_weight": 0.0,
+        "candle_weight": 0.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    closes = [9.5, 10.0, 12.0, 13.0, 11.0, 9.0, 10.0, 11.0, 10.5, 15.0, 12.8]
+    opens = [closes[0], *closes[:-1]]
+    highs = [max(open_price, close) + 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    lows = [min(open_price, close) - 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    highs[3] = 14.0
+    lows[-1] = 10.8
+    state: dict[str, Any] = {}
+    signal = None
+    for index in range(len(closes)):
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": index == 9,
+            }
+        )
+    assert state["pa_bullish_supply_demand"] is not None
+    assert state["pa_bullish_supply_demand"]["consumed"] is True
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["score_components"]["supply_demand"] == pytest.approx(0.75)
+
+
+def test_price_action_structure_distinguishes_choch_reversal_from_bos() -> None:
+    spec = spec_from_family("pa_choch", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "liquidity_lookback": 10,
+        "score_threshold": 1.0,
+        "structure_weight": 0.0,
+        "liquidity_weight": 0.0,
+        "fvg_weight": 0.0,
+        "order_block_weight": 0.0,
+        "supply_demand_weight": 0.0,
+        "choch_weight": 1.5,
+        "candle_weight": 0.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    closes = [10.0 + index * 0.1 for index in range(19)] + [14.0]
+    opens = [closes[0], *closes[:-1]]
+    highs = [max(open_price, close) + 0.4 for open_price, close in zip(opens, closes, strict=True)]
+    lows = [min(open_price, close) - 0.4 for open_price, close in zip(opens, closes, strict=True)]
+    state: dict[str, Any] = {}
+    for index in range(len(closes) - 1):
+        strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": False,
+            }
+        )
+    state["pa_previous_swing_high"] = 15.0
+    state["pa_last_swing_high"] = 13.0
+    state["pa_previous_swing_low"] = 12.0
+    state["pa_last_swing_low"] = 10.0
+    closes[-2] = 12.5
+    opens[-1] = 12.5
+    highs[-1] = 14.5
+    lows[-1] = 12.0
+    signal = strategy.on_bar(
+        {
+            "index": len(closes) - 1,
+            "opens": opens,
+            "closes": closes,
+            "highs": highs,
+            "lows": lows,
+            "state": state,
+            "in_position": False,
+        }
+    )
+    assert state["pa_structure_trend"] == "bearish"
+    assert state["pa_bullish_choch"] is True
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["score_components"]["choch"] == pytest.approx(1.5)
+    assert signal["score_components"]["structure"] == pytest.approx(0.0)
+
+
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
