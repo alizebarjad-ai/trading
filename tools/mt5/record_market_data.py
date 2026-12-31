@@ -25,6 +25,8 @@ SYMBOLS = {
     "XAUUSD": "XAU-USD",
 }
 VENUE = "forexer"
+SOURCE = "forexer_mt5_ticks"
+SOURCE_VERSION = 1
 
 
 class RecorderError(RuntimeError):
@@ -78,7 +80,7 @@ def resolve_instruments(engine: Any) -> dict[str, str]:
 
 
 def persist_ticks(engine: Any, instrument_id: str, observations: list[dict[str, Any]]) -> int:
-    """Persist a batch idempotently; the existing spreads table has no source column."""
+    """Persist a batch idempotently with explicit source provenance."""
     if not observations:
         return 0
     inserted = 0
@@ -90,13 +92,13 @@ def persist_ticks(engine: Any, instrument_id: str, observations: list[dict[str, 
             result = conn.execute(
                 text(
                     "INSERT INTO market_data.spreads "
-                    "(instrument_id, ts, bid, ask, spread_bps, received_at) "
-                    "SELECT :instrument_id, :ts, :bid, :ask, :spread_bps, :received_at "
+                    "(instrument_id, ts, bid, ask, spread_bps, received_at, source, version) "
+                    "SELECT :instrument_id, :ts, :bid, :ask, :spread_bps, :received_at, :source, :version "
                     "WHERE NOT EXISTS (SELECT 1 FROM market_data.spreads "
                     "WHERE instrument_id = :instrument_id AND ts = :ts "
                     "AND bid = :bid AND ask = :ask)"
                 ),
-                {"instrument_id": instrument_id, **item},
+                {"instrument_id": instrument_id, "source": SOURCE, "version": SOURCE_VERSION, **item},
             )
             inserted += max(int(result.rowcount or 0), 0)
     return inserted
