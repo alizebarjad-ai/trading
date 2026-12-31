@@ -510,7 +510,7 @@ def test_meta_learner_accepts_retrospective_oof_generation_with_historical_as_of
     generated_later = rows[0].timestamp + timedelta(days=365)
     evidence[0] = replace(
         first,
-        prediction_generated_at={name: generated_later for name in first.model_refs},
+        prediction_generated_at={name: generated_later for name in rows[0].base_predictions},
     )
 
     MetaLearner().validate_oof(rows, [True] * len(rows), evidence)
@@ -523,7 +523,7 @@ def test_meta_learner_rejects_oof_prediction_for_a_different_decision_timestamp(
     wrong_as_of = rows[0].timestamp - timedelta(seconds=1)
     evidence[0] = replace(
         first,
-        prediction_as_of={name: wrong_as_of for name in first.model_refs},
+        prediction_as_of={name: wrong_as_of for name in rows[0].base_predictions},
     )
 
     with pytest.raises(ValueError, match="not generated for the decision timestamp"):
