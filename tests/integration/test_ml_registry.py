@@ -277,8 +277,7 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
             source_run_id=f"integration-run-{index}",
             model_refs={name: f"fixture:{name}:v1" for name in row.base_predictions},
             trained_until={
-                name: start + timedelta(hours=index * 2) - timedelta(days=30)
-                for name in row.base_predictions
+                name: start + timedelta(hours=index * 2) - timedelta(days=30) for name in row.base_predictions
             },
             prediction_generated_at={
                 name: start + timedelta(hours=index * 2) for name in row.base_predictions
