@@ -311,19 +311,19 @@ def analyze_session_strategies(
                 and candle["upper_wick_fraction"] >= cfg.sweep_min_wick_fraction
             ):
                 signals.append(
-                        _make_signal(
-                            pattern="liquidity_sweep_reversal",
-                            direction="short",
-                            session="london" if "london" in active else "new_york",
-                            bar=latest,
-                            reference_level=level,
-                            atr=atr,
-                            config=cfg,
-                            adr_consumed=consumed,
-                            rationale=f"buy-side liquidity above {name} was swept and reclaimed on close",
-                        )
+                    _make_signal(
+                        pattern="liquidity_sweep_reversal",
+                        direction="short",
+                        session="london" if "london" in active else "new_york",
+                        bar=latest,
+                        reference_level=level,
+                        atr=atr,
+                        config=cfg,
+                        adr_consumed=consumed,
+                        rationale=f"buy-side liquidity above {name} was swept and reclaimed on close",
                     )
-                    break
+                )
+                break
             if (
                 direction == "long"
                 and low < level
@@ -331,19 +331,19 @@ def analyze_session_strategies(
                 and candle["lower_wick_fraction"] >= cfg.sweep_min_wick_fraction
             ):
                 signals.append(
-                        _make_signal(
-                            pattern="liquidity_sweep_reversal",
-                            direction="long",
-                            session="london" if "london" in active else "new_york",
-                            bar=latest,
-                            reference_level=level,
-                            atr=atr,
-                            config=cfg,
-                            adr_consumed=consumed,
-                            rationale=f"sell-side liquidity below {name} was swept and reclaimed on close",
-                        )
+                    _make_signal(
+                        pattern="liquidity_sweep_reversal",
+                        direction="long",
+                        session="london" if "london" in active else "new_york",
+                        bar=latest,
+                        reference_level=level,
+                        atr=atr,
+                        config=cfg,
+                        adr_consumed=consumed,
+                        rationale=f"sell-side liquidity below {name} was swept and reclaimed on close",
                     )
-                    break
+                )
+                break
 
     # 3. London momentum: a directional expansion candle while ADR capacity remains.
     if (
@@ -355,33 +355,33 @@ def analyze_session_strategies(
         and candle["range"] >= atr * cfg.london_momentum_min_range_atr
     ):
         if close > open_price and candle["close_location"] >= 0.7:
-                signals.append(
-                    _make_signal(
-                        pattern="london_momentum",
-                        direction="long",
-                        session="london",
-                        bar=latest,
-                        reference_level=open_price,
-                        atr=atr,
-                        config=cfg,
-                        adr_consumed=consumed,
-                        rationale="London expansion candle closed near its high while ADR capacity remained",
-                    )
+            signals.append(
+                _make_signal(
+                    pattern="london_momentum",
+                    direction="long",
+                    session="london",
+                    bar=latest,
+                    reference_level=open_price,
+                    atr=atr,
+                    config=cfg,
+                    adr_consumed=consumed,
+                    rationale="London expansion candle closed near its high while ADR capacity remained",
                 )
-            elif close < open_price and candle["close_location"] <= 0.3:
-                signals.append(
-                    _make_signal(
-                        pattern="london_momentum",
-                        direction="short",
-                        session="london",
-                        bar=latest,
-                        reference_level=open_price,
-                        atr=atr,
-                        config=cfg,
-                        adr_consumed=consumed,
-                        rationale="London expansion candle closed near its low while ADR capacity remained",
-                    )
+            )
+        elif close < open_price and candle["close_location"] <= 0.3:
+            signals.append(
+                _make_signal(
+                    pattern="london_momentum",
+                    direction="short",
+                    session="london",
+                    bar=latest,
+                    reference_level=open_price,
+                    atr=atr,
+                    config=cfg,
+                    adr_consumed=consumed,
+                    rationale="London expansion candle closed near its low while ADR capacity remained",
                 )
+            )
 
     # 4. New York continuation/reversal uses the London range observed strictly
     # before the current closed bar. The overlapping session is represented as NY.
