@@ -8,7 +8,7 @@ from aat_data.price_action import analyze_price_action
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars, load_bars_for
 
-AGENT_VERSION = "1.3.0"
+AGENT_VERSION = "1.4.0"
 HIGHER_TIMEFRAMES = {"1m": "5m", "5m": "15m", "15m": "1h", "1h": "4h", "4h": "1d"}
 MIN_BARS = 40
 
@@ -77,6 +77,7 @@ class PriceActionAgent:
                 "equal_levels": higher_payload["equal_levels"],
                 "fair_value_gaps": higher_payload["fair_value_gaps"],
                 "order_block": higher_payload["order_block"],
+                "order_blocks": higher_payload["order_blocks"],
                 "supply_demand_zones": higher_payload["supply_demand_zones"],
                 "candle_patterns": higher_payload["candle_patterns"],
                 "alignment": alignment,
