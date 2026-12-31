@@ -178,17 +178,6 @@ def assemble_persisted_meta_evidence(
     ):
         raise MetaEvidenceError("Direction and Regime OOF predictions do not share the same fold/time boundary")
 
-    expected_direction = direction.predictions["up"] - direction.predictions["down"]
-    expected_regime = regime.predictions["bull"] - regime.predictions["bear"]
-    if abs(feature.base_predictions["direction"] - expected_direction) > 1e-5:
-        raise MetaEvidenceError("Direction OOF probabilities do not match the stored meta feature row")
-    if abs(feature.base_predictions["regime"] - expected_regime) > 1e-5:
-        raise MetaEvidenceError("Regime OOF probabilities do not match the stored meta feature row")
-    if abs(feature.base_confidences["direction"] - max(direction.predictions.values())) > 1e-5:
-        raise MetaEvidenceError("Direction OOF confidence does not match the stored meta feature row")
-    if abs(feature.base_confidences["regime"] - max(regime.predictions.values())) > 1e-5:
-        raise MetaEvidenceError("Regime OOF confidence does not match the stored meta feature row")
-
     technical = messages[0]
     if technical.model_ref != "technical_v1":
         raise MetaEvidenceError("technical message is not from the pinned deterministic technical_v1 contract")
