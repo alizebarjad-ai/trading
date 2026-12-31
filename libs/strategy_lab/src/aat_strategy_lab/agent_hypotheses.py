@@ -15,10 +15,8 @@ from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage
-
 from aat_strategy_lab.alpha_discovery import AlphaHypothesis
 from aat_strategy_lab.blocks import ALLOWED_ASSET_CLASSES
-
 
 _DIRECTIONAL_THRESHOLD = 0.60
 _MIN_SESSION_ADR_SAMPLES = 5
