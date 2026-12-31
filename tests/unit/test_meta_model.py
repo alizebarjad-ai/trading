@@ -433,3 +433,25 @@ def test_meta_source_references_reject_incomplete_or_cross_instrument_lineage() 
     wrong_instrument["spread"]["instrument_id"] = "another-instrument"
     with pytest.raises(MetaTrainingDataError, match="instrument"):
         validate_meta_source_refs(wrong_instrument, market=market, as_of=timestamp)
+
+
+def test_meta_learner_rejects_mixed_instrument_or_timeframe_rows() -> None:
+    rows, labels = _rows()
+    rows[120] = replace(rows[120], instrument="GBP-USD")
+    with pytest.raises(ValueError, match="share one instrument"):
+        MetaLearner().train(rows, labels, [True] * len(rows))
+
+
+def test_meta_learner_rejects_non_boolean_oof_flags() -> None:
+    rows, labels = _rows()
+    flags: list[bool] = [True] * len(rows)
+    flags[0] = 1  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="oof_flag must be a boolean"):
+        MetaLearner().train(rows, labels, flags)
+
+
+def test_meta_learner_rejects_float_labels_even_when_numerically_binary() -> None:
+    rows, labels = _rows()
+    labels[0] = 1.0  # type: ignore[assignment]
+    with pytest.raises(ValueError, match="binary integers"):
+        MetaLearner().train(rows, labels, [True] * len(rows))
