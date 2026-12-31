@@ -146,6 +146,7 @@ class TrainedRegimeFold:
     prediction_start: datetime
     prediction_end: datetime
 
+
 class _PortableScaler:
     def __init__(self, mean: np.ndarray, scale: np.ndarray) -> None:
         self.mean_ = mean
