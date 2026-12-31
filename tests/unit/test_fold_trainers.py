@@ -13,6 +13,23 @@ from aat_ml.oof import build_walk_forward_folds
 from aat_ml.regime import _causal_hmm_filter
 
 
+class FakeClassifier:
+    captured_features: np.ndarray | None = None
+    captured_labels: np.ndarray | None = None
+
+    def __init__(self, **kwargs: object) -> None:
+        self.classes_ = np.array([], dtype=int)
+
+    def fit(self, features: np.ndarray, labels: np.ndarray) -> FakeClassifier:
+        type(self).captured_features = features.copy()
+        type(self).captured_labels = labels.copy()
+        self.classes_ = np.unique(labels)
+        return self
+
+    def predict_proba(self, features: np.ndarray) -> np.ndarray:
+        return np.full((len(features), len(self.classes_)), 1.0 / len(self.classes_))
+
+
 def _bars(count: int = 320) -> list[Bar]:
     start = datetime(2026, 1, 1, tzinfo=UTC)
     rows: list[Bar] = []
@@ -49,21 +66,8 @@ def _large_fold(bars: list[Bar]):
 
 
 def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured: dict[str, np.ndarray] = {}
-
-    class FakeClassifier:
-        def __init__(self, **kwargs: object) -> None:
-            self.classes_ = np.array([], dtype=int)
-
-        def fit(self, features: np.ndarray, labels: np.ndarray) -> FakeClassifier:
-            captured["features"] = features.copy()
-            captured["labels"] = labels.copy()
-            self.classes_ = np.unique(labels)
-            return self
-
-        def predict_proba(self, features: np.ndarray) -> np.ndarray:
-            return np.full((len(features), len(self.classes_)), 1.0 / len(self.classes_))
-
+    FakeClassifier.captured_features = None
+    FakeClassifier.captured_labels = None
     monkeypatch.setattr(direction, "LGBMClassifier", FakeClassifier)
     bars = _bars()
     fold = _large_fold(bars)
@@ -72,8 +76,10 @@ def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch:
     trained = train_direction_fold_model(bars, fold, n_estimators=10)
     predictions = predict_direction_fold(trained.model_bytes, prepared)
 
-    np.testing.assert_array_equal(captured["features"], prepared.train_features)
-    np.testing.assert_array_equal(captured["labels"], prepared.train_labels)
+    assert FakeClassifier.captured_features is not None
+    assert FakeClassifier.captured_labels is not None
+    np.testing.assert_array_equal(FakeClassifier.captured_features, prepared.train_features)
+    np.testing.assert_array_equal(FakeClassifier.captured_labels, prepared.train_labels)
     assert len(predictions) == len(fold.prediction_indices)
     assert [timestamp for timestamp, _ in predictions] == list(prepared.prediction_timestamps)
     assert trained.fold_id == fold.fold_id
