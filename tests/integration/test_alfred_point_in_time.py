@@ -125,12 +125,14 @@ def test_legacy_alfred_rows_are_guarded_from_same_day_lookahead(engine: Engine) 
                 "published": datetime(2024, 3, 22, tzinfo=UTC),
                 "received": datetime(2024, 3, 22, tzinfo=UTC),
                 "url": "https://api.stlouisfed.org/fred/series/observations",
-                "payload": json.dumps({
-                    "series_id": "FEDFUNDS",
-                    "vintage_date": "2024-03-22",
-                    "publication_source": "alfred",
-                    "usable_for_point_in_time": True,
-                }),
+                "payload": json.dumps(
+                    {
+                        "series_id": "FEDFUNDS",
+                        "vintage_date": "2024-03-22",
+                        "publication_source": "alfred",
+                        "usable_for_point_in_time": True,
+                    }
+                ),
                 "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             },
         )
