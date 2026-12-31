@@ -288,6 +288,7 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
             fold_id=f"integration-fold-{index // 25}",
             source_run_id=f"integration-run-{index}",
             model_refs={name: f"fixture:{name}:v1" for name in row.base_predictions},
+            model_artifact_sha256={name: "b" * 64 for name in row.base_predictions},
             trained_until={
                 name: start + timedelta(hours=index * 2) - timedelta(days=30) for name in row.base_predictions
             },
