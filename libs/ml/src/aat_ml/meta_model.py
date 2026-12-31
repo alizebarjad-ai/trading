@@ -141,12 +141,6 @@ class MetaLearner:
         if any(type(flag) is not bool for flag in oof_flags):
             raise ValueError("every oof_flag must be a boolean")
         non_oof = sum(1 for flag in oof_flags if not flag)
-        if self.config.require_oof and oof_evidence is None:
-            raise ValueError("point-in-time OOF evidence is required; boolean flags alone are not proof")
-        if oof_evidence is not None and (
-            not isinstance(oof_evidence, list) or len(oof_evidence) != len(rows)
-        ):
-            raise ValueError("oof_evidence must contain one record per meta row")
         if self.config.require_oof and non_oof:
             raise ValueError(
                 "meta-learner requires out-of-fold predictions; "
@@ -155,6 +149,12 @@ class MetaLearner:
                 + str(len(rows))
                 + " rows are in-sample"
             )
+        if self.config.require_oof and oof_evidence is None:
+            raise ValueError("point-in-time OOF evidence is required; boolean flags alone are not proof")
+        if oof_evidence is not None and (
+            not isinstance(oof_evidence, list) or len(oof_evidence) != len(rows)
+        ):
+            raise ValueError("oof_evidence must contain one record per meta row")
         previous_ts: datetime | None = None
         for index, row in enumerate(rows):
             if row.timestamp is None or row.label_end_at is None:
