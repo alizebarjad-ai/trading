@@ -3,6 +3,7 @@
 This module only validates and persists caller-supplied historical observations.
 It never reads market data, downloads bars, executes trades, or runs backtests.
 """
+
 from __future__ import annotations
 
 import hashlib
