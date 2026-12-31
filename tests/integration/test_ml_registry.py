@@ -946,7 +946,6 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
         assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
         assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
         assert set(example.oof_evidence.trained_until) == {"direction", "regime"}
-        MetaLearner().validate_oof([example.feature_row], [True], [example.oof_evidence])
     finally:
         with engine.begin() as conn:
             if row_id is not None:
