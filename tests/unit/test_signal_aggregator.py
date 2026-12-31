@@ -148,12 +148,16 @@ def test_aggregator_applies_caution_without_bypassing_risk_budget() -> None:
 
 def test_aggregator_rejects_stale_and_expired_signals() -> None:
     stale = _signal("stale", data_ts=AS_OF - timedelta(minutes=10))
-    expired = _signal("expired", data_ts=stale.data_ts, expires_at=AS_OF)
-    result = aggregate_strategy_signals([stale, expired], _context(max_data_age_s=60))
+    stale_result = aggregate_strategy_signals([stale], _context(max_data_age_s=60))
+    assert stale_result.direction == "flat"
+    assert stale_result.rejected_signal_ids == ("stale",)
+    assert stale_result.reason_codes == ("stale_market_data",)
 
-    assert result.direction == "flat"
-    assert set(result.rejected_signal_ids) == {"stale", "expired"}
-    assert set(result.reason_codes) == {"expired_signal", "stale_market_data"}
+    expired = _signal("expired", expires_at=AS_OF)
+    expired_result = aggregate_strategy_signals([expired], _context())
+    assert expired_result.direction == "flat"
+    assert expired_result.rejected_signal_ids == ("expired",)
+    assert expired_result.reason_codes == ("expired_signal",)
 
 
 def test_aggregator_rejects_inconsistent_data_snapshots() -> None:
