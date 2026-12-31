@@ -59,7 +59,11 @@ class MetaFeatureRow:
 
 @dataclass(frozen=True)
 class OOFRowEvidence:
-    """Auditable metadata for the base-model predictions in one meta row."""
+    """Auditable metadata for base predictions, including artifact content hashes.
+
+    Hash shape validation is local; production evidence must resolve each digest
+    against immutable persisted artifacts and trusted source-run lineage.
+    """
 
     fold_id: str
     source_run_id: str
