@@ -240,8 +240,7 @@ def persist_meta_training_snapshot(
     """
     missing = [key for key in _REQUIRED_SOURCE_UNITS if key not in source_refs]
     missing.extend(
-        key for key in _OPTIONAL_SOURCE_UNITS
-        if getattr(market, key) is not None and key not in source_refs
+        key for key in _OPTIONAL_SOURCE_UNITS if getattr(market, key) is not None and key not in source_refs
     )
     if missing:
         raise MetaTrainingDataError("missing point-in-time source references: " + ", ".join(missing))
