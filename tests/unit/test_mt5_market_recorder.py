@@ -4,7 +4,14 @@ from datetime import UTC, datetime
 
 import pytest
 
-from tools.mt5.record_market_data import RecorderError, normalize_tick, validate_terminal
+from tools.mt5.record_market_data import (
+    SOURCE,
+    SOURCE_VERSION,
+    RecorderError,
+    normalize_tick,
+    persist_ticks,
+    validate_terminal,
+)
 
 
 def test_normalize_tick_calculates_bid_ask_spread_and_timestamps() -> None:
@@ -90,3 +97,55 @@ def test_validate_terminal_fails_closed_when_algo_trading_is_enabled() -> None:
 
     with pytest.raises(RecorderError, match="algo trading is disabled"):
         validate_terminal(mt5)
+
+
+
+class _ExecuteResult:
+    rowcount = 1
+
+
+class _RecordingConnection:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def execute(self, statement: object, params: dict[str, object] | None = None) -> _ExecuteResult:
+        self.calls.append((str(statement), params or {}))
+        return _ExecuteResult()
+
+
+class _Transaction:
+    def __init__(self, connection: _RecordingConnection) -> None:
+        self.connection = connection
+
+    def __enter__(self) -> _RecordingConnection:
+        return self.connection
+
+    def __exit__(self, *_args: object) -> None:
+        return None
+
+
+class _RecordingEngine:
+    def __init__(self) -> None:
+        self.connection = _RecordingConnection()
+
+    def begin(self) -> _Transaction:
+        return _Transaction(self.connection)
+
+
+def test_persist_ticks_writes_source_and_schema_version() -> None:
+    engine = _RecordingEngine()
+    received = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    observation = normalize_tick(
+        {"time_msc": 1_798_560_000_123, "bid": 1.1, "ask": 1.1002},
+        received_at=received,
+    )
+    assert observation is not None
+
+    inserted = persist_ticks(engine, "instrument-id", [observation])
+
+    assert inserted == 1
+    statement, params = engine.connection.calls[-1]
+    assert "source, version" in statement
+    assert params["source"] == SOURCE == "forexer_mt5_ticks"
+    assert params["version"] == SOURCE_VERSION == 1
+    assert params["instrument_id"] == "instrument-id"
