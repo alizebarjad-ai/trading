@@ -344,7 +344,10 @@ class MetaLearner:
             if weights is None or bias is None:
                 raise ValueError("trained numpy model is incomplete")
             weight_values = np.asarray(weights, dtype=float)
-            if weight_values.shape != (len(self.config.feature_names),) or not np.isfinite(weight_values).all():
+            if (
+                weight_values.shape != (len(self.config.feature_names),)
+                or not np.isfinite(weight_values).all()
+            ):
                 raise ValueError("trained numpy model weights are invalid")
             if not np.isfinite(float(bias)):
                 raise ValueError("trained numpy model bias is invalid")
