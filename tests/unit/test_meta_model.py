@@ -67,6 +67,8 @@ def test_meta_learner_uses_chronological_calibration_and_untouched_test() -> Non
     assert metrics["n_calibration"] >= 30
     assert metrics["n_test"] >= 30
     assert metrics["oof_rows"] == len(rows)
+    assert metrics["training_data_start"] == rows[0].timestamp.isoformat()
+    assert metrics["training_data_end"] < metrics["training_label_end"]
     assert "brier_skill_score" in metrics
     assert "log_loss" in metrics
     assert "expected_calibration_error" in metrics
