@@ -173,7 +173,12 @@ class MetaLearner:
                 evidence = oof_evidence[index]
                 if not isinstance(evidence, OOFRowEvidence):
                     raise ValueError(f"row {index} requires typed OOF evidence")
-                if not evidence.fold_id.strip() or not evidence.source_run_id.strip():
+                if (
+                    not isinstance(evidence.fold_id, str)
+                    or not evidence.fold_id.strip()
+                    or not isinstance(evidence.source_run_id, str)
+                    or not evidence.source_run_id.strip()
+                ):
                     raise ValueError(f"row {index} OOF evidence requires fold_id and source_run_id")
                 prediction_names = set(row.base_predictions)
                 if (
@@ -183,13 +188,16 @@ class MetaLearner:
                 ):
                     raise ValueError(f"row {index} OOF evidence must cover every base prediction exactly")
                 for name in sorted(prediction_names):
-                    if not evidence.model_refs[name].strip():
+                    model_ref = evidence.model_refs[name]
+                    if not isinstance(model_ref, str) or not model_ref.strip():
                         raise ValueError(f"row {index} OOF model_ref for {name} is empty")
                     trained_until = evidence.trained_until[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
-                        trained_until.tzinfo is None
+                        not isinstance(trained_until, datetime)
+                        or trained_until.tzinfo is None
                         or trained_until.utcoffset() is None
+                        or not isinstance(generated_at, datetime)
                         or generated_at.tzinfo is None
                         or generated_at.utcoffset() is None
                     ):
