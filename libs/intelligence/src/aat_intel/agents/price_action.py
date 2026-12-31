@@ -59,9 +59,7 @@ class PriceActionAgent:
             }
             if timeframe is None:
                 return unavailable
-            timeframe_bars = load_bars_for(
-                ctx.gateway, str(ctx.instrument_id), timeframe, ctx.as_of
-            )
+            timeframe_bars = load_bars_for(ctx.gateway, str(ctx.instrument_id), timeframe, ctx.as_of)
             if len(timeframe_bars) < MIN_BARS:
                 unavailable["reason"] = f"insufficient closed bars: {len(timeframe_bars)} (need {MIN_BARS})"
                 return unavailable
