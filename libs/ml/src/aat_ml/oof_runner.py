@@ -17,7 +17,11 @@ from sqlalchemy import Engine, text
 from aat_ml.direction import predict_direction_fold, train_direction_fold_model
 from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_data
 from aat_ml.oof import WalkForwardFoldPlan
-from aat_ml.oof_persistence import PersistedOOFPrediction, save_oof_prediction
+from aat_ml.oof_persistence import (
+    PersistedOOFPrediction,
+    save_oof_prediction,
+    save_oof_prediction_batch,
+)
 from aat_ml.regime import predict_regime_fold, train_regime_fold_model
 from aat_ml.registry import ModelRecord, load_oof_fold_model, save_oof_fold_model
 
@@ -255,6 +259,21 @@ def run_technical_oof(
             instrument_id=instrument_id,
             timeframe=timeframe,
             params=regime_trained.params,
+        )
+
+        save_oof_prediction_batch(
+            engine,
+            fold=fold,
+            source_run_id=source_run_id,
+            source_data_version=data_version,
+            direction_model_id=direction_record.model_id,
+            regime_model_id=regime_record.model_id,
+            prediction_generated_at=timestamp,
+            prediction_timestamps=direction_data.prediction_timestamps,
+            direction_features=direction_data.prediction_features.tolist(),
+            regime_train_features=regime_data.train_features.tolist(),
+            regime_filter_context_features=regime_data.filter_context_features.tolist(),
+            regime_prediction_features=regime_data.prediction_features.tolist(),
         )
 
         direction_values = predict_direction_fold(direction_trained.model_bytes, direction_data)
