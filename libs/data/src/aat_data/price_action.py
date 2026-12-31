@@ -372,9 +372,7 @@ def _candle_patterns(
     return patterns, metrics
 
 
-def _candle_pattern_confirmation(
-    bars: Sequence[Bar], atr_period: int
-) -> list[dict[str, Any]]:
+def _candle_pattern_confirmation(bars: Sequence[Bar], atr_period: int) -> list[dict[str, Any]]:
     """Confirm directional patterns from the preceding closed candle."""
     if len(bars) < 2:
         return []
@@ -811,13 +809,21 @@ def analyze_price_action(
         else None
     )
     structure["distance_to_swing_high_atr"] = (
-        structure["distance_to_swing_high"] / atr if atr and structure["distance_to_swing_high"] is not None else None
+        structure["distance_to_swing_high"] / atr
+        if atr and structure["distance_to_swing_high"] is not None
+        else None
     )
     structure["distance_to_swing_low_atr"] = (
-        structure["distance_to_swing_low"] / atr if atr and structure["distance_to_swing_low"] is not None else None
+        structure["distance_to_swing_low"] / atr
+        if atr and structure["distance_to_swing_low"] is not None
+        else None
     )
     directional_labels = (
-        {"HH", "HL"} if structure["trend"] == "bullish" else {"LH", "LL"} if structure["trend"] == "bearish" else set()
+        {"HH", "HL"}
+        if structure["trend"] == "bullish"
+        else {"LH", "LL"}
+        if structure["trend"] == "bearish"
+        else set()
     )
     structure["strength"] = round(
         min(1.0, sum(swing["label"] in directional_labels for swing in swings) / 6.0), 6
