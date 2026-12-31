@@ -235,6 +235,7 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
     assert signal["direction"] == "long"
     assert signal["rationale_code"] == "price_action_structure_long"
     assert signal["score_components"]["order_block"] == pytest.approx(0.75)
+    assert signal["take_profit_distance"] >= signal["stop_distance"] * params["min_reward_risk"]
 
 
 def test_price_action_structure_scores_supply_demand_retest() -> None:
