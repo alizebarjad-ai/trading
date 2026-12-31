@@ -31,6 +31,7 @@ def upgrade() -> None:
           gross_return NUMERIC(20,12) NOT NULL,
           cost_return NUMERIC(20,12),
           net_return NUMERIC(20,12),
+          success_threshold NUMERIC(20,12) NOT NULL,
           cost_complete BOOLEAN NOT NULL,
           label SMALLINT,
           label_end_at TIMESTAMPTZ NOT NULL,
@@ -56,7 +57,7 @@ def upgrade() -> None:
               OR
               (cost_complete = TRUE AND cost_return IS NOT NULL AND net_return IS NOT NULL
                 AND abs(net_return - (gross_return - cost_return)) <= 0.000000000001
-                AND label IN (0, 1))
+                AND label IS NOT NULL AND label IN (0, 1))
             ),
           CONSTRAINT meta_training_labels_label_check CHECK (label IS NULL OR label IN (0, 1)),
           CONSTRAINT meta_training_labels_refs_check CHECK (jsonb_typeof(outcome_refs) = 'object')
