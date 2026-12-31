@@ -261,7 +261,7 @@ def run_technical_oof(
             params=regime_trained.params,
         )
 
-        save_oof_prediction_batch(
+        prediction_batch = save_oof_prediction_batch(
             engine,
             fold=fold,
             source_run_id=source_run_id,
@@ -302,7 +302,7 @@ def run_technical_oof(
                     model_id=direction_record.model_id,
                     model_name="direction",
                     predictions=direction_probs,
-                    prediction_generated_at=timestamp,
+                    prediction_generated_at=prediction_batch.prediction_generated_at,
                 )
             )
             regime_saved.append(
@@ -312,7 +312,7 @@ def run_technical_oof(
                     model_id=regime_record.model_id,
                     model_name="regime",
                     predictions=regime_probs,
-                    prediction_generated_at=timestamp,
+                    prediction_generated_at=prediction_batch.prediction_generated_at,
                 )
             )
         results.append(
