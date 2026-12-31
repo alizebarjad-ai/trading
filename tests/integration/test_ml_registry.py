@@ -246,11 +246,15 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
         signal = 0.8 if label else 0.2
         rows.append(
             MetaFeatureRow(
-                base_predictions={"technical": signal, "direction": signal},
-                base_confidences={"technical": 0.8, "direction": 0.75},
+                base_predictions={"technical": signal, "regime": 0.6, "direction": signal},
+                base_confidences={"technical": 0.8, "regime": 0.7, "direction": 0.75},
                 timestamp=timestamp,
                 label_end_at=timestamp + timedelta(hours=1),
                 volatility=0.01,
+                liquidity=0.5,
+                spread=0.0001,
+                transaction_cost=0.0002,
+                regime="bull",
                 instrument="BTC-USD",
                 asset_class="crypto",
                 timeframe="1h",
