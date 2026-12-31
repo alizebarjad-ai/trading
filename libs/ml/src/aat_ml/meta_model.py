@@ -22,11 +22,11 @@ class MetaFeatureRow:
     timeframe: str = ""
     volatility: float = 0.0
     session: str = ""
-    liquidity: float = 0.0
+    liquidity: float | None = None
     cross_market_signals: dict[str, float] = field(default_factory=dict)
     event_context: dict[str, Any] = field(default_factory=dict)
-    spread: float = 0.0
-    transaction_cost: float = 0.0
+    spread: float | None = None
+    transaction_cost: float | None = None
     prediction_uncertainty: float = 0.0
 
     def to_vector(self, feature_names: list[str]) -> list[float]:
@@ -36,15 +36,25 @@ class MetaFeatureRow:
         for name, val in self.base_confidences.items():
             lookup["base_conf_" + name] = val
         lookup["volatility"] = self.volatility
-        lookup["liquidity"] = self.liquidity
-        lookup["spread"] = self.spread
-        lookup["transaction_cost"] = self.transaction_cost
+        if self.liquidity is not None:
+            lookup["liquidity"] = self.liquidity
+        if self.spread is not None:
+            lookup["spread"] = self.spread
+        if self.transaction_cost is not None:
+            lookup["transaction_cost"] = self.transaction_cost
         lookup["prediction_uncertainty"] = self.prediction_uncertainty
         for name, val in self.cross_market_signals.items():
             lookup["cross_" + name] = val
         for r in ("bull", "bear", "sideways", "high_volatility", "low_volatility"):
             lookup["regime_" + r] = 1.0 if self.regime == r else 0.0
-        return [lookup.get(name, 0.0) for name in feature_names]
+
+        missing = [name for name in feature_names if name not in lookup]
+        if missing:
+            raise ValueError("missing required meta features: " + ", ".join(missing))
+        vector = [float(lookup[name]) for name in feature_names]
+        if not np.isfinite(vector).all():
+            raise ValueError("meta features must be finite")
+        return vector
 
 
 @dataclass(frozen=True)
@@ -491,6 +501,8 @@ class MetaLearner:
         else:
             uncertainty = 1.0
         expected_holding = max(1.0, 1.0 / row.volatility * 0.5) if row.volatility > 0 else 5.0
+        if row.transaction_cost is None or row.spread is None:
+            raise ValueError("prediction requires explicit spread and transaction_cost")
         cost_penalty = row.transaction_cost + row.spread
         ev = cal_prob * abs(expected_return) - (1.0 - cal_prob) * risk_estimate - cost_penalty
         opportunity_score = ev * confidence * (1.0 - uncertainty)
