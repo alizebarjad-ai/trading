@@ -142,12 +142,12 @@ def assemble_persisted_meta_evidence(
     try:
         market = MetaMarketContext(**market_raw)
         validate_meta_source_refs(source_refs, market=market, as_of=row["as_of"])
-        feature = assemble_meta_feature_row(messages, market=market)
+        snapshot_feature = assemble_meta_feature_row(messages, market=market)
     except (TypeError, ValueError, MetaTrainingDataError) as exc:
         raise MetaEvidenceError(f"persisted market/agent evidence failed validation: {exc}") from exc
 
     feature_payload = _json_object(row["feature_row"], "feature_row")
-    if _canonical_json(asdict(feature)) != _canonical_json(feature_payload):
+    if _canonical_json(asdict(snapshot_feature)) != _canonical_json(feature_payload):
         raise MetaEvidenceError("reassembled feature row differs from immutable snapshot feature payload")
 
     snapshot = {
@@ -192,8 +192,6 @@ def assemble_persisted_meta_evidence(
     technical = messages[0]
     if technical.model_ref != "technical_v1":
         raise MetaEvidenceError("technical message is not from the pinned deterministic technical_v1 contract")
-    if messages[1].model_ref != regime.model_ref or messages[2].model_ref != direction.model_ref:
-        raise MetaEvidenceError("persisted AgentMessage model refs do not match verified fold artifacts")
     if not technical.evidence or any(
         item.kind != "bar" or item.published_at is None or item.published_at > row["as_of"]
         for item in technical.evidence
@@ -203,6 +201,31 @@ def assemble_persisted_meta_evidence(
     technical_trained_until = max(item.published_at for item in technical.evidence if item.published_at is not None)
     if technical_trained_until >= row["as_of"]:
         raise MetaEvidenceError("technical bar evidence does not precede the decision timestamp")
+
+    # Rebuild the meta row from the fold predictions, not the in-sample/current
+    # Direction and Regime messages stored in the analysis snapshot.
+    regime_payload = {
+        "regime": max(regime.predictions, key=regime.predictions.get),
+        "regime_probabilities": regime.predictions,
+        "model_ref": regime.model_ref,
+    }
+    direction_name = max(direction.predictions, key=direction.predictions.get)
+    direction_payload = {
+        "direction": direction_name,
+        "probability_up": direction.predictions["up"],
+        "probability_down": direction.predictions["down"],
+        "probability_flat": direction.predictions["flat"],
+        "confidence": direction.predictions[direction_name],
+    }
+    oof_messages = [
+        messages[0],
+        messages[1].model_copy(update={"payload": regime_payload, "model_ref": regime.model_ref}),
+        messages[2].model_copy(update={"payload": direction_payload, "model_ref": direction.model_ref}),
+    ]
+    try:
+        feature = assemble_meta_feature_row(oof_messages, market=market)
+    except ValueError as exc:
+        raise MetaEvidenceError(f"OOF-derived feature row is invalid: {exc}") from exc
 
     evidence = OOFRowEvidence(
         fold_id=direction.fold_id,
