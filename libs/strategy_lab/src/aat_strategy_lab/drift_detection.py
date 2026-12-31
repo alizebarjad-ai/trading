@@ -155,7 +155,10 @@ def drift_report(
     evaluated = [item for item in results.values() if item["status"] == "evaluated"]
     severity_order = {"low": 1, "moderate": 2, "high": 3}
     max_severity = (
-        max((item["severity"] for item in evaluated), key=severity_order.get)
+        max(
+            (str(item["severity"]) for item in evaluated),
+            key=lambda severity: severity_order[severity],
+        )
         if evaluated
         else "insufficient_data"
     )
