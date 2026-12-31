@@ -8,6 +8,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from aat_core.config.constants import OrderSide
+
 from aat_strategy_lab.signal_aggregator import AggregatedSignal
 from aat_strategy_lab.signal_coordinator import Signal
 
