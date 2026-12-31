@@ -135,6 +135,7 @@ def test_pipeline_handles_no_strategy_output_without_order_handoff() -> None:
     assert result.aggregated_signal.direction == "flat"
     assert coordinator.received is None
 
+
 def test_pipeline_rejects_live_mode_until_final_execution_phase() -> None:
     coordinator = FakeCoordinator(Mode.LIVE)
     with pytest.raises(RuntimeError, match="restricted to PAPER mode"):
