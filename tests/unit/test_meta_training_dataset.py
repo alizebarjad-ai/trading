@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock
 
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 
-import pytest
 
 
 AS_OF = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -81,6 +81,7 @@ def _record(**overrides: object) -> dict[str, object]:
 
 
 def test_persisted_label_is_recomputed_and_source_refs_are_revalidated() -> None:
+    import pytest
     import aat_ml.meta_training_dataset
 
     outcome = aat_ml.meta_training_dataset._validate_persisted_label(
@@ -94,34 +95,32 @@ def test_persisted_label_is_recomputed_and_source_refs_are_revalidated() -> None
     assert outcome.net_return == Decimal("0.008")
 
 
-@pytest.mark.parametrize(
-    ("overrides", "match"),
-    [
+def test_persisted_label_rejects_policy_outcome_or_provenance_tampering() -> None:
+    import pytest
+    import aat_ml.meta_training_dataset
+
+    cases = [
         ({"policy_sha256": "0" * 64}, "policy hash"),
         ({"label": 0}, "does not match the recomputed"),
         ({"net_return": Decimal("0.009")}, "net_return"),
         ({"source_data_version": "different-version"}, "provenance failed"),
         ({"cost_complete": False}, "complete fee-adjusted"),
         ({"label_end_at": ENTRY_AT}, "label_end_at"),
-    ],
-)
-def test_persisted_label_rejects_policy_outcome_or_provenance_tampering(
-    overrides: dict[str, object],
-    match: str,
-) -> None:
-    import aat_ml.meta_training_dataset
-
-    with pytest.raises(aat_ml.meta_training_dataset.MetaTrainingDatasetError, match=match):
-        aat_ml.meta_training_dataset._validate_persisted_label(
-            _record(**overrides),
-            policy=POLICY,
-            as_of=AS_OF,
-            instrument_id="instrument-1",
-            venue="forexer",
-        )
+    ]
+    for overrides, match in cases:
+        with pytest.raises(aat_ml.meta_training_dataset.MetaTrainingDatasetError, match=match):
+            aat_ml.meta_training_dataset._validate_persisted_label(
+                _record(**overrides),
+                policy=POLICY,
+                as_of=AS_OF,
+                instrument_id="instrument-1",
+                venue="forexer",
+            )
 
 
-def test_dataset_loader_returns_only_trusted_ordered_examples(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_dataset_loader_returns_only_trusted_ordered_examples(monkeypatch: Any) -> None:
+    import pytest
+
     record = {
         **_record(),
         "label_id": "label-1",
