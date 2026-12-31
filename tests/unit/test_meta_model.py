@@ -10,8 +10,8 @@ import pytest
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, InputRefs
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
-from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 from aat_ml.meta_inference import predict_meta_advisory
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 from aat_ml.registry import ModelRecord
 
 
