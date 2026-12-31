@@ -118,6 +118,7 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "structure_weight": {"type": "float", "low": 0.5, "high": 2.0, "default": 1.5, "step": 0.25},
         "liquidity_weight": {"type": "float", "low": 0.5, "high": 2.0, "default": 1.0, "step": 0.25},
         "fvg_weight": {"type": "float", "low": 0.0, "high": 2.0, "default": 0.5, "step": 0.25},
+        "order_block_weight": {"type": "float", "low": 0.0, "high": 2.0, "default": 0.75, "step": 0.25},
         "candle_weight": {"type": "float", "low": 0.0, "high": 2.0, "default": 0.5, "step": 0.25},
         "cooldown_bars": {"type": "int", "low": 1, "high": 10, "default": 3, "step": 1},
         "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
