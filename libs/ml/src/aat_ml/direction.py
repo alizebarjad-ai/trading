@@ -12,6 +12,7 @@ Brier, accuracy, log-loss, reliability bins and a climatology baseline.
 from __future__ import annotations
 
 import json
+import pickle
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
