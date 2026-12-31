@@ -9,16 +9,20 @@ Flow (docs/04 §4):
 from __future__ import annotations
 
 import json
+import logging
+import math
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 from aat_core.config.constants import TIMEFRAME_SECONDS, AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, CorrelationPayload
 from aat_core.contracts.common import utc_now
+from aat_data.canonical import bars_data_version, to_utc
 from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
+from aat_ml.features import feature_frame
 from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.registry import ModelStore
@@ -177,6 +181,178 @@ def _instrument_asset_class(engine: Engine, instrument_id: str) -> str | None:
     return str(value) if value is not None else None
 
 
+def _build_meta_snapshot_inputs(
+    engine: Engine,
+    gateway: DataGateway,
+    *,
+    instrument_id: str,
+    symbol: str,
+    timeframe: str,
+    asset_class: str | None,
+    as_of: datetime,
+) -> tuple[MetaMarketContext, dict[str, Any]] | None:
+    """Build provenance-backed market features from already stored, visible bars.
+
+    Volatility is a 20-return realised standard deviation over 21 closed bars.
+    Liquidity and spread are included only when verified/point-in-time observations
+    already exist. Transaction cost remains unknown unless a normalized fractional
+    observation is available; broker contract metadata is not converted into a
+    fabricated return estimate.
+    """
+    if asset_class is None:
+        return None
+    bars = gateway.get_bars(instrument_id=instrument_id, timeframe=timeframe, as_of=as_of)
+    if len(bars) < 21:
+        return None
+    window = bars[-21:]
+    frame = feature_frame(window)
+    volatility_value = frame["vol_20"][-1]
+    if volatility_value is None:
+        return None
+    volatility = float(volatility_value)
+    if not math.isfinite(volatility) or volatility < 0:
+        return None
+
+    with engine.connect() as conn:
+        instrument = (
+            conn.execute(
+                text(
+                    "SELECT venue FROM market_data.instruments "
+                    "WHERE instrument_id = :instrument_id AND symbol = :symbol"
+                ),
+                {"instrument_id": instrument_id, "symbol": symbol},
+            )
+            .mappings()
+            .first()
+        )
+        provenance_rows = (
+            conn.execute(
+                text(
+                    """
+                    SELECT ts, source, ingest_run_id, received_at
+                    FROM market_data.bars
+                    WHERE instrument_id = :instrument_id
+                      AND timeframe = :timeframe
+                      AND ts <= :as_of
+                      AND received_at <= :as_of
+                    ORDER BY ts DESC
+                    LIMIT 21
+                    """
+                ),
+                {"instrument_id": instrument_id, "timeframe": timeframe, "as_of": as_of},
+            )
+            .mappings()
+            .all()
+        )
+    if instrument is None or len(provenance_rows) != len(window):
+        return None
+    provenance_rows = list(reversed(provenance_rows))
+    if tuple(to_utc(row["ts"]) for row in provenance_rows) != tuple(bar.ts for bar in window):
+        return None
+    received_at = max(to_utc(row["received_at"]) for row in provenance_rows)
+    observed_at = window[-1].ts
+    if observed_at > received_at or received_at > as_of:
+        return None
+    venue = str(instrument["venue"])
+    data_version = bars_data_version(window)
+    source_refs: dict[str, Any] = {
+        "volatility": {
+            "source": "market_data.bars.rolling_volatility",
+            "observation_id": data_version,
+            "venue": venue,
+            "instrument_id": instrument_id,
+            "unit": "fractional_return",
+            "value": volatility,
+            "observed_at": observed_at,
+            "received_at": received_at,
+            "metadata": {
+                "window_returns": 20,
+                "window_start": window[0].ts.isoformat(),
+                "window_end": window[-1].ts.isoformat(),
+                "ingest_run_ids": sorted({str(row["ingest_run_id"]) for row in provenance_rows}),
+                "sources": sorted({str(row["source"]) for row in provenance_rows}),
+            },
+        }
+    }
+    market = MetaMarketContext(
+        instrument=symbol,
+        instrument_id=instrument_id,
+        asset_class=asset_class,
+        timeframe=timeframe,
+        volatility=volatility,
+    )
+
+    try:
+        liquidity = gateway.get_liquidity_observation(
+            instrument_id=instrument_id,
+            venue=venue,
+            as_of=as_of,
+        )
+        if liquidity is not None:
+            market = MetaMarketContext(
+                instrument=symbol,
+                instrument_id=instrument_id,
+                asset_class=asset_class,
+                timeframe=timeframe,
+                volatility=volatility,
+                liquidity=float(liquidity.score),
+            )
+            source_refs["liquidity"] = {
+                "source": liquidity.source,
+                "observation_id": liquidity.observation_id,
+                "venue": liquidity.venue,
+                "instrument_id": liquidity.instrument_id,
+                "unit": liquidity.unit,
+                "value": float(liquidity.score),
+                "observed_at": liquidity.observed_at,
+                "received_at": liquidity.received_at,
+                "metadata": {
+                    "methodology": liquidity.methodology,
+                    "source_version": liquidity.source_version,
+                    **liquidity.metadata,
+                },
+            }
+    except Exception:
+        logging.getLogger("aat.intel.meta_snapshot").warning(
+            "optional liquidity observation unavailable for %s", instrument_id, exc_info=True
+        )
+
+    try:
+        spread = gateway.get_spread(instrument_id=instrument_id, as_of=as_of)
+        if (
+            spread is not None
+            and spread.spread_bps is not None
+            and spread.ts >= as_of - timedelta(seconds=2 * TIMEFRAME_SECONDS[timeframe])
+        ):
+            spread_value = float(spread.spread_bps) / 10_000.0
+            if math.isfinite(spread_value) and spread_value >= 0:
+                market = MetaMarketContext(
+                    instrument=symbol,
+                    instrument_id=instrument_id,
+                    asset_class=asset_class,
+                    timeframe=timeframe,
+                    volatility=volatility,
+                    liquidity=market.liquidity,
+                    spread=spread_value,
+                )
+                source_refs["spread"] = {
+                    "source": spread.source or "market_data.spreads",
+                    "observation_id": spread.spread_id or f"{spread.ts.isoformat()}:{spread.version or 0}",
+                    "venue": venue,
+                    "instrument_id": instrument_id,
+                    "unit": "fractional_return",
+                    "value": spread_value,
+                    "observed_at": spread.ts,
+                    "received_at": spread.received_at,
+                    "metadata": {"spread_bps": str(spread.spread_bps), "version": spread.version},
+                }
+    except Exception:
+        logging.getLogger("aat.intel.meta_snapshot").warning(
+            "optional spread observation unavailable for %s", instrument_id, exc_info=True
+        )
+    return market, source_refs
+
+
 def analyze(
     engine: Engine,
     *,
@@ -249,7 +425,7 @@ def analyze(
     if persist:
         _persist(engine, report, instrument_id, timeframe)
         _persist_correlation(engine, report, timeframe)
-        if report.status == AgentStatus.OK.value and meta_market_context is not None:
+        if report.status == AgentStatus.OK.value:
             required_messages = (
                 AgentName.TECHNICAL.value,
                 AgentName.MARKET_REGIME.value,
@@ -259,12 +435,33 @@ def analyze(
                 report.messages[name] for name in required_messages if name in report.messages
             ]
             if len(snapshot_messages) == len(required_messages):
-                persist_meta_training_snapshot(
-                    engine,
-                    messages=snapshot_messages,
-                    market=meta_market_context,
-                    source_refs=meta_source_refs or {},
-                )
+                try:
+                    snapshot_inputs = (
+                        (meta_market_context, meta_source_refs or {})
+                        if meta_market_context is not None
+                        else _build_meta_snapshot_inputs(
+                            engine,
+                            gateway,
+                            instrument_id=instrument_id,
+                            symbol=symbol,
+                            timeframe=timeframe,
+                            asset_class=resolved_asset_class,
+                            as_of=now_utc,
+                        )
+                    )
+                    if snapshot_inputs is not None:
+                        market_context, source_refs = snapshot_inputs
+                        persist_meta_training_snapshot(
+                            engine,
+                            messages=snapshot_messages,
+                            market=market_context,
+                            source_refs=source_refs,
+                        )
+                except Exception:
+                    logging.getLogger("aat.intel.meta_snapshot").exception(
+                        "MetaLearner snapshot persistence skipped for graph run %s",
+                        report.graph_run_id,
+                    )
     return report
 
 
