@@ -499,6 +499,7 @@ def test_meta_learner_rejects_oof_model_trained_after_decision_time() -> None:
     with pytest.raises(ValueError, match="future or same-time"):
         MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
 
+
 def test_meta_learner_accepts_retrospective_oof_generation_with_historical_as_of() -> None:
     rows, _ = _rows(2)
     evidence = _oof_evidence(rows)
