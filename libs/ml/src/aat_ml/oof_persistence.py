@@ -46,9 +46,7 @@ def _canonical_json(value: dict[str, float]) -> str:
 def _validated_probabilities(model_name: str, predictions: dict[str, Any]) -> dict[str, float]:
     expected = _DIRECTION_CLASSES if model_name == "direction" else _REGIME_CLASSES
     if set(predictions) != set(expected):
-        raise OOFPersistenceError(
-            f"{model_name} predictions must contain exactly: " + ", ".join(expected)
-        )
+        raise OOFPersistenceError(f"{model_name} predictions must contain exactly: " + ", ".join(expected))
     values: dict[str, float] = {}
     for name in expected:
         value = predictions[name]
@@ -123,10 +121,7 @@ def save_oof_prediction(
             raise OOFPersistenceError("OOF model training labels overlap the prediction decision time")
         if generated_at < prediction_as_of:
             raise OOFPersistenceError("prediction generation time precedes its decision timestamp")
-        if (
-            record.instrument_id != str(target["instrument_id"])
-            or record.timeframe != target["timeframe"]
-        ):
+        if record.instrument_id != str(target["instrument_id"]) or record.timeframe != target["timeframe"]:
             raise OOFPersistenceError("OOF model instrument/timeframe does not match the meta row")
 
         inserted = conn.execute(
@@ -187,7 +182,9 @@ def save_oof_prediction(
                 "prediction_as_of": prediction_as_of,
             }
             if any(existing[key] != value for key, value in expected_existing.items()):
-                raise OOFPersistenceError("immutable OOF prediction already exists with different content or lineage")
+                raise OOFPersistenceError(
+                    "immutable OOF prediction already exists with different content or lineage"
+                )
             prediction_id = str(existing["prediction_id"])
             generated_at = existing["prediction_generated_at"]
         else:
