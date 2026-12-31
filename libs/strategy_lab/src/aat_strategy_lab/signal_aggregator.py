@@ -64,6 +64,8 @@ class AggregatedSignal:
     instrument: str
     timeframe: str
     as_of: datetime
+    signal_ts: datetime | None
+    data_ts: datetime | None
     direction: Direction
     confidence: float
     directional_agreement: float
@@ -139,6 +141,8 @@ def _flat(
     timeframe: str = "",
     snapshot_hash: str = "",
     source_ids: tuple[str, ...] = (),
+    signal_ts: datetime | None = None,
+    data_ts: datetime | None = None,
     rejected_ids: tuple[str, ...] = (),
     conflicting_ids: tuple[str, ...] = (),
     strategy_ids: tuple[str, ...] = (),
@@ -149,6 +153,8 @@ def _flat(
         instrument=instrument,
         timeframe=timeframe,
         as_of=context.as_of,
+        signal_ts=signal_ts,
+        data_ts=data_ts,
         direction="flat",
         confidence=0.0,
         directional_agreement=0.0,
@@ -230,7 +236,7 @@ def aggregate_strategy_signals(
             strategy_ids=tuple(sorted({item.strategy_id for item in ordered})),
             reason_codes=("inconsistent_decision_snapshot",),
         )
-    instrument, timeframe, _signal_ts, _data_ts, snapshot_hash = next(iter(identities))
+    instrument, timeframe, signal_ts, data_ts, snapshot_hash = next(iter(identities))
     source_ids = tuple(item.signal_id for item in ordered)
     strategy_ids = tuple(sorted({item.strategy_id for item in ordered}))
 
@@ -241,6 +247,8 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
             rejected_ids=source_ids,
             strategy_ids=strategy_ids,
             reason_codes=(f"news_risk_{context.news_risk_status}",),
@@ -282,6 +290,8 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
             rejected_ids=tuple(sorted(rejected)),
             strategy_ids=strategy_ids,
             reason_codes=tuple(sorted(rejection_reasons or {"no_eligible_signals"})),
@@ -324,6 +334,8 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
             rejected_ids=tuple(sorted(rejected)),
             conflicting_ids=tuple(sorted(set(within_group_conflicts))),
             strategy_ids=strategy_ids,
@@ -353,6 +365,8 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
             rejected_ids=tuple(sorted(rejected)),
             conflicting_ids=tuple(
                 sorted(set(within_group_conflicts) | {signal.signal_id for signal, _ in group_winners})
@@ -371,6 +385,8 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
             rejected_ids=tuple(sorted(rejected)),
             conflicting_ids=tuple(sorted(set(within_group_conflicts))),
             strategy_ids=strategy_ids,
@@ -405,6 +421,8 @@ def aggregate_strategy_signals(
         instrument=instrument,
         timeframe=timeframe,
         as_of=context.as_of,
+        signal_ts=signal_ts,
+        data_ts=data_ts,
         direction=direction,
         confidence=round(confidence, 6),
         directional_agreement=round(max(long_score, short_score) / total_score, 6),
