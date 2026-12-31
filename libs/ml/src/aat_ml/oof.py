@@ -97,9 +97,7 @@ def build_walk_forward_folds(
 
         train_limit = max(0, prediction_start_index - embargo_rows)
         train_indices = tuple(
-            index
-            for index in range(train_limit)
-            if label_end_at[index] < first_prediction_ts
+            index for index in range(train_limit) if label_end_at[index] < first_prediction_ts
         )
         if len(train_indices) < min_train_size:
             raise ValueError(
