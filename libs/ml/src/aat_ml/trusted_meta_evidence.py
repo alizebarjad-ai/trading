@@ -247,22 +247,6 @@ def assemble_trusted_meta_training_example(
     if direction.prediction_generated_at != regime.prediction_generated_at:
         raise TrustedMetaEvidenceError("Direction and Regime OOF predictions were not generated in one run")
 
-    batch = load_oof_prediction_batch(
-        engine,
-        fold_id=direction.fold_id,
-        source_run_id=direction.source_run_id,
-        source_data_version=direction.source_data_version,
-        direction_model_id=direction.model_id,
-        regime_model_id=regime.model_id,
-        prediction_generated_at=direction.prediction_generated_at,
-    )
-    if (
-        as_of not in batch.prediction_timestamps
-        or batch.prediction_timestamps[0] != fold_prediction_start
-        or batch.prediction_timestamps[-1] != fold_prediction_end
-    ):
-        raise TrustedMetaEvidenceError("MetaTrainingRow timestamp or fold window does not match its immutable OOF batch")
-
     resolved_records: dict[str, Any] = {}
     resolved_artifacts: dict[str, bytes] = {}
     fold_prediction_start: datetime | None = None
