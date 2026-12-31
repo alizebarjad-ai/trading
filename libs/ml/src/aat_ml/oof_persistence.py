@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import Engine, text
 
+from aat_ml.oof import WalkForwardFold
 from aat_ml.registry import load_oof_fold_model
 
 _DIRECTION_CLASSES = ("down", "flat", "up")
@@ -39,7 +40,7 @@ class PersistedOOFPrediction:
     prediction_sha256: str
 
 
-def _canonical_json(value: dict[str, float]) -> str:
+def _canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
@@ -211,6 +212,334 @@ def save_oof_prediction(
         prediction_generated_at=generated_at,
         predictions=values,
         prediction_sha256=prediction_hash,
+    )
+
+
+
+
+@dataclass(frozen=True)
+class PersistedOOFPredictionBatch:
+    batch_id: str
+    fold_id: str
+    source_run_id: str
+    source_data_version: str
+    direction_model_id: str
+    regime_model_id: str
+    prediction_generated_at: datetime
+    prediction_timestamps: tuple[datetime, ...]
+    direction_features: list[list[float]]
+    regime_train_features: list[list[float]]
+    regime_filter_context_features: list[list[float]]
+    regime_prediction_features: list[list[float]]
+    batch_sha256: str
+
+
+def _validated_feature_matrix(
+    values: Any,
+    *,
+    field: str,
+    columns: int,
+    allow_empty: bool = False,
+) -> list[list[float]]:
+    if not isinstance(values, (list, tuple)) or (not values and not allow_empty):
+        raise OOFPersistenceError(f"{field} must be a non-empty feature matrix")
+    result: list[list[float]] = []
+    for row_index, row in enumerate(values):
+        if not isinstance(row, (list, tuple)) or len(row) != columns:
+            raise OOFPersistenceError(f"{field}[{row_index}] must contain exactly {columns} features")
+        converted: list[float] = []
+        for column_index, value in enumerate(row):
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise OOFPersistenceError(f"{field}[{row_index}][{column_index}] must be numeric")
+            numeric = float(value)
+            if not math.isfinite(numeric):
+                raise OOFPersistenceError(f"{field}[{row_index}][{column_index}] must be finite")
+            converted.append(numeric)
+        result.append(converted)
+    return result
+
+
+def save_oof_prediction_batch(
+    engine: Engine,
+    *,
+    fold: WalkForwardFold,
+    source_run_id: str,
+    source_data_version: str,
+    direction_model_id: str,
+    regime_model_id: str,
+    prediction_generated_at: datetime,
+    prediction_timestamps: tuple[datetime, ...],
+    direction_features: Any,
+    regime_train_features: Any,
+    regime_filter_context_features: Any,
+    regime_prediction_features: Any,
+) -> PersistedOOFPredictionBatch:
+    """Persist exact feature inputs so OOF outputs can be recomputed from model artifacts."""
+    if not isinstance(fold, WalkForwardFold):
+        raise OOFPersistenceError("fold must be a WalkForwardFold")
+    if not source_data_version.strip():
+        raise OOFPersistenceError("source_data_version must not be empty")
+    if prediction_generated_at.tzinfo is None or prediction_generated_at.utcoffset() is None:
+        raise OOFPersistenceError("prediction_generated_at must be timezone-aware")
+    if prediction_generated_at < fold.prediction_end:
+        raise OOFPersistenceError("OOF batch generation must occur after the prediction window")
+    if (
+        not prediction_timestamps
+        or any(value.tzinfo is None or value.utcoffset() is None for value in prediction_timestamps)
+        or tuple(sorted(set(prediction_timestamps))) != prediction_timestamps
+        or prediction_timestamps[0] != fold.prediction_start
+        or prediction_timestamps[-1] != fold.prediction_end
+    ):
+        raise OOFPersistenceError("batch prediction timestamps must exactly span the fold prediction window")
+
+    direction_matrix = _validated_feature_matrix(
+        direction_features, field="direction_features", columns= len(__import__("aat_ml.features", fromlist=["FEATURE_COLUMNS"]).FEATURE_COLUMNS)
+    )
+    from aat_ml.features import REGIME_FEATURES
+
+    regime_train_matrix = _validated_feature_matrix(
+        regime_train_features, field="regime_train_features", columns=len(REGIME_FEATURES)
+    )
+    regime_context_matrix = _validated_feature_matrix(
+        regime_filter_context_features,
+        field="regime_filter_context_features",
+        columns=len(REGIME_FEATURES),
+        allow_empty=True,
+    )
+    regime_prediction_matrix = _validated_feature_matrix(
+        regime_prediction_features, field="regime_prediction_features", columns=len(REGIME_FEATURES)
+    )
+    if (
+        len(direction_matrix) != len(prediction_timestamps)
+        or len(regime_prediction_matrix) != len(prediction_timestamps)
+    ):
+        raise OOFPersistenceError("batch prediction feature rows do not match prediction timestamps")
+
+    direction_record, _direction_artifact, direction_metadata = load_oof_fold_model(
+        engine, model_id=direction_model_id
+    )
+    regime_record, _regime_artifact, regime_metadata = load_oof_fold_model(engine, model_id=regime_model_id)
+    for record, metadata, expected_name in (
+        (direction_record, direction_metadata, "direction__oof_fold"),
+        (regime_record, regime_metadata, "regime__oof_fold"),
+    ):
+        if (
+            record.name != expected_name
+            or record.instrument_id != direction_record.instrument_id
+            or record.timeframe != direction_record.timeframe
+            or metadata["fold_id"] != fold.fold_id
+            or metadata["source_run_id"] != source_run_id
+            or record.params.get("data_version") != source_data_version
+            or record.training_label_end != fold.training_label_end
+        ):
+            raise OOFPersistenceError("batch model artifacts do not share the supplied fold lineage")
+    if direction_record.instrument_id is None or direction_record.timeframe is None:
+        raise OOFPersistenceError("batch models require an instrument/timeframe scope")
+
+    payload = {
+        "fold_id": fold.fold_id,
+        "source_run_id": source_run_id,
+        "source_data_version": source_data_version,
+        "direction_model_id": direction_model_id,
+        "regime_model_id": regime_model_id,
+        "training_label_end": fold.training_label_end.isoformat(),
+        "prediction_start": fold.prediction_start.isoformat(),
+        "prediction_end": fold.prediction_end.isoformat(),
+        "prediction_generated_at": prediction_generated_at.isoformat(),
+        "prediction_timestamps": [value.isoformat() for value in prediction_timestamps],
+        "direction_features": direction_matrix,
+        "regime_train_features": regime_train_matrix,
+        "regime_filter_context_features": regime_context_matrix,
+        "regime_prediction_features": regime_prediction_matrix,
+    }
+    encoded = _canonical_json(payload)
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    with engine.begin() as conn:
+        inserted = conn.execute(
+            text(
+                """
+                INSERT INTO ml.oof_prediction_batches (
+                  fold_id, source_run_id, source_data_version, direction_model_id,
+                  regime_model_id, prediction_generated_at, batch_payload, batch_sha256
+                ) VALUES (
+                  :fold_id, :source_run_id, :data_version, :direction_model_id,
+                  :regime_model_id, :generated_at, CAST(:payload AS jsonb), :digest
+                )
+                ON CONFLICT (fold_id, source_run_id, source_data_version) DO NOTHING
+                RETURNING batch_id
+                """
+            ),
+            {
+                "fold_id": fold.fold_id,
+                "source_run_id": source_run_id,
+                "data_version": source_data_version,
+                "direction_model_id": direction_model_id,
+                "regime_model_id": regime_model_id,
+                "generated_at": prediction_generated_at,
+                "payload": encoded,
+                "digest": digest,
+            },
+        ).scalar_one_or_none()
+        if inserted is None:
+            existing = (
+                conn.execute(
+                    text(
+                        "SELECT batch_id, batch_sha256 FROM ml.oof_prediction_batches "
+                        "WHERE fold_id = :fold_id AND source_run_id = :source_run_id "
+                        "AND source_data_version = :data_version"
+                    ),
+                    {
+                        "fold_id": fold.fold_id,
+                        "source_run_id": source_run_id,
+                        "data_version": source_data_version,
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            if existing["batch_sha256"] != digest:
+                raise OOFPersistenceError("immutable OOF prediction batch already exists with different inputs")
+            batch_id = str(existing["batch_id"])
+        else:
+            batch_id = str(inserted)
+
+    return PersistedOOFPredictionBatch(
+        batch_id=batch_id,
+        fold_id=fold.fold_id,
+        source_run_id=source_run_id,
+        source_data_version=source_data_version,
+        direction_model_id=direction_model_id,
+        regime_model_id=regime_model_id,
+        prediction_generated_at=prediction_generated_at,
+        prediction_timestamps=prediction_timestamps,
+        direction_features=direction_matrix,
+        regime_train_features=regime_train_matrix,
+        regime_filter_context_features=regime_context_matrix,
+        regime_prediction_features=regime_prediction_matrix,
+        batch_sha256=digest,
+    )
+
+
+def load_oof_prediction_batch(
+    engine: Engine,
+    *,
+    fold_id: str,
+    source_run_id: str,
+    source_data_version: str,
+    direction_model_id: str,
+    regime_model_id: str,
+    prediction_generated_at: datetime,
+) -> PersistedOOFPredictionBatch:
+    """Load an immutable prediction batch and re-verify both model artifacts and input hash."""
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    """
+                    SELECT batch_id, fold_id, source_run_id, source_data_version,
+                           direction_model_id, regime_model_id, prediction_generated_at,
+                           batch_payload, batch_sha256
+                    FROM ml.oof_prediction_batches
+                    WHERE fold_id = :fold_id AND source_run_id = :source_run_id
+                      AND source_data_version = :data_version
+                    """
+                ),
+                {
+                    "fold_id": fold_id,
+                    "source_run_id": source_run_id,
+                    "data_version": source_data_version,
+                },
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        raise OOFPersistenceError("persisted OOF prediction input batch is missing")
+    payload = row["batch_payload"]
+    if not isinstance(payload, dict) or hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest() != row[
+        "batch_sha256"
+    ]:
+        raise OOFPersistenceError("persisted OOF prediction batch payload hash mismatch")
+    expected = {
+        "fold_id": fold_id,
+        "source_run_id": source_run_id,
+        "source_data_version": source_data_version,
+        "direction_model_id": direction_model_id,
+        "regime_model_id": regime_model_id,
+        "prediction_generated_at": prediction_generated_at.isoformat(),
+    }
+    if any(payload.get(key) != value or str(row[key]) != str(value) for key, value in expected.items()):
+        raise OOFPersistenceError("persisted OOF prediction batch lineage mismatch")
+    timestamps_raw = payload.get("prediction_timestamps")
+    if not isinstance(timestamps_raw, list):
+        raise OOFPersistenceError("persisted OOF batch timestamps are malformed")
+    try:
+        timestamps = tuple(datetime.fromisoformat(value) for value in timestamps_raw)
+    except (TypeError, ValueError) as exc:
+        raise OOFPersistenceError("persisted OOF batch timestamps are malformed") from exc
+    if (
+        not timestamps
+        or any(value.tzinfo is None or value.utcoffset() is None for value in timestamps)
+        or tuple(sorted(set(timestamps))) != timestamps
+    ):
+        raise OOFPersistenceError("persisted OOF batch timestamps are not ordered and timezone-aware")
+
+    direction_record, _direction_artifact, direction_metadata = load_oof_fold_model(
+        engine, model_id=direction_model_id
+    )
+    regime_record, _regime_artifact, regime_metadata = load_oof_fold_model(engine, model_id=regime_model_id)
+    if (
+        direction_record.name != "direction__oof_fold"
+        or regime_record.name != "regime__oof_fold"
+        or direction_metadata["fold_id"] != fold_id
+        or regime_metadata["fold_id"] != fold_id
+        or direction_metadata["source_run_id"] != source_run_id
+        or regime_metadata["source_run_id"] != source_run_id
+        or direction_record.params.get("data_version") != source_data_version
+        or regime_record.params.get("data_version") != source_data_version
+    ):
+        raise OOFPersistenceError("persisted OOF batch model lineage mismatch")
+
+    from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
+
+    direction_matrix = _validated_feature_matrix(
+        payload.get("direction_features"),
+        field="direction_features",
+        columns=len(FEATURE_COLUMNS),
+    )
+    regime_train_matrix = _validated_feature_matrix(
+        payload.get("regime_train_features"),
+        field="regime_train_features",
+        columns=len(REGIME_FEATURES),
+    )
+    regime_context_matrix = _validated_feature_matrix(
+        payload.get("regime_filter_context_features"),
+        field="regime_filter_context_features",
+        columns=len(REGIME_FEATURES),
+        allow_empty=True,
+    )
+    regime_prediction_matrix = _validated_feature_matrix(
+        payload.get("regime_prediction_features"),
+        field="regime_prediction_features",
+        columns=len(REGIME_FEATURES),
+    )
+    if len(direction_matrix) != len(timestamps) or len(regime_prediction_matrix) != len(timestamps):
+        raise OOFPersistenceError("persisted OOF batch features do not match its timestamps")
+
+    return PersistedOOFPredictionBatch(
+        batch_id=str(row["batch_id"]),
+        fold_id=fold_id,
+        source_run_id=source_run_id,
+        source_data_version=source_data_version,
+        direction_model_id=direction_model_id,
+        regime_model_id=regime_model_id,
+        prediction_generated_at=prediction_generated_at,
+        prediction_timestamps=timestamps,
+        direction_features=direction_matrix,
+        regime_train_features=regime_train_matrix,
+        regime_filter_context_features=regime_context_matrix,
+        regime_prediction_features=regime_prediction_matrix,
+        batch_sha256=str(row["batch_sha256"]),
     )
 
 
