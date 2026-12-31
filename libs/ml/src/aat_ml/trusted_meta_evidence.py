@@ -15,12 +15,13 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
+import numpy as np
 from aat_core.config.constants import AgentName
 from aat_core.contracts.agent import AgentMessage
-import numpy as np
 from sqlalchemy import Engine, text
 
 from aat_ml.direction import predict_direction_fold
+from aat_ml.features import REGIME_FEATURES
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 from aat_ml.meta_training_data import (
@@ -255,10 +256,17 @@ def assemble_trusted_meta_training_example(
         regime_model_id=regime.model_id,
         prediction_generated_at=direction.prediction_generated_at,
     )
-    if as_of not in batch.prediction_timestamps:
-        raise TrustedMetaEvidenceError("MetaTrainingRow timestamp is absent from its immutable OOF input batch")
+    if (
+        as_of not in batch.prediction_timestamps
+        or batch.prediction_timestamps[0] != fold_prediction_start
+        or batch.prediction_timestamps[-1] != fold_prediction_end
+    ):
+        raise TrustedMetaEvidenceError("MetaTrainingRow timestamp or fold window does not match its immutable OOF batch")
 
     resolved_records: dict[str, Any] = {}
+    resolved_artifacts: dict[str, bytes] = {}
+    fold_prediction_start: datetime | None = None
+    fold_prediction_end: datetime | None = None
     for prediction in (direction, regime):
         record, artifact, metadata = load_oof_fold_model(engine, model_id=prediction.model_id)
         if (
@@ -285,6 +293,11 @@ def assemble_trusted_meta_training_example(
             or not prediction_start <= as_of <= prediction_end
         ):
             raise TrustedMetaEvidenceError("OOF prediction timestamp falls outside its persisted fold window")
+        if fold_prediction_start is None:
+            fold_prediction_start = prediction_start
+            fold_prediction_end = prediction_end
+        elif fold_prediction_start != prediction_start or fold_prediction_end != prediction_end:
+            raise TrustedMetaEvidenceError("Direction and Regime model prediction windows do not match")
         _validate_source_graph_run(
             engine,
             source_run_id=prediction.source_run_id,
@@ -293,6 +306,7 @@ def assemble_trusted_meta_training_example(
             prediction_end=prediction_end,
         )
         resolved_records[prediction.model_name] = record
+        resolved_artifacts[prediction.model_name] = artifact
 
     direction_prepared = SimpleNamespace(
         fold_id=batch.fold_id,
@@ -310,14 +324,8 @@ def assemble_trusted_meta_training_example(
         prediction_features=np.asarray(batch.regime_prediction_features, dtype=float),
         prediction_timestamps=batch.prediction_timestamps,
     )
-    direction_recomputed = predict_direction_fold(
-        load_oof_fold_model(engine, model_id=direction.model_id)[1],
-        direction_prepared,
-    )
-    regime_recomputed = predict_regime_fold(
-        load_oof_fold_model(engine, model_id=regime.model_id)[1],
-        regime_prepared,
-    )
+    direction_recomputed = predict_direction_fold(resolved_artifacts["direction"], direction_prepared)
+    regime_recomputed = predict_regime_fold(resolved_artifacts["regime"], regime_prepared)
     if (
         tuple(item[0] for item in direction_recomputed) != batch.prediction_timestamps
         or tuple(item[0] for item in regime_recomputed) != batch.prediction_timestamps
@@ -353,6 +361,18 @@ def assemble_trusted_meta_training_example(
         }
         if set(persisted) != {"direction", "regime"}:
             raise TrustedMetaEvidenceError("OOF batch row is missing a persisted Direction or Regime prediction")
+        if (
+            persisted["direction"].model_id != batch.direction_model_id
+            or persisted["regime"].model_id != batch.regime_model_id
+            or any(
+                prediction.fold_id != batch.fold_id
+                or prediction.source_run_id != batch.source_run_id
+                or prediction.source_data_version != batch.source_data_version
+                or prediction.prediction_generated_at != batch.prediction_generated_at
+                for prediction in persisted.values()
+            )
+        ):
+            raise TrustedMetaEvidenceError("persisted OOF row does not belong to its immutable input batch")
         for model_name, expected_output in (
             ("direction", direction_output),
             ("regime", regime_output),
