@@ -95,9 +95,6 @@ class SessionAgent:
                 "confidence_semantics": "feature_completeness_only",
             },
             evidence=evidence,
-            rationale=(
-                f"active_sessions={','.join(payload['active_sessions']) or 'none'}; "
-                f"adr_samples={adr_samples}"
-            ),
+            rationale=f"active_sessions={','.join(payload['active_sessions']) or 'none'}; adr_samples={adr_samples}",
             model_ref="session_engine:1.1.0",
         )
