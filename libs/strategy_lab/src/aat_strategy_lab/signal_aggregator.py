@@ -120,8 +120,10 @@ def _validate_signal(signal: StrategySignal) -> None:
         not isinstance(item, str) or not item.strip() for item in signal.allowed_regimes
     ):
         raise ValueError("allowed_regimes must be a tuple of non-empty regime names")
-    if not isinstance(signal.data_snapshot_hash, str) or len(signal.data_snapshot_hash) != 64 or any(
-        char not in "0123456789abcdef" for char in signal.data_snapshot_hash
+    if (
+        not isinstance(signal.data_snapshot_hash, str)
+        or len(signal.data_snapshot_hash) != 64
+        or any(char not in "0123456789abcdef" for char in signal.data_snapshot_hash)
     ):
         raise ValueError("data_snapshot_hash must be a lowercase SHA-256 digest")
     if not isinstance(signal.reason_codes, tuple) or any(
@@ -353,10 +355,7 @@ def aggregate_strategy_signals(
             source_ids=source_ids,
             rejected_ids=tuple(sorted(rejected)),
             conflicting_ids=tuple(
-                sorted(
-                    set(within_group_conflicts)
-                    | {signal.signal_id for signal, _ in group_winners}
-                )
+                sorted(set(within_group_conflicts) | {signal.signal_id for signal, _ in group_winners})
             ),
             strategy_ids=strategy_ids,
             reason_codes=("directional_conflict",),
@@ -386,9 +385,9 @@ def aggregate_strategy_signals(
         (signal.expected_value * Decimal(str(score)) for signal, score in selected),
         Decimal("0"),
     ) / Decimal(str(selected_score))
-    opposing = {
-        signal.signal_id for signal, _ in group_winners if signal.direction != direction
-    } | set(within_group_conflicts)
+    opposing = {signal.signal_id for signal, _ in group_winners if signal.direction != direction} | set(
+        within_group_conflicts
+    )
     reason_codes = {
         "independent_group_weighting",
         "regime_filter_passed",
