@@ -725,7 +725,7 @@ def _order_blocks(
 
 
 def _key_liquidity_levels(
-    bars: Sequence[Bar], config: PriceActionConfig
+    bars: Sequence[Bar], config: PriceActionConfig, atr: float | None
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Build prior completed day/week and completed Asia-session levels.
 
@@ -804,6 +804,16 @@ def _key_liquidity_levels(
 
     current = bars[-1]
     high, low, close = float(current.high), float(current.low), float(current.close)
+    for group in levels.values():
+        if isinstance(group, dict) and "high" in group and "low" in group:
+            group["distance_to_high"] = close - float(group["high"])
+            group["distance_to_low"] = close - float(group["low"])
+            group["distance_to_high_atr"] = (
+                (close - float(group["high"])) / atr if atr and atr > 0 else None
+            )
+            group["distance_to_low_atr"] = (
+                (close - float(group["low"])) / atr if atr and atr > 0 else None
+            )
     sweeps: list[dict[str, Any]] = []
     for group_name, group in levels.items():
         if not isinstance(group, dict) or "high" not in group or "low" not in group:
@@ -820,6 +830,20 @@ def _key_liquidity_levels(
                         "level": level,
                         "level_source": group_name,
                         "at": to_utc(current.ts).isoformat(),
+                        "sweep_distance_atr": (
+                            (high - level) / atr
+                            if side == "high" and atr and atr > 0
+                            else (level - low) / atr
+                            if atr and atr > 0
+                            else None
+                        ),
+                        "reclaim_distance_atr": (
+                            (level - close) / atr
+                            if side == "high" and atr and atr > 0
+                            else (close - level) / atr
+                            if atr and atr > 0
+                            else None
+                        ),
                         "reclaimed": True,
                     }
                 )
@@ -881,7 +905,7 @@ def analyze_price_action(
     supply_demand_zones = _supply_demand_zones(visible, swings, cfg, cfg.atr_period, atr)
     candle_patterns, candle_metrics = _candle_patterns(visible, atr)
     candle_confirmations = _candle_pattern_confirmation(visible, cfg.atr_period)
-    liquidity_levels, key_level_sweeps = _key_liquidity_levels(visible, cfg)
+    liquidity_levels, key_level_sweeps = _key_liquidity_levels(visible, cfg, atr)
     liquidity_sweeps = _liquidity_sweeps(visible, cfg.liquidity_lookback, atr) + key_level_sweeps
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
