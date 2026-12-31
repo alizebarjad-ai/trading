@@ -660,8 +660,10 @@ def _key_liquidity_levels(
     by_day: dict[Any, list[Bar]] = {}
     by_week: dict[tuple[int, int], list[Bar]] = {}
     asia_by_day: dict[Any, list[Bar]] = {}
+    last_local_time_by_day: dict[Any, datetime] = {}
     for bar, local_ts in local_bars:
         by_day.setdefault(local_ts.date(), []).append(bar)
+        last_local_time_by_day[local_ts.date()] = local_ts
         iso = local_ts.isocalendar()
         by_week.setdefault((iso.year, iso.week), []).append(bar)
         if config.asia_start_hour < local_ts.hour + local_ts.minute / 60 <= config.asia_end_hour:
@@ -690,15 +692,11 @@ def _key_liquidity_levels(
         f"{max(prior_weeks)[0]}-W{max(prior_weeks)[1]:02d}" if prior_weeks else "",
     )
 
-    last_bar_time_by_day = {
-        day: max(local_ts for bar, local_ts in local_bars if local_ts.date() == day)
-        for day in asia_by_day
-    }
     asia_dates = [
         day
         for day, session_bars in asia_by_day.items()
         if session_bars
-        and last_bar_time_by_day[day].hour >= config.asia_end_hour
+        and last_local_time_by_day[day].hour >= config.asia_end_hour
         and (day < current_date or (day == current_date and current_local.hour >= config.asia_end_hour))
     ]
     asia_date = max(asia_dates) if asia_dates else None
