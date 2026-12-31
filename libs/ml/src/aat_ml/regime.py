@@ -212,7 +212,7 @@ def train_regime_fold_model(
         "state_to_regime": {str(key): value for key, value in state_to_regime.items()},
         "means_ret": {str(state): round(float(means_ret[state]), 8) for state in range(n_states)},
         "means_vol": {str(state): round(float(means_vol[state]), 8) for state in range(n_states)},
-        "oof_fold": metadata,
+        "data_version": prepared.data_version,
     }
     return TrainedRegimeFold(
         model_bytes=pickle.dumps(artifact),
