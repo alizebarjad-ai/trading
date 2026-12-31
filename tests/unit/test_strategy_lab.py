@@ -386,6 +386,88 @@ def test_price_action_structure_uses_confirmed_morning_star_candle() -> None:
     assert signal["score_components"]["candle"] == pytest.approx(1.0)
 
 
+def test_price_action_structure_scores_fair_value_gap_retest() -> None:
+    spec = spec_from_family("pa_fvg", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "liquidity_lookback": 10,
+        "score_threshold": 1.0,
+        "structure_weight": 0.0,
+        "liquidity_weight": 0.0,
+        "fvg_weight": 1.0,
+        "order_block_weight": 0.0,
+        "supply_demand_weight": 0.0,
+        "choch_weight": 0.0,
+        "candle_weight": 0.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    closes = [100.0 + (index % 2) * 0.1 for index in range(12)]
+    opens = closes.copy()
+    highs = [close + 0.2 for close in closes]
+    lows = [close - 0.2 for close in closes]
+    opens[10], closes[10], highs[10], lows[10] = 100.5, 101.3, 101.5, 101.0
+    opens[11], closes[11], highs[11], lows[11] = 101.3, 100.9, 101.2, 100.7
+    highs[8] = 100.2
+    state: dict[str, Any] = {}
+    signal = None
+    for index in range(len(closes)):
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": False,
+            }
+        )
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["score_components"]["fvg"] == pytest.approx(1.0)
+
+
+def test_price_action_structure_scores_liquidity_sweep_and_reclaim() -> None:
+    spec = spec_from_family("pa_liquidity", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "liquidity_lookback": 10,
+        "score_threshold": 1.0,
+        "structure_weight": 0.0,
+        "liquidity_weight": 1.0,
+        "fvg_weight": 0.0,
+        "order_block_weight": 0.0,
+        "supply_demand_weight": 0.0,
+        "choch_weight": 0.0,
+        "candle_weight": 0.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    closes = [100.0 + (index % 2) * 0.05 for index in range(11)]
+    opens = closes.copy()
+    highs = [100.5] * 11
+    lows = [99.5] * 11
+    opens[-1], closes[-1], highs[-1], lows[-1] = 100.0, 100.1, 100.2, 99.0
+    state: dict[str, Any] = {}
+    signal = None
+    for index in range(len(closes)):
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": False,
+            }
+        )
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["score_components"]["liquidity"] == pytest.approx(1.0)
+
+
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
