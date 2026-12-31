@@ -312,12 +312,8 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
     assert record.training_data_start == datetime.fromisoformat(
         learner.training_metrics["training_data_start"]
     )
-    assert record.training_data_end == datetime.fromisoformat(
-        learner.training_metrics["training_data_end"]
-    )
-    assert record.training_label_end == datetime.fromisoformat(
-        learner.training_metrics["training_label_end"]
-    )
+    assert record.training_data_end == datetime.fromisoformat(learner.training_metrics["training_data_end"])
+    assert record.training_label_end == datetime.fromisoformat(learner.training_metrics["training_label_end"])
     assert evaluation_id
 
     with pytest.raises(ValueError, match="MetaLearner activation is disabled"):
