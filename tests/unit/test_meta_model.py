@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -324,9 +325,7 @@ def test_meta_inference_is_scoped_and_advisory_only() -> None:
     assert output.model_ref == learner.model_ref
     assert output.as_of == datetime(2026, 12, 31, 10, 0, tzinfo=UTC).isoformat()
 
-    wrong_scope = ModelRecord(
-        **{**record.__dict__, "instrument_id": "another-instrument"}
-    )
+    wrong_scope = replace(record, instrument_id="another-instrument")
     with pytest.raises(ValueError, match="scope does not match"):
         predict_meta_advisory(
             record=wrong_scope,
