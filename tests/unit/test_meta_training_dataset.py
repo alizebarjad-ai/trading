@@ -93,8 +93,8 @@ def test_persisted_label_is_recomputed_and_source_refs_are_revalidated() -> None
 
 
 def test_persisted_label_rejects_policy_outcome_or_provenance_tampering() -> None:
-    import pytest
     import aat_ml.meta_training_dataset
+    import pytest
 
     cases = [
         ({"policy_sha256": "0" * 64}, "policy hash"),
@@ -117,7 +117,6 @@ def test_persisted_label_rejects_policy_outcome_or_provenance_tampering() -> Non
 
 def test_dataset_loader_returns_only_trusted_ordered_examples(monkeypatch: Any) -> None:
     import aat_ml.meta_training_dataset
-    import pytest
 
     record = {
         **_record(),
@@ -165,8 +164,6 @@ def test_dataset_loader_returns_only_trusted_ordered_examples(monkeypatch: Any) 
             oof_evidence=evidence,
         ),
     )
-
-    import aat_ml.meta_training_dataset
 
     dataset = aat_ml.meta_training_dataset.load_trusted_meta_training_dataset(
         engine,
