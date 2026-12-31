@@ -33,8 +33,6 @@ class DirectionFoldData:
     prediction_start: datetime
     prediction_end: datetime
 
-
-
 @dataclass(frozen=True)
 class RegimeFoldData:
     """Causal regime features aligned to the exact supervised OOF row universe."""
