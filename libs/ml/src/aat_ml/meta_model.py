@@ -238,7 +238,11 @@ class MetaLearner:
                         raise ValueError(
                             f"row {index} base prediction {name} was not generated for the decision timestamp"
                         )
-                    if is_model_artifact and trained_until >= prediction_as_of:
+                    if (
+                        is_model_artifact
+                        and isinstance(trained_until, datetime)
+                        and trained_until >= prediction_as_of
+                    ):
                         raise ValueError(
                             f"row {index} base model {name} was trained on future or same-time data"
                         )
