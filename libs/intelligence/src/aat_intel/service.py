@@ -337,8 +337,7 @@ def _build_meta_snapshot_inputs(
                 )
                 source_refs["spread"] = {
                     "source": spread.source or "market_data.spreads",
-                    "observation_id": spread.spread_id
-                    or f"{spread.ts.isoformat()}:{spread.version or 0}",
+                    "observation_id": spread.spread_id or f"{spread.ts.isoformat()}:{spread.version or 0}",
                     "venue": venue,
                     "instrument_id": instrument_id,
                     "unit": "fractional_return",
