@@ -160,7 +160,7 @@ def test_price_action_exposes_prior_day_week_and_completed_asia_levels() -> None
         start + timedelta(days=0, hours=7),
         start + timedelta(days=3, hours=7),
         start + timedelta(days=4, hours=1),
-        start + timedelta(days=4, hours=8),
+        start + timedelta(days=4, hours=7),
         start + timedelta(days=4, hours=10),
     ]
     bars = [
