@@ -21,8 +21,8 @@ def to_coordinator_signal(
     asset_class: str,
     market: str,
     reference_price: Decimal,
-    stop_price: Decimal | None,
-    take_profit_price: Decimal | None,
+    stop_price: Decimal | None = None,
+    take_profit_price: Decimal | None = None,
     horizon_bars: int = 1,
     model_ref: str | None = None,
     model_version: int | None = None,
@@ -49,6 +49,22 @@ def to_coordinator_signal(
         raise ValueError("market is required")
     if not isinstance(reference_price, Decimal) or not reference_price.is_finite() or reference_price <= 0:
         raise ValueError("reference_price must be a finite positive Decimal")
+    if stop_price is None:
+        if aggregated.stop_distance is None or not aggregated.stop_distance.is_finite():
+            raise ValueError("aggregate is missing a valid stop_distance")
+        stop_price = (
+            reference_price - aggregated.stop_distance
+            if aggregated.direction == "long"
+            else reference_price + aggregated.stop_distance
+        )
+    if take_profit_price is None:
+        if aggregated.take_profit_distance is None or not aggregated.take_profit_distance.is_finite():
+            raise ValueError("aggregate is missing a valid take_profit_distance")
+        take_profit_price = (
+            reference_price + aggregated.take_profit_distance
+            if aggregated.direction == "long"
+            else reference_price - aggregated.take_profit_distance
+        )
     for value, name in ((stop_price, "stop_price"), (take_profit_price, "take_profit_price")):
         if value is not None and (not isinstance(value, Decimal) or not value.is_finite() or value <= 0):
             raise ValueError(f"{name} must be a finite positive Decimal")
