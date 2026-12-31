@@ -51,7 +51,10 @@ def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
                 fold_id=f"fold-{index // 25}",
                 source_run_id=f"oof-run-{index}",
                 model_refs={name: f"model:{name}:v1" for name in row.base_predictions},
-                model_artifact_sha256={name: "a" * 64 for name in row.base_predictions},
+                model_artifact_sha256={
+                    name: "a" * 64 for name in row.base_predictions if name != "technical"
+                },
+                agent_message_sha256={"technical": "b" * 64},
                 trained_until={name: trained_until for name in row.base_predictions},
                 prediction_as_of={name: row.timestamp for name in row.base_predictions},
                 prediction_generated_at={name: row.timestamp for name in row.base_predictions},
@@ -531,7 +534,7 @@ def test_meta_learner_rejects_missing_or_malformed_oof_artifact_hash() -> None:
     rows, labels = _rows()
     evidence = _oof_evidence(rows)
     first = evidence[0]
-    evidence[0] = replace(first, model_artifact_sha256={"technical": "not-a-sha256"})
+    evidence[0] = replace(first, agent_message_sha256={})
     with pytest.raises(ValueError, match="cover every base prediction"):
         MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
 
@@ -541,7 +544,7 @@ def test_meta_learner_rejects_missing_or_malformed_oof_artifact_hash() -> None:
         first,
         model_artifact_sha256={
             **first.model_artifact_sha256,
-            "technical": "z" * 64,
+            "direction": "z" * 64,
         },
     )
     with pytest.raises(ValueError, match="lowercase SHA-256"):
