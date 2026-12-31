@@ -303,7 +303,12 @@ def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine:
                     "0.72, 'normalized_score_0_1', :observed, :received, 1, TRUE, "
                     "CAST(:metadata AS jsonb))"
                 ),
-                {"id": instrument_id, "observed": visible_at, "received": visible_received, "metadata": '{"levels":5}'},
+                {
+                    "id": instrument_id,
+                    "observed": visible_at,
+                    "received": visible_received,
+                    "metadata": '{"levels":5}',
+                },
             )
             conn.execute(
                 text(
@@ -323,7 +328,11 @@ def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine:
                     "VALUES (:id, 'forexer', 'unverified_feed', 'unknown_v1', "
                     "0.99, 'normalized_score_0_1', :observed, :received, 1, FALSE)"
                 ),
-                {"id": instrument_id, "observed": now - timedelta(seconds=30), "received": now - timedelta(seconds=20)},
+                {
+                    "id": instrument_id,
+                    "observed": now - timedelta(seconds=30),
+                    "received": now - timedelta(seconds=20),
+                },
             )
 
         observation = DataGateway(engine).get_liquidity_observation(
