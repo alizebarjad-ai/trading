@@ -7,9 +7,11 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import Engine, text
+
+from aat_ml.oof import WalkForwardFold
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,142 @@ def save_model(
         )
     return _record(row)
 
+
+
+def save_oof_fold_model(
+    engine: Engine,
+    *,
+    fold: WalkForwardFold,
+    source_run_id: str,
+    model_name: str,
+    model_ref: str,
+    artifact: bytes,
+    instrument_id: str,
+    timeframe: str,
+    params: dict[str, Any] | None = None,
+) -> ModelRecord:
+    """Persist one inactive fold-scoped base-model artifact with run lineage.
+
+    Temporal boundaries are taken from the immutable fold plan, never supplied
+    independently by the caller. The source run must already exist in
+    intel.graph_runs. Fold artifacts are stored in the normal model registry
+    with a dedicated purpose and can never be activated through this helper.
+    """
+    if not isinstance(fold, WalkForwardFold):
+        raise ValueError("fold must be a WalkForwardFold")
+    if not fold.fold_id or not fold.fold_id.startswith("wf-"):
+        raise ValueError("fold_id is not a canonical walk-forward fold identifier")
+    if not isinstance(model_name, str) or not model_name.strip():
+        raise ValueError("model_name is required")
+    if not isinstance(model_ref, str) or not model_ref.strip():
+        raise ValueError("model_ref is required")
+    if not artifact:
+        raise ValueError("fold model artifact cannot be empty")
+    try:
+        run_uuid = UUID(source_run_id)
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValueError("source_run_id must be an existing graph_run UUID") from exc
+
+    with engine.connect() as conn:
+        exists = conn.execute(
+            text("SELECT 1 FROM intel.graph_runs WHERE graph_run_id = :run_id"),
+            {"run_id": run_uuid},
+        ).scalar_one_or_none()
+    if exists is None:
+        raise ValueError("source_run_id does not identify a persisted intelligence graph run")
+
+    metadata = {
+        "fold_id": fold.fold_id,
+        "source_run_id": str(run_uuid),
+        "training_data_start": fold.training_data_start.isoformat(),
+        "training_data_end": fold.training_data_end.isoformat(),
+        "training_label_end": fold.training_label_end.isoformat(),
+        "prediction_start": fold.prediction_start.isoformat(),
+        "prediction_end": fold.prediction_end.isoformat(),
+    }
+    stored_params = dict(params or {})
+    if "oof_fold" in stored_params:
+        raise ValueError("caller cannot override reserved oof_fold metadata")
+    stored_params["oof_fold"] = metadata
+    return save_model(
+        engine,
+        name=f"{model_name.strip()}__oof_fold",
+        purpose="oof_fold_base_model",
+        model_ref=model_ref,
+        artifact=artifact,
+        params=stored_params,
+        instrument_id=instrument_id,
+        timeframe=timeframe,
+        training_data_start=fold.training_data_start,
+        training_data_end=fold.training_data_end,
+        training_label_end=fold.training_label_end,
+        activate=False,
+    )
+
+
+def load_oof_fold_model(
+    engine: Engine,
+    *,
+    model_id: str,
+) -> tuple[ModelRecord, bytes, dict[str, str]]:
+    """Load an exact inactive OOF fold artifact and verify its persisted lineage."""
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
+                    "timeframe, params, active, artifact FROM ml.models WHERE model_id = :id"
+                ),
+                {"id": model_id},
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        raise ValueError(f"unknown model_id: {model_id}")
+    record = _record(row)
+    if record.purpose != "oof_fold_base_model" or not record.name.endswith("__oof_fold"):
+        raise ValueError("registry record is not an OOF fold model")
+    if record.active:
+        raise ValueError("OOF fold model artifacts must remain inactive")
+    metadata = record.params.get("oof_fold")
+    if not isinstance(metadata, dict):
+        raise ValueError("OOF fold model is missing persisted fold metadata")
+    required = {
+        "fold_id",
+        "source_run_id",
+        "training_data_start",
+        "training_data_end",
+        "training_label_end",
+        "prediction_start",
+        "prediction_end",
+    }
+    if set(metadata) != required:
+        raise ValueError("OOF fold metadata is incomplete")
+    artifact = bytes(row["artifact"])
+    expected = record.params.get("_artifact_sha256")
+    actual = hashlib.sha256(artifact).hexdigest()
+    if not isinstance(expected, str) or actual != expected:
+        raise ValueError("OOF fold model artifact hash mismatch")
+    try:
+        run_uuid = UUID(metadata["source_run_id"])
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValueError("OOF fold source run identifier is invalid") from exc
+    with engine.connect() as conn:
+        exists = conn.execute(
+            text("SELECT 1 FROM intel.graph_runs WHERE graph_run_id = :run_id"),
+            {"run_id": run_uuid},
+        ).scalar_one_or_none()
+    if exists is None:
+        raise ValueError("OOF fold source graph run is no longer available")
+    if (
+        metadata["training_data_start"] != record.training_data_start.isoformat()
+        or metadata["training_data_end"] != record.training_data_end.isoformat()
+        or metadata["training_label_end"] != record.training_label_end.isoformat()
+    ):
+        raise ValueError("OOF fold metadata does not match registry training boundaries")
+    return record, artifact, {key: str(value) for key, value in metadata.items()}
 
 def load_active_model(
     engine: Engine,
