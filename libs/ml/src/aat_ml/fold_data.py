@@ -79,6 +79,7 @@ def prepare_regime_fold_data(
         prediction_end=validated.prediction_end,
     )
 
+
 def prepare_direction_fold_data(
     bars: list[Bar],
     fold: WalkForwardFold,
