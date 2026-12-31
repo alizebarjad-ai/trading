@@ -17,7 +17,9 @@ The first implementation emits:
 - Three-candle fair-value gaps with open, mitigated, or filled state.
 - Displacement-confirmed order-block candidates and supply/demand zones.
 - Doji, pin-bar, engulfing, inside-bar, outside-bar, rejection, momentum, morning-star and evening-star patterns.
-- ATR and explicit data provenance.
+- ATR, distances from the current close to confirmed swing levels, timeframe identity, and an explicitly uncalibrated swing-evidence strength descriptor.
+- Next-bar confirmation events for directional candlestick patterns, with pattern and confirmation timestamps.
+- Prior completed day/week and completed Asia-session liquidity levels, with same-bar sweep/reclaim events where applicable.
 
 ## Causality and data contract
 
@@ -31,7 +33,7 @@ The first implementation emits:
 
 ## Integration policy
 
-The Price Action Agent runs as an independent LangGraph node. It exposes the same causal structure, liquidity levels and sweeps, FVG, order-block and supply/demand evidence for both the intermediate and higher timeframe, alongside their trend alignment with the current timeframe. Higher-timeframe bars are loaded as of the same timestamp and only closed bars are analyzed. The payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules. The payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules.
+The Price Action Agent runs as an independent LangGraph node. It exposes the same causal structure, liquidity levels and sweeps, FVG, order-block and supply/demand evidence for both the intermediate and higher timeframe, alongside their trend alignment with the current timeframe. The three levels are current, intermediate and higher timeframe; the agent loads both additional series as of the same timestamp and only closed bars are analyzed. Higher-timeframe bars are loaded as of the same timestamp and only closed bars are analyzed. The payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules. The payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules.
 
 The agent confidence field measures feature completeness only. It is not a directional probability, strategy expectancy, or evidence of profitability.
 
@@ -44,6 +46,6 @@ This phase does not implement strategy generation, parameter optimization, backt
 
 The strategy catalogue includes a separate `price_action_structure` family. It is not the legacy `price_action` template: it uses right-bar-confirmed swing points, close-through BOS and CHoCH events, prior-range liquidity sweeps/reclaims, fair-value-gap retests, displacement-confirmed order-block retests, compact supply/demand-base retests, and pin-bar, engulfing and three-candle star confirmations. Entry scores are weighted evidence sums, not probabilities. CHoCH and BOS have separate score components; Order Block and supply/demand zones have separate lifecycles and weights. The default score threshold requires confluence; parameter validation prevents a threshold that exceeds the maximum available score.
 
-Stops combine ATR distance with the latest confirmed structural invalidation level. Exits use opposite structural breaks, invalidation of the latest confirmed swing or a maximum holding period. All calculations use only bars available at the current close; execution remains on the next bar through the existing event-driven backtest engine. The H1 research batch configuration remains unchanged while backtest work is paused; this family is available for later evaluation.
+Stops combine ATR distance with the latest confirmed structural invalidation level. Targets use a confirmed structural swing level when it clears the configured minimum reward-to-risk; otherwise they fall back to the larger of the ATR target and the minimum reward-to-risk distance. Exits use opposite structural breaks, invalidation of the latest confirmed swing or a maximum holding period. All calculations use only bars available at the current close; execution remains on the next bar through the existing event-driven backtest engine. The H1 research batch configuration remains unchanged while backtest work is paused; this family is available for later evaluation.
 
 Implementation is not evidence of profitability. The family still requires cost-aware walk-forward, stress, regime-cohort and G1–G12 evaluation on existing Forexer, Gold and Bybit history.
