@@ -778,7 +778,7 @@ def _key_liquidity_levels(
         for day, session_bars in asia_by_day.items()
         if session_bars
         and (
-            config.asia_end_hour == 24 and day < current_date
+            (config.asia_end_hour == 24 and day < current_date)
             or last_local_time_by_day[day].hour >= config.asia_end_hour
         )
         and (day < current_date or (day == current_date and current_local.hour >= config.asia_end_hour))
