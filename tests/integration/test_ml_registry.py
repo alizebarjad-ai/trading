@@ -78,10 +78,12 @@ def engine() -> Iterator[Engine]:
     command.upgrade(Config("infra/migrations/alembic.ini"), "head")
     eng = make_engine(TEST_DB_URL)
     with eng.begin() as conn:
+        conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
         conn.execute(text("DELETE FROM ml.evaluations"))
         conn.execute(text("DELETE FROM ml.models"))
     yield eng
     with eng.begin() as conn:
+        conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
         conn.execute(text("DELETE FROM ml.evaluations"))
         conn.execute(text("DELETE FROM ml.models"))
     eng.dispose()
