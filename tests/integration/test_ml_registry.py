@@ -566,27 +566,15 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
         initial_train_size=200,
         embargo_rows=2,
     )
-    target_run_id = uuid4()
     source_run_ids = {fold.fold_id: str(uuid4()) for fold in plan.folds}
     generated_at = bars[-1].ts + timedelta(days=2)
     row_ids: list[str] = []
     model_ids: list[str] = []
-    run_ids = [target_run_id, *(uuid4() for _ in plan.folds)]
-    source_by_fold = dict(zip(plan.folds, run_ids[1:], strict=True))
+    source_by_fold = {fold: uuid4() for fold in plan.folds}
+    target_run_ids: list[str] = []
+    run_ids = [*(str(value) for value in source_by_fold.values())]
 
     with engine.begin() as conn:
-        conn.execute(
-            text(
-                "INSERT INTO intel.graph_runs "
-                "(graph_run_id, instrument_id, timeframe, as_of, status) "
-                "VALUES (:id, :instrument_id, '1h', :as_of, 'ok')"
-            ),
-            {
-                "id": target_run_id,
-                "instrument_id": BTC_ID,
-                "as_of": generated_at,
-            },
-        )
         for fold, run_id in source_by_fold.items():
             source_run_ids[fold.fold_id] = str(run_id)
             conn.execute(
@@ -607,6 +595,20 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
             for timestamp in (timestamps[index] for index in fold.prediction_indices)
         ]
         for index, as_of in enumerate(prediction_timestamps):
+            target_run_id = uuid4()
+            target_run_ids.append(str(target_run_id))
+            conn.execute(
+                text(
+                    "INSERT INTO intel.graph_runs "
+                    "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                    "VALUES (:id, :instrument_id, '1h', :as_of, 'ok')"
+                ),
+                {
+                    "id": target_run_id,
+                    "instrument_id": BTC_ID,
+                    "as_of": as_of,
+                },
+            )
             row_id = conn.execute(
                 text(
                     """
