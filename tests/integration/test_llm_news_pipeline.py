@@ -431,7 +431,7 @@ def test_event_impact_learning_stores_stats_and_gateway_reads_them(engine: Engin
                     "VALUES (:id, 0.8, ARRAY['AAPL'], ARRAY['earnings'], 'earnings', 0.5, 'days', "
                     "'{}'::uuid[], 'test', :pub) ON CONFLICT (news_id) DO NOTHING"
                 ),
-                {"id": news_id},
+                {"id": news_id, "pub": published},
             )
     result = compute_event_impact(engine, now=NOW)
     assert result["stored"] >= 3
