@@ -501,6 +501,8 @@ class MetaLearner:
         else:
             uncertainty = 1.0
         expected_holding = max(1.0, 1.0 / row.volatility * 0.5) if row.volatility > 0 else 5.0
+        if row.transaction_cost is None or row.spread is None:
+            raise ValueError("prediction requires explicit spread and transaction_cost")
         cost_penalty = row.transaction_cost + row.spread
         ev = cal_prob * abs(expected_return) - (1.0 - cal_prob) * risk_estimate - cost_penalty
         opportunity_score = ev * confidence * (1.0 - uncertainty)
