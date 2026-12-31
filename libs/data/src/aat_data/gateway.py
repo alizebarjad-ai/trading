@@ -291,7 +291,7 @@ class DataGateway:
             "published_at <= :as_of",
             "received_at <= :as_of",
             "COALESCE(payload->>'usable_for_point_in_time', 'true') <> 'false'",
-            "AND (payload->>'publication_source' IS DISTINCT FROM 'alfred' OR "
+            "(payload->>'publication_source' IS DISTINCT FROM 'alfred' OR "
             "((payload->>'vintage_date')::date + 1) <= CAST((:as_of AT TIME ZONE 'UTC') AS date))",
         ]
         params: dict[str, Any] = {"kind": kind, "as_of": as_of_utc}
