@@ -69,8 +69,10 @@ def test_alfred_sync_uses_vintage_publication_dates(engine: Engine) -> None:
             )
         ).all()
     assert len(rows) == 2
-    assert rows[0][1] == "2024-01-03"
-    assert rows[0][2] == "alfred"
+    published_by_vintage = {str(row[1]): row[0] for row in rows}
+    assert published_by_vintage["2024-01-03"] == datetime(2024, 1, 4, tzinfo=UTC)
+    assert published_by_vintage["2024-03-20"] == datetime(2024, 3, 21, tzinfo=UTC)
+    assert all(row[2] == "alfred" for row in rows)
 
 
 def test_alfred_sync_idempotent(engine: Engine) -> None:
