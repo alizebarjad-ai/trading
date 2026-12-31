@@ -127,7 +127,10 @@ def build_meta_walk_forward_folds(
             raise ValueError(f"fold {base_fold.fold_id} training labels overlap calibration")
         if calibration_label_end >= test_start:
             raise ValueError(f"fold {base_fold.fold_id} calibration labels overlap test")
-        if train_indices[-1] >= calibration_indices[0] or calibration_indices[-1] >= base_fold.prediction_indices[0]:
+        if (
+            train_indices[-1] >= calibration_indices[0]
+            or calibration_indices[-1] >= base_fold.prediction_indices[0]
+        ):
             raise ValueError(f"fold {base_fold.fold_id} temporal partitions are not strictly ordered")
 
         identity = (
