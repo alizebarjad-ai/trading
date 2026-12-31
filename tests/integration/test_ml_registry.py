@@ -206,7 +206,6 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
     assert d in ("up", "down", "flat")
 
 
-
 def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: Engine) -> None:
     run_id = uuid4()
     start = datetime(2026, 10, 1, tzinfo=UTC)
