@@ -129,6 +129,183 @@ def train_regime_hmm(bars: list[Bar], *, n_states: int = N_STATES, seed: int = S
     )
 
 
+
+@dataclass(frozen=True)
+class TrainedRegimeFold:
+    """One fold-scoped HMM artifact with explicit training and prediction windows."""
+
+    model_bytes: bytes
+    model_ref: str
+    params: dict[str, Any]
+    fold_id: str
+    data_version: str
+    n_obs: int
+    training_data_start: datetime
+    training_data_end: datetime
+    training_label_end: datetime
+    prediction_start: datetime
+    prediction_end: datetime
+
+
+def train_regime_fold_model(
+    bars: list[Bar],
+    fold: Any,
+    *,
+    n_states: int = N_STATES,
+    seed: int = SEED,
+) -> TrainedRegimeFold:
+    """Fit the HMM and scaler only on the verified training partition of one fold."""
+    from aat_ml.fold_data import prepare_regime_fold_data
+
+    if n_states != N_STATES:
+        raise ValueError(f"only {N_STATES} states are supported (one per regime label)")
+    prepared = prepare_regime_fold_data(bars, fold)
+    if len(prepared.train_features) < MIN_OBS:
+        raise ValueError(f"need at least {MIN_OBS} fold observations, got {len(prepared.train_features)}")
+
+    scaler = StandardScaler().fit(prepared.train_features)
+    train_scaled = scaler.transform(prepared.train_features)
+    hmm = GaussianHMM(
+        n_components=n_states,
+        covariance_type="diag",
+        n_iter=200,
+        tol=1e-3,
+        random_state=seed,
+        init_params="stmc",
+        params="stmc",
+    )
+    hmm.fit(train_scaled)
+    states = hmm.predict(train_scaled)
+    means_ret = np.array(
+        [
+            float(prepared.train_features[states == state, 0].mean())
+            if (states == state).any()
+            else 0.0
+            for state in range(n_states)
+        ]
+    )
+    means_vol = np.array(
+        [
+            float(prepared.train_features[states == state, 1].mean())
+            if (states == state).any()
+            else 0.0
+            for state in range(n_states)
+        ]
+    )
+    state_to_regime = _assign_labels(means_ret, means_vol)
+    metadata = {
+        "fold_id": prepared.fold_id,
+        "data_version": prepared.data_version,
+        "training_data_start": prepared.training_data_start.isoformat(),
+        "training_data_end": prepared.training_data_end.isoformat(),
+        "training_label_end": prepared.training_label_end.isoformat(),
+        "prediction_start": prepared.prediction_start.isoformat(),
+        "prediction_end": prepared.prediction_end.isoformat(),
+    }
+    artifact = {
+        "scaler": scaler,
+        "hmm": hmm,
+        "state_to_regime": state_to_regime,
+        "oof_fold": metadata,
+    }
+    model_ref = f"hmm:gaussian:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}"
+    params: dict[str, Any] = {
+        "n_states": n_states,
+        "features": REGIME_FEATURES,
+        "n_obs": len(prepared.train_features),
+        "seed": seed,
+        "state_to_regime": {str(key): value for key, value in state_to_regime.items()},
+        "means_ret": {str(state): round(float(means_ret[state]), 8) for state in range(n_states)},
+        "means_vol": {str(state): round(float(means_vol[state]), 8) for state in range(n_states)},
+        "oof_fold": metadata,
+    }
+    return TrainedRegimeFold(
+        model_bytes=pickle.dumps(artifact),
+        model_ref=model_ref,
+        params=params,
+        fold_id=prepared.fold_id,
+        data_version=prepared.data_version,
+        n_obs=len(prepared.train_features),
+        training_data_start=prepared.training_data_start,
+        training_data_end=prepared.training_data_end,
+        training_label_end=prepared.training_label_end,
+        prediction_start=prepared.prediction_start,
+        prediction_end=prepared.prediction_end,
+    )
+
+
+def _causal_hmm_filter(hmm: Any, observations: np.ndarray) -> np.ndarray:
+    """Forward-only HMM state probabilities; unlike predict_proba, no future smoothing."""
+    if observations.ndim != 2 or len(observations) == 0:
+        raise ValueError("HMM filter requires a non-empty two-dimensional sequence")
+    log_emissions = np.asarray(hmm._compute_log_likelihood(observations), dtype=float)
+    start = np.clip(np.asarray(hmm.startprob_, dtype=float), 1e-300, 1.0)
+    transition = np.clip(np.asarray(hmm.transmat_, dtype=float), 1e-300, 1.0)
+    log_start = np.log(start)
+    log_transition = np.log(transition)
+    posterior = np.empty((len(observations), len(start)), dtype=float)
+
+    log_alpha = log_start + log_emissions[0]
+    normalizer = np.logaddexp.reduce(log_alpha)
+    if not np.isfinite(normalizer):
+        raise ValueError("HMM initial state likelihood is not finite")
+    log_alpha -= normalizer
+    posterior[0] = np.exp(log_alpha)
+
+    for index in range(1, len(observations)):
+        predicted = np.array(
+            [
+                np.logaddexp.reduce(log_alpha + log_transition[:, state])
+                for state in range(len(start))
+            ]
+        )
+        log_alpha = predicted + log_emissions[index]
+        normalizer = np.logaddexp.reduce(log_alpha)
+        if not np.isfinite(normalizer):
+            raise ValueError(f"HMM state likelihood is not finite at observation {index}")
+        log_alpha -= normalizer
+        posterior[index] = np.exp(log_alpha)
+    return posterior
+
+
+def predict_regime_fold(
+    artifact: bytes,
+    prepared: Any,
+) -> list[tuple[datetime, dict[str, float]]]:
+    """Produce causal, timestamp-aligned regime probabilities for one OOF window."""
+    data = pickle.loads(artifact)
+    metadata = data.get("oof_fold")
+    if not isinstance(metadata, dict):
+        raise ValueError("regime artifact is missing OOF fold metadata")
+    if metadata.get("fold_id") != prepared.fold_id or metadata.get("data_version") != prepared.data_version:
+        raise ValueError("regime artifact does not match the prepared fold dataset")
+
+    scaler: Any = data["scaler"]
+    hmm: Any = data["hmm"]
+    state_to_regime = {int(key): str(value) for key, value in data["state_to_regime"].items()}
+    sequence = np.concatenate(
+        (prepared.train_features, prepared.filter_context_features, prepared.prediction_features),
+        axis=0,
+    )
+    filtered = _causal_hmm_filter(hmm, scaler.transform(sequence))
+    prediction_offset = len(prepared.train_features) + len(prepared.filter_context_features)
+    prediction_states = filtered[prediction_offset:]
+    results: list[tuple[datetime, dict[str, float]]] = []
+    for timestamp, state_probabilities in zip(
+        prepared.prediction_timestamps,
+        prediction_states,
+        strict=True,
+    ):
+        raw = {regime: 0.0 for regime in REGIME_ORDER}
+        for state, probability in enumerate(state_probabilities):
+            regime = state_to_regime.get(state)
+            if regime not in raw:
+                raise ValueError(f"regime artifact contains an unsupported state label: {regime}")
+            raw[regime] += float(probability)
+        results.append((timestamp, _normalise(raw)))
+    return results
+
+
 def _normalise(raw: dict[str, float]) -> dict[str, float]:
     total = sum(raw.values())
     if total <= 0:
