@@ -21,7 +21,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | News / sentiment | `agents/news.py`, `sentiment.py`, `aat_news.finbert`, migration 0021 | INTEGRATED (optional local FinBERT inference, explicit sentiment confidence and coverage; deterministic fallback retained) | calibrate confidence against labeled news, improve event impact validation and source freshness/quality |
 | Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | holiday conventions, instrument-specific hours and OOS cohorts |
 | Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44/#59 | INTEGRATED (context-only agent + causal MTF confluence, swing-confirmed structure, BOS/CHoCH quality, clustered supply/demand zones, FVG/OB lifecycle and candle metrics) | calibrated feature scoring, active research batch wiring and OOS validation |
-| Meta-Learner | `aat_ml/meta_model.py` | IMPLEMENTED (chronological OOF-only fitting, disjoint calibration window, untouched chronological test metrics, boundary label-overlap checks) | registry artifact persistence, production inference wiring, drift monitoring and controlled candidate promotion |
+| Meta-Learner | `aat_ml/meta_model.py`, `aat_ml.registry` | IMPLEMENTED (chronological OOF-only fitting, disjoint calibration window, untouched chronological test metrics, boundary label-overlap checks; versioned JSON artifact export/import for native LightGBM and NumPy fallback) | registry persistence/inference wiring, drift monitoring and controlled candidate promotion |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (12 approved families including independent London momentum, New York continuation and Session reversal templates) | Session templates require an explicit `session_context` payload; no backtest-engine adapter or batch wiring is included during the user-directed pause |
@@ -154,6 +154,17 @@ remain paused at the user's direction. This change does not edit the backtest
 engine, research batches, or historical data.
 
 
-## ALFRED vintage visibility correction — implementation pending CI verification
+## ALFRED vintage visibility correction — merged and CI-verified (PR #64)
 
 ALFRED `realtime_start` is date-granular and does not provide an intraday publication timestamp. Treating its date as midnight UTC could expose a value before the source's release occurred. The adapter now delays date-only vintage visibility to the next UTC day boundary; the DataGateway also applies this rule to legacy rows already stored with vintage-date midnight. Estimated FRED lags remain excluded from point-in-time reads. This is a conservative availability policy, not an assertion about the exact intraday release time.
+
+
+## Meta-Learner artifact portability — implementation in progress
+
+The MetaLearner now exports and restores a versioned JSON artifact without Python pickle:
+- LightGBM models use native Booster model text.
+- The NumPy logistic fallback stores finite numeric weights and bias.
+- Calibration parameters, feature configuration, model reference and training metrics are preserved.
+- Unknown artifact versions, malformed JSON, unsupported model kinds and invalid numeric state fail closed.
+
+This is an artifact-format foundation only. It does not yet register or activate a Meta-Learner candidate, add a runtime Agent, connect the output to opportunity ranking, or implement drift monitoring. Those steps remain separate and must retain the user's backtest pause and live-execution disablement.
