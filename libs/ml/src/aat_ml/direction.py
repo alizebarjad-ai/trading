@@ -371,9 +371,6 @@ class TrainedDirectionFold:
     prediction_start: datetime
     prediction_end: datetime
 
-
-
-
 class NativeDirectionBooster:
     """Small sklearn-compatible view over a portable native LightGBM Booster."""
 
@@ -436,7 +433,10 @@ def _load_direction_fold_artifact(artifact: bytes) -> dict[str, Any]:
         raise ValueError("direction fold artifact has invalid class metadata")
     kind = payload.get("model_kind")
     if kind == "constant":
-        model: Any = ConstantModel(int(payload["constant_class"]))
+        constant_class = payload.get("constant_class")
+        if type(constant_class) is not int or constant_class not in range(N_CLASSES):
+            raise ValueError("direction fold artifact has an invalid constant class")
+        model: Any = ConstantModel(constant_class)
     elif kind == "lightgbm_native":
         model = NativeDirectionBooster(str(payload["model_text"]), classes)
     else:
