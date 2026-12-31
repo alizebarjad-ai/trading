@@ -99,7 +99,6 @@ def test_validate_terminal_fails_closed_when_algo_trading_is_enabled() -> None:
         validate_terminal(mt5)
 
 
-
 class _ExecuteResult:
     rowcount = 1
 
