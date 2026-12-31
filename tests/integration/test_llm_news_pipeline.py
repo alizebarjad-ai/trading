@@ -453,6 +453,10 @@ def test_event_impact_learning_stores_stats_and_gateway_reads_them(engine: Engin
         ).scalar_one()
     assert rows >= 3
 
+    # Snapshot writes are idempotent for the same computation cutoff.
+    repeated = compute_event_impact(engine, now=NOW)
+    assert repeated["stored"] == 0
+
     # A historical decision cannot see snapshots computed later.
     assert (
         gw.get_event_impact(
