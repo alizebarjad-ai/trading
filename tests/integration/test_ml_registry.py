@@ -18,6 +18,7 @@ from aat_data.canonical import Bar
 from aat_ml.direction import predict_direction, train_direction_model
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.oof import WalkForwardFold
+from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -26,12 +27,10 @@ from aat_ml.registry import (
     load_active_model,
     load_meta_learner_candidate,
     load_oof_fold_model,
-    load_oof_predictions,
     save_evaluation,
     save_meta_learner_candidate,
     save_model,
     save_oof_fold_model,
-    save_oof_prediction,
 )
 from aat_ml.train import train_symbol
 from alembic import command
