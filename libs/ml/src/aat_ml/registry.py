@@ -74,6 +74,9 @@ def save_model(
             raise ValueError("all model training time boundaries must be provided together")
         if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries if value is not None):
             raise ValueError("model training time boundaries must be timezone-aware")
+        assert training_data_start is not None
+        assert training_data_end is not None
+        assert training_label_end is not None
         if not (training_data_start <= training_data_end <= training_label_end):
             raise ValueError("model training time boundaries are not ordered")
     params.setdefault("_artifact_sha256", hashlib.sha256(artifact).hexdigest())
