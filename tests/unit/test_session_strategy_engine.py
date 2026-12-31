@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 from aat_data.canonical import Bar
+from aat_data.sessions import forex_trading_day
 from aat_strategy_lab.session_strategy_engine import (
     SessionStrategyConfig,
     analyze_session_strategies,
@@ -14,12 +15,13 @@ def _history(as_of: datetime, overrides: dict[datetime, tuple[float, float, floa
     start = datetime(2025, 12, 20, tzinfo=UTC)
     rows: list[Bar] = []
     current = start
+    current_trading_day = forex_trading_day(as_of)
     while current <= as_of:
         if current in overrides:
             open_price, high, low, close = overrides[current]
-        elif current.date() == as_of.date() and current.hour <= 8:
+        elif forex_trading_day(current) == current_trading_day and current.hour <= 8:
             open_price, high, low, close = 100.0, 100.4, 99.6, 100.1
-        elif current.date() == as_of.date():
+        elif forex_trading_day(current) == current_trading_day:
             open_price, high, low, close = 100.1, 100.3, 99.9, 100.1
         else:
             open_price, high, low, close = 100.0, 101.0, 99.0, 100.1
