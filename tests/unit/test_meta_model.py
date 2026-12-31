@@ -82,6 +82,30 @@ def test_meta_learner_uses_chronological_calibration_and_untouched_test() -> Non
     assert output.as_of == rows[-1].timestamp.isoformat()
 
 
+def test_meta_learner_honors_explicit_walk_forward_partition_sizes() -> None:
+    rows, labels = _rows()
+    learner = MetaLearner(
+        MetaLearnerConfig(
+            min_samples=200,
+            min_calibration_samples=30,
+            min_test_samples=30,
+        )
+    )
+    metrics = learner.train(
+        rows,
+        labels,
+        [True] * len(rows),
+        oof_evidence=_oof_evidence(rows),
+        split_sizes=(130, 60, 60),
+    )
+
+    assert metrics["n_train"] == 130
+    assert metrics["n_calibration"] == 60
+    assert metrics["n_test"] == 60
+    assert metrics["split_boundaries"]["train_end"] == rows[129].timestamp.isoformat()
+    assert metrics["split_boundaries"]["test_start"] == rows[190].timestamp.isoformat()
+
+
 def test_meta_learner_rejects_missing_oof_flags() -> None:
     rows, labels = _rows()
     learner = MetaLearner()
