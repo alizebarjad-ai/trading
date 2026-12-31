@@ -114,8 +114,7 @@ def assemble_meta_feature_row(
     if regime not in _REGIMES or not isinstance(probabilities, dict):
         raise ValueError("market regime payload is incomplete or unsupported")
     regime_probabilities = {
-        name: _finite_number(probabilities.get(name), f"regime_probabilities.{name}")
-        for name in _REGIMES
+        name: _finite_number(probabilities.get(name), f"regime_probabilities.{name}") for name in _REGIMES
     }
     if any(value < 0 or value > 1 for value in regime_probabilities.values()):
         raise ValueError("regime probabilities must be in [0, 1]")
@@ -153,7 +152,10 @@ def assemble_meta_feature_row(
         raise ValueError("base model confidences must be in [0, 1]")
 
     prediction_uncertainty = float(
-        math.sqrt(sum((value - sum(base_predictions.values()) / 3.0) ** 2 for value in base_predictions.values()) / 3.0)
+        math.sqrt(
+            sum((value - sum(base_predictions.values()) / 3.0) ** 2 for value in base_predictions.values())
+            / 3.0
+        )
     )
     return MetaFeatureRow(
         base_predictions=base_predictions,
