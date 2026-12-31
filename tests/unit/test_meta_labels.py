@@ -6,7 +6,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from aat_ml.meta_labels import MetaLabelError, MetaOutcomePolicy, build_meta_outcome_label
+from aat_ml.meta_labels import (
+    MetaLabelError,
+    MetaOutcomePolicy,
+    _validate_cost_ref,
+    _validate_price_ref,
+    build_meta_outcome_label,
+)
 
 
 def test_long_label_uses_net_return_after_costs() -> None:
@@ -86,3 +92,72 @@ def test_rejects_temporal_leakage_and_horizon_violations(entry_offset: int, exit
 def test_rejects_non_fee_adjusted_policy() -> None:
     with pytest.raises(MetaLabelError, match="fee-adjusted"):
         MetaOutcomePolicy("gross-only", 1, 3600, fee_adjusted=False)
+
+
+def test_price_reference_must_match_instrument_venue_and_exact_observation_time() -> None:
+    observed_at = datetime(2026, 12, 1, 10, 1, tzinfo=UTC)
+    ref = {
+        "source": "broker",
+        "observation_id": "quote-1",
+        "instrument_id": "instrument-eurusd",
+        "venue": "forexer",
+        "unit": "instrument_price",
+        "value": "1.05",
+        "observed_at": observed_at,
+        "received_at": observed_at,
+    }
+    _validate_price_ref(
+        {"entry": ref},
+        key="entry",
+        expected_value=Decimal("1.05"),
+        expected_observation_at=observed_at,
+        instrument_id="instrument-eurusd",
+        venue="forexer",
+    )
+    with pytest.raises(MetaLabelError, match="instrument or venue"):
+        _validate_price_ref(
+            {"entry": {**ref, "instrument_id": "another-instrument"}},
+            key="entry",
+            expected_value=Decimal("1.05"),
+            expected_observation_at=observed_at,
+            instrument_id="instrument-eurusd",
+            venue="forexer",
+        )
+    with pytest.raises(MetaLabelError, match="stale"):
+        _validate_price_ref(
+            {"entry": {**ref, "observed_at": observed_at - timedelta(seconds=1)}},
+            key="entry",
+            expected_value=Decimal("1.05"),
+            expected_observation_at=observed_at,
+            instrument_id="instrument-eurusd",
+            venue="forexer",
+        )
+
+
+def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> None:
+    as_of = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    ref = {
+        "source": "broker",
+        "observation_id": "cost-1",
+        "instrument_id": "instrument-eurusd",
+        "venue": "forexer",
+        "unit": "fractional_return",
+        "value": "0.001",
+        "observed_at": as_of - timedelta(minutes=1),
+        "received_at": as_of,
+    }
+    _validate_cost_ref(
+        ref,
+        instrument_id="instrument-eurusd",
+        venue="forexer",
+        expected_value=Decimal("0.001"),
+        as_of=as_of,
+    )
+    with pytest.raises(MetaLabelError, match="not known at decision time"):
+        _validate_cost_ref(
+            {**ref, "received_at": as_of + timedelta(seconds=1)},
+            instrument_id="instrument-eurusd",
+            venue="forexer",
+            expected_value=Decimal("0.001"),
+            as_of=as_of,
+        )
