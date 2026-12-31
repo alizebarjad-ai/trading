@@ -62,10 +62,18 @@ def _validate_partition(
     partitions = (fold.train_indices, fold.calibration_indices, fold.test_indices)
     for name, indices in zip(("train", "calibration", "test"), partitions, strict=True):
         if not indices or tuple(sorted(set(indices))) != indices:
-            raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} {name} indices must be non-empty, unique and ordered")
+            raise MetaWalkForwardEvaluationError(
+                f"fold {fold.fold_id} {name} indices must be non-empty, unique and ordered"
+            )
         if any(type(index) is not int or index < 0 or index >= len(rows) for index in indices):
-            raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} {name} index is outside the trusted dataset")
-    if set(partitions[0]) & set(partitions[1]) or set(partitions[0]) & set(partitions[2]) or set(partitions[1]) & set(partitions[2]):
+            raise MetaWalkForwardEvaluationError(
+                f"fold {fold.fold_id} {name} index is outside the trusted dataset"
+            )
+    if (
+        set(partitions[0]) & set(partitions[1])
+        or set(partitions[0]) & set(partitions[2])
+        or set(partitions[1]) & set(partitions[2])
+    ):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} partitions overlap")
 
     train_rows = [rows[index] for index in fold.train_indices]
@@ -89,26 +97,28 @@ def _validate_partition(
     if any(value is None for value in timestamps):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} contains a row without a timestamp")
     ordered_timestamps = [value for value in timestamps if value is not None]
-    if any(
-        current <= previous for previous, current in pairwise(ordered_timestamps)
-    ):
+    if any(current <= previous for previous, current in pairwise(ordered_timestamps)):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} rows are not strictly chronological")
     if not all(selected_flags):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} contains non-OOF rows")
-    if ordered_timestamps[0] != fold.training_data_start or ordered_timestamps[len(train_rows) - 1] != fold.training_data_end:
+    if (
+        ordered_timestamps[0] != fold.training_data_start
+        or ordered_timestamps[len(train_rows) - 1] != fold.training_data_end
+    ):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} training timestamps do not match its plan")
     if ordered_timestamps[len(train_rows)] != fold.calibration_start:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} calibration start does not match its plan")
     calibration_end_index = len(train_rows) + len(calibration_rows) - 1
     if ordered_timestamps[calibration_end_index] != fold.calibration_end:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} calibration end does not match its plan")
-    if ordered_timestamps[calibration_end_index + 1] != fold.test_start or ordered_timestamps[-1] != fold.test_end:
+    if (
+        ordered_timestamps[calibration_end_index + 1] != fold.test_start
+        or ordered_timestamps[-1] != fold.test_end
+    ):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} test timestamps do not match its plan")
 
     train_label_end = max(row.label_end_at for row in train_rows if row.label_end_at is not None)
-    calibration_label_end = max(
-        row.label_end_at for row in calibration_rows if row.label_end_at is not None
-    )
+    calibration_label_end = max(row.label_end_at for row in calibration_rows if row.label_end_at is not None)
     if train_label_end != fold.training_label_end or calibration_label_end != fold.calibration_label_end:
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} label horizons do not match its plan")
     if train_label_end >= fold.calibration_start or calibration_label_end >= fold.test_start:
