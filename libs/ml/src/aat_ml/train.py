@@ -120,6 +120,9 @@ def train_symbol(
             params=hmm.params,
             instrument_id=instrument_id,
             timeframe=timeframe,
+            training_data_start=hmm.training_data_start,
+            training_data_end=hmm.training_data_end,
+            training_label_end=hmm.training_data_end,
         )
         hmm_metrics = {
             "n_obs": hmm.n_obs,
@@ -156,6 +159,9 @@ def train_symbol(
             params=lgbm.params,
             instrument_id=instrument_id,
             timeframe=timeframe,
+            training_data_start=lgbm.training_data_start,
+            training_data_end=lgbm.training_data_end,
+            training_label_end=lgbm.training_label_end,
         )
         evaluation_id = save_evaluation(
             engine,
