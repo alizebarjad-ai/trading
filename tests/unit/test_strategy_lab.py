@@ -212,6 +212,7 @@ def test_price_action_structure_confirms_order_block_retest() -> None:
     opens = [closes[0], *closes[:-1]]
     highs = [max(open_price, close) + 0.3 for open_price, close in zip(opens, closes, strict=True)]
     lows = [min(open_price, close) - 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    lows[-1] = 10.8
     state: dict[str, Any] = {}
     signal = None
     for index in range(len(closes)):
