@@ -92,6 +92,7 @@ dependencies = [
     { name = "aat-core" },
     { name = "polars" },
     { name = "sqlalchemy" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
 ]
 
 [package.metadata]
@@ -99,6 +100,7 @@ requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "polars", specifier = ">=1.0" },
     { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "tzdata", specifier = ">=2024.1" },
 ]
 
 [[package]]
