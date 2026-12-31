@@ -679,6 +679,23 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
             (fold.direction_model_id, fold.regime_model_id) for fold in retry.folds
         ] == [(fold.direction_model_id, fold.regime_model_id) for fold in result.folds]
     finally:
+        with engine.connect() as conn:
+            orphaned_model_ids = [
+                str(value)
+                for value in conn.execute(
+                    text(
+                        "SELECT model_id FROM ml.models "
+                        "WHERE purpose = 'oof_fold_base_model' AND instrument_id = :instrument_id "
+                        "AND timeframe = '1h' AND params->'oof_fold'->>'fold_id' = ANY(:fold_ids) "
+                        "AND params->'oof_fold'->>'source_run_id' = ANY(:source_run_ids)"
+                    ),
+                    {
+                        "instrument_id": BTC_ID,
+                        "fold_ids": [fold.fold_id for fold in plan.folds],
+                        "source_run_ids": list(source_run_ids.values()),
+                    },
+                ).scalars()
+            ]
         with engine.begin() as conn:
             if row_ids:
                 conn.execute(
@@ -689,10 +706,11 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
                     text("DELETE FROM ml.meta_training_rows WHERE row_id = ANY(:row_ids)"),
                     {"row_ids": row_ids},
                 )
-            if model_ids:
+            cleanup_model_ids = sorted(set(model_ids).union(orphaned_model_ids))
+            if cleanup_model_ids:
                 conn.execute(
                     text("DELETE FROM ml.models WHERE model_id = ANY(:model_ids)"),
-                    {"model_ids": model_ids},
+                    {"model_ids": cleanup_model_ids},
                 )
             conn.execute(
                 text("DELETE FROM intel.graph_runs WHERE graph_run_id = ANY(:run_ids)"),
