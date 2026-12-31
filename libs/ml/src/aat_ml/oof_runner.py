@@ -272,7 +272,9 @@ def run_technical_oof(
             direction_values, regime_values, strict=True
         ):
             if direction_at != regime_at:
-                raise OOFRunnerError("Direction and Regime predictions refer to different decision timestamps")
+                raise OOFRunnerError(
+                    "Direction and Regime predictions refer to different decision timestamps"
+                )
             row_id = target_rows[direction_at]
             direction_saved.append(
                 save_oof_prediction(
