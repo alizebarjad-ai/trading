@@ -196,9 +196,10 @@ def test_aggregator_neutralizes_conflicting_signals_inside_one_correlation_group
 
 
 def test_aggregator_requires_valid_point_in_time_provenance() -> None:
-    invalid = replace(_signal("future-data"), data_ts=AS_OF + timedelta(seconds=1))
+    invalid_hash = replace(_signal("invalid-hash"), data_snapshot_hash="bad")
     with pytest.raises(ValueError, match="data_snapshot_hash"):
-        aggregate_strategy_signals(
-            [replace(invalid, data_snapshot_hash="bad")],
-            _context(),
-        )
+        aggregate_strategy_signals([invalid_hash], _context())
+
+    future_data = replace(_signal("future-data"), data_ts=AS_OF + timedelta(seconds=1))
+    with pytest.raises(ValueError, match="data_ts cannot be later"):
+        aggregate_strategy_signals([future_data], _context())
