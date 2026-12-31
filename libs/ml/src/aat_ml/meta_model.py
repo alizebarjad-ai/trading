@@ -40,9 +40,7 @@ class MetaFeatureRow:
         # an observed zero. Persisted feature rows retain None for missing values.
         lookup["liquidity"] = self.liquidity if self.liquidity is not None else 0.0
         lookup["spread"] = self.spread if self.spread is not None else 0.0
-        lookup["transaction_cost"] = (
-            self.transaction_cost if self.transaction_cost is not None else 0.0
-        )
+        lookup["transaction_cost"] = self.transaction_cost if self.transaction_cost is not None else 0.0
         lookup["liquidity_available"] = float(self.liquidity is not None)
         lookup["spread_available"] = float(self.spread is not None)
         lookup["transaction_cost_available"] = float(self.transaction_cost is not None)
