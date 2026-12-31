@@ -55,7 +55,9 @@ def process_strategy_outputs(
     controls. This function does not implement a parallel order path.
     """
     if coordinator.mode is not Mode.PAPER:
-        raise RuntimeError("strategy signal pipeline is restricted to PAPER mode until the final execution phase")
+        raise RuntimeError(
+            "strategy signal pipeline is restricted to PAPER mode until the final execution phase"
+        )
 
     signals = [
         signal
