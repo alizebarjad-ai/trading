@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import numpy as np
+import pytest
+from aat_data.canonical import Bar
+from aat_ml import direction
+from aat_ml.direction import predict_direction_fold, train_direction_fold_model
+from aat_ml.direction import labelled_frame
+from aat_ml.fold_data import prepare_direction_fold_data
+from aat_ml.oof import build_walk_forward_folds
+from aat_ml.regime import _causal_hmm_filter
+
+
+def _bars(count: int = 320) -> list[Bar]:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows: list[Bar] = []
+    price = 100.0
+    for index in range(count):
+        price *= 1.0 + (0.0015 if index % 3 else -0.001)
+        close = Decimal(str(round(price, 6)))
+        rows.append(
+            Bar(
+                ts=start + timedelta(hours=index),
+                open=close,
+                high=close * Decimal("1.002"),
+                low=close * Decimal("0.998"),
+                close=close,
+                volume=Decimal("1000"),
+            )
+        )
+    return rows
+
+
+def _large_fold(bars: list[Bar]):
+    frame = labelled_frame(bars)
+    timestamps = frame["ts"].to_list()
+    label_end_at = [*timestamps[1:], timestamps[-1] + timedelta(hours=1)]
+    plan = build_walk_forward_folds(
+        timestamps,
+        label_end_at,
+        n_splits=2,
+        min_train_size=100,
+        initial_train_size=130,
+        embargo_rows=2,
+    )
+    return plan.folds[0]
+
+
+def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, np.ndarray] = {}
+
+    class FakeClassifier:
+        def __init__(self, **kwargs: object) -> None:
+            self.classes_ = np.array([], dtype=int)
+
+        def fit(self, features: np.ndarray, labels: np.ndarray) -> FakeClassifier:
+            captured["features"] = features.copy()
+            captured["labels"] = labels.copy()
+            self.classes_ = np.unique(labels)
+            return self
+
+        def predict_proba(self, features: np.ndarray) -> np.ndarray:
+            return np.full((len(features), len(self.classes_)), 1.0 / len(self.classes_))
+
+    monkeypatch.setattr(direction, "LGBMClassifier", FakeClassifier)
+    bars = _bars()
+    fold = _large_fold(bars)
+    prepared = prepare_direction_fold_data(bars, fold)
+
+    trained = train_direction_fold_model(bars, fold, n_estimators=10)
+    predictions = predict_direction_fold(trained.model_bytes, prepared)
+
+    np.testing.assert_array_equal(captured["features"], prepared.train_features)
+    np.testing.assert_array_equal(captured["labels"], prepared.train_labels)
+    assert len(predictions) == len(fold.prediction_indices)
+    assert [timestamp for timestamp, _ in predictions] == list(prepared.prediction_timestamps)
+    assert trained.fold_id == fold.fold_id
+    assert trained.data_version == prepared.data_version
+
+
+def test_causal_hmm_filter_is_invariant_to_unseen_future_observations() -> None:
+    class FakeHMM:
+        startprob_ = np.array([0.6, 0.4])
+        transmat_ = np.array([[0.9, 0.1], [0.2, 0.8]])
+
+        def _compute_log_likelihood(self, observations: np.ndarray) -> np.ndarray:
+            value = observations[:, 0]
+            return np.column_stack((-value**2, -(value - 1.0) ** 2))
+
+    prefix = np.array([[0.1], [0.3]])
+    first = _causal_hmm_filter(FakeHMM(), np.vstack((prefix, [[0.2]])))
+    second = _causal_hmm_filter(FakeHMM(), np.vstack((prefix, [[100.0]])))
+
+    np.testing.assert_allclose(first[:2], second[:2])
+    np.testing.assert_allclose(first.sum(axis=1), np.ones(3))
+    np.testing.assert_allclose(second.sum(axis=1), np.ones(3))
