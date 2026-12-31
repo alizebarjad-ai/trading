@@ -121,9 +121,10 @@ def _persist(engine: Engine, report: RunReport, instrument_id: str, timeframe: s
                 text(
                     "INSERT INTO intel.agent_runs "
                     "(run_id, agent, graph_run_id, as_of, input_refs, output, schema_version, model_ref, "
-                    "status, latency_ms) "
+                    "status, latency_ms, message_envelope) "
                     "VALUES (:id, :agent, :graph, :as_of, CAST(:refs AS jsonb), CAST(:out AS jsonb), "
-                    ":sv, :model, :status, :latency) ON CONFLICT (run_id) DO NOTHING"
+                    ":sv, :model, :status, :latency, CAST(:envelope AS jsonb)) "
+                    "ON CONFLICT (run_id) DO NOTHING"
                 ),
                 {
                     "id": str(msg.message_id),
@@ -136,6 +137,7 @@ def _persist(engine: Engine, report: RunReport, instrument_id: str, timeframe: s
                     "model": msg.model_ref,
                     "status": msg.status.value,
                     "latency": report.latencies.get(msg.agent.value),
+                    "envelope": json.dumps(msg.model_dump(mode="json")),
                 },
             )
 
