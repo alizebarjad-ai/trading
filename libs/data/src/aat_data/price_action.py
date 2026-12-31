@@ -339,14 +339,13 @@ def _fair_value_gaps(
                 "size_atr": width / atr if atr and atr > 0 else None,
                 "displacement_atr": round(displacement_atr, 6) if displacement_atr is not None else None,
                 "displacement_confirmed": (
-                    displacement_atr is not None
-                    and displacement_atr >= config.displacement_atr_multiple
+                    displacement_atr is not None and displacement_atr >= config.displacement_atr_multiple
                 ),
                 "associated_break": associated_break,
                 "prior_structure": prior_structure,
             }
         )
-    return zones[-config.max_zones:]
+    return zones[-config.max_zones :]
 
 
 def _candle_patterns(
@@ -808,12 +807,8 @@ def _key_liquidity_levels(
         if isinstance(group, dict) and "high" in group and "low" in group:
             group["distance_to_high"] = close - float(group["high"])
             group["distance_to_low"] = close - float(group["low"])
-            group["distance_to_high_atr"] = (
-                (close - float(group["high"])) / atr if atr and atr > 0 else None
-            )
-            group["distance_to_low_atr"] = (
-                (close - float(group["low"])) / atr if atr and atr > 0 else None
-            )
+            group["distance_to_high_atr"] = (close - float(group["high"])) / atr if atr and atr > 0 else None
+            group["distance_to_low_atr"] = (close - float(group["low"])) / atr if atr and atr > 0 else None
     sweeps: list[dict[str, Any]] = []
     for group_name, group in levels.items():
         if not isinstance(group, dict) or "high" not in group or "low" not in group:
