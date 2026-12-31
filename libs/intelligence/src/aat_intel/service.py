@@ -20,6 +20,8 @@ from aat_core.contracts.common import utc_now
 from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
 from aat_ml.registry import ModelStore
+from aat_ml.meta_features import MetaMarketContext
+from aat_ml.meta_training_data import persist_meta_training_snapshot
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
@@ -185,6 +187,8 @@ def analyze(
     persist: bool = True,
     graph: AnalysisGraph | None = None,
     asset_class: str | None = None,
+    meta_market_context: MetaMarketContext | None = None,
+    meta_source_refs: dict[str, Any] | None = None,
 ) -> RunReport:
     """Run one analysis on stored data visible at `as_of` and persist it.
 
@@ -193,6 +197,14 @@ def analyze(
     """
     if timeframe not in TIMEFRAME_SECONDS:
         raise ValueError(f"unsupported timeframe {timeframe!r}")
+    if (meta_market_context is None) != (meta_source_refs is None):
+        raise ValueError("meta_market_context and meta_source_refs must be supplied together")
+    if meta_market_context is not None and (
+        meta_market_context.instrument_id != instrument_id
+        or meta_market_context.instrument != symbol
+        or meta_market_context.timeframe != timeframe
+    ):
+        raise ValueError("MetaMarketContext scope must match the analysis instrument and timeframe")
     now_utc = (as_of or utc_now()).astimezone(UTC)
     gateway = DataGateway(engine)
     stale = stale_bars(gateway=gateway, instrument_id=instrument_id, timeframe=timeframe, as_of=now_utc)
@@ -237,6 +249,22 @@ def analyze(
     if persist:
         _persist(engine, report, instrument_id, timeframe)
         _persist_correlation(engine, report, timeframe)
+        if report.status == AgentStatus.OK.value and meta_market_context is not None:
+            required_messages = (
+                AgentName.TECHNICAL.value,
+                AgentName.MARKET_REGIME.value,
+                AgentName.DIRECTION_MODEL.value,
+            )
+            snapshot_messages = [
+                report.messages[name] for name in required_messages if name in report.messages
+            ]
+            if len(snapshot_messages) == len(required_messages):
+                persist_meta_training_snapshot(
+                    engine,
+                    messages=snapshot_messages,
+                    market=meta_market_context,
+                    source_refs=meta_source_refs or {},
+                )
     return report
 
 
