@@ -178,7 +178,9 @@ def test_spread_source_provenance_round_trips_through_gateway(engine: Engine) ->
         assert spread.ts == observed_at
     finally:
         with engine.begin() as conn:
-            conn.execute(text("DELETE FROM market_data.spreads WHERE instrument_id = :id"), {"id": instrument_id})
+            conn.execute(
+                text("DELETE FROM market_data.spreads WHERE instrument_id = :id"), {"id": instrument_id}
+            )
             conn.execute(
                 text("DELETE FROM market_data.instruments WHERE instrument_id = :id"),
                 {"id": instrument_id},
