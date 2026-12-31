@@ -805,8 +805,10 @@ def _key_liquidity_levels(
     high, low, close = float(current.high), float(current.low), float(current.close)
     for group in levels.values():
         if isinstance(group, dict) and "high" in group and "low" in group:
-            group["distance_to_high"] = close - float(group["high"])
-            group["distance_to_low"] = close - float(group["low"])
+            group["signed_distance_to_high"] = close - float(group["high"])
+            group["signed_distance_to_low"] = close - float(group["low"])
+            group["distance_to_high"] = abs(group["signed_distance_to_high"])
+            group["distance_to_low"] = abs(group["signed_distance_to_low"])
             group["distance_to_high_atr"] = (close - float(group["high"])) / atr if atr and atr > 0 else None
             group["distance_to_low_atr"] = (close - float(group["low"])) / atr if atr and atr > 0 else None
     sweeps: list[dict[str, Any]] = []
