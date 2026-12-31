@@ -301,7 +301,7 @@ def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine:
                     "received_at, source_version, verified, metadata) "
                     "VALUES (:id, 'forexer', 'broker_depth_feed', 'top_of_book_depth_v1', "
                     "0.72, 'normalized_score_0_1', :observed, :received, 1, TRUE, "
-                    "CAST('{\\"levels\\":5}' AS jsonb))"
+                    "CAST(:metadata AS jsonb))"
                 ),
                 {"id": instrument_id, "observed": visible_at, "received": visible_received, "metadata": '{"levels":5}'},
             )
