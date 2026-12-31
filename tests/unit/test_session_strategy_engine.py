@@ -4,11 +4,11 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
-from aat_data.sessions import forex_trading_day
 from aat_data.session_patterns import (
     SessionStrategyConfig,
     analyze_session_strategies,
 )
+from aat_data.sessions import forex_trading_day
 
 
 def _history(
