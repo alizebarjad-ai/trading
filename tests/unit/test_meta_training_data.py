@@ -1,4 +1,5 @@
 """Tests for persisted MetaLearner training snapshot boundaries."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime
