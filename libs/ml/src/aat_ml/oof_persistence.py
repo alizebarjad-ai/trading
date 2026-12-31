@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import Engine, text
 
+from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
 from aat_ml.oof import WalkForwardFold
 from aat_ml.registry import load_oof_fold_model
 
@@ -293,9 +294,8 @@ def save_oof_prediction_batch(
         raise OOFPersistenceError("batch prediction timestamps must exactly span the fold prediction window")
 
     direction_matrix = _validated_feature_matrix(
-        direction_features, field="direction_features", columns= len(__import__("aat_ml.features", fromlist=["FEATURE_COLUMNS"]).FEATURE_COLUMNS)
+        direction_features, field="direction_features", columns=len(FEATURE_COLUMNS)
     )
-    from aat_ml.features import REGIME_FEATURES
 
     regime_train_matrix = _validated_feature_matrix(
         regime_train_features, field="regime_train_features", columns=len(REGIME_FEATURES)
@@ -468,8 +468,17 @@ def load_oof_prediction_batch(
         "regime_model_id": regime_model_id,
         "prediction_generated_at": prediction_generated_at.isoformat(),
     }
-    if any(payload.get(key) != value or str(row[key]) != str(value) for key, value in expected.items()):
-        raise OOFPersistenceError("persisted OOF prediction batch lineage mismatch")
+    if any(payload.get(key) != value for key, value in expected.items()):
+        raise OOFPersistenceError("persisted OOF prediction batch payload lineage mismatch")
+    if (
+        str(row["fold_id"]) != fold_id
+        or str(row["source_run_id"]) != source_run_id
+        or str(row["source_data_version"]) != source_data_version
+        or str(row["direction_model_id"]) != direction_model_id
+        or str(row["regime_model_id"]) != regime_model_id
+        or row["prediction_generated_at"] != prediction_generated_at
+    ):
+        raise OOFPersistenceError("persisted OOF prediction batch database lineage mismatch")
     timestamps_raw = payload.get("prediction_timestamps")
     if not isinstance(timestamps_raw, list):
         raise OOFPersistenceError("persisted OOF batch timestamps are malformed")
@@ -481,8 +490,10 @@ def load_oof_prediction_batch(
         not timestamps
         or any(value.tzinfo is None or value.utcoffset() is None for value in timestamps)
         or tuple(sorted(set(timestamps))) != timestamps
+        or payload.get("prediction_start") != timestamps[0].isoformat()
+        or payload.get("prediction_end") != timestamps[-1].isoformat()
     ):
-        raise OOFPersistenceError("persisted OOF batch timestamps are not ordered and timezone-aware")
+        raise OOFPersistenceError("persisted OOF batch timestamps are not ordered or match its fold window")
 
     direction_record, _direction_artifact, direction_metadata = load_oof_fold_model(
         engine, model_id=direction_model_id
@@ -499,8 +510,6 @@ def load_oof_prediction_batch(
         or regime_record.params.get("data_version") != source_data_version
     ):
         raise OOFPersistenceError("persisted OOF batch model lineage mismatch")
-
-    from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
 
     direction_matrix = _validated_feature_matrix(
         payload.get("direction_features"),
