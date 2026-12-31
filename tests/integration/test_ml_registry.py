@@ -283,8 +283,6 @@ def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: En
                 conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": record_id})
             conn.execute(text("DELETE FROM intel.graph_runs WHERE graph_run_id = :id"), {"id": run_id})
 
-
-
 def test_oof_prediction_persistence_binds_row_artifact_and_actual_generation_time(engine: Engine) -> None:
     source_run_id = uuid4()
     target_run_id = uuid4()
