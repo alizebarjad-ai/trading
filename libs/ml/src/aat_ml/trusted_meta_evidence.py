@@ -334,7 +334,9 @@ def assemble_trusted_meta_training_example(
         tuple(item[0] for item in direction_recomputed) != batch.prediction_timestamps
         or tuple(item[0] for item in regime_recomputed) != batch.prediction_timestamps
     ):
-        raise TrustedMetaEvidenceError("recomputed OOF predictions do not match the persisted batch timestamps")
+        raise TrustedMetaEvidenceError(
+            "recomputed OOF predictions do not match the persisted batch timestamps"
+        )
 
     prediction_index = batch.prediction_timestamps.index(as_of)
     for model_name, expected_output, persisted_prediction in (
