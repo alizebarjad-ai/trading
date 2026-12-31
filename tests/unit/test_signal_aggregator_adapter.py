@@ -79,7 +79,13 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert first.model_ref == "meta_learner:v1"
     assert first.model_version == 2
     assert first.metadata["source_signal_ids"] == ["strategy-signal-1"]
-    assert first.metadata["reason_codes"] == ["independent_group_weighting", "news_filter_passed", "portfolio_risk_budget_passed", "regime_filter_passed", "trend_confirmed"]
+    assert first.metadata["reason_codes"] == [
+        "independent_group_weighting",
+        "news_filter_passed",
+        "portfolio_risk_budget_passed",
+        "regime_filter_passed",
+        "trend_confirmed",
+    ]
     shorter_expiry = replace(aggregate, expires_at=AS_OF + timedelta(minutes=4))
     changed = to_coordinator_signal(shorter_expiry, **kwargs)
     assert changed is not None
@@ -150,16 +156,19 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
         ),
     )
     assert flat.direction == "flat"
-    assert to_coordinator_signal(
-        flat,
-        strategy_id=uuid4(),
-        strategy_version=1,
-        asset_class="forex",
-        market="spot",
-        reference_price=Decimal("1.1050"),
-        stop_price=Decimal("1.1000"),
-        take_profit_price=Decimal("1.1150"),
-    ) is None
+    assert (
+        to_coordinator_signal(
+            flat,
+            strategy_id=uuid4(),
+            strategy_version=1,
+            asset_class="forex",
+            market="spot",
+            reference_price=Decimal("1.1050"),
+            stop_price=Decimal("1.1000"),
+            take_profit_price=Decimal("1.1150"),
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
