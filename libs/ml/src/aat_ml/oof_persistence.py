@@ -181,9 +181,15 @@ def save_oof_prediction(
                 "trained_until": trained_until,
                 "prediction_as_of": prediction_as_of,
             }
-            if any(existing[key] != value for key, value in expected_existing.items()):
+            mismatches = {
+                key: {"stored": str(existing[key]), "requested": str(value)}
+                for key, value in expected_existing.items()
+                if str(existing[key]) != str(value)
+            }
+            if mismatches:
                 raise OOFPersistenceError(
-                    "immutable OOF prediction already exists with different content or lineage"
+                    "immutable OOF prediction already exists with different content or lineage: "
+                    + json.dumps(mismatches, sort_keys=True)
                 )
             prediction_id = str(existing["prediction_id"])
             generated_at = existing["prediction_generated_at"]
