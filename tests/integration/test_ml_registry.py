@@ -27,8 +27,10 @@ from aat_ml.direction import (
 )
 from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_data
 from aat_ml.meta_features import MetaMarketContext
+from aat_ml.meta_labels import MetaOutcomePolicy, persist_meta_training_label
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.meta_training_data import persist_meta_training_snapshot
+from aat_ml.meta_training_dataset import load_trusted_meta_training_dataset
 from aat_ml.oof import WalkForwardFold, build_walk_forward_folds
 from aat_ml.oof_persistence import (
     load_oof_predictions,
@@ -78,6 +80,8 @@ def engine() -> Iterator[Engine]:
     command.upgrade(Config("infra/migrations/alembic.ini"), "head")
     eng = make_engine(TEST_DB_URL)
     with eng.begin() as conn:
+        conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
+        conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
         conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
         conn.execute(text("DELETE FROM ml.evaluations"))
         conn.execute(text("DELETE FROM ml.models"))
@@ -418,6 +422,7 @@ def test_oof_prediction_persistence_binds_row_artifact_and_actual_generation_tim
     finally:
         with engine.begin() as conn:
             if row_id is not None:
+                conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
                 conn.execute(text("DELETE FROM ml.oof_predictions WHERE row_id = :id"), {"id": row_id})
                 conn.execute(text("DELETE FROM ml.meta_training_rows WHERE row_id = :id"), {"id": row_id})
             if model_id is not None:
@@ -991,6 +996,90 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
         assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
         assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
         assert set(example.oof_evidence.trained_until) == {"direction", "regime"}
+
+        policy = MetaOutcomePolicy(
+            "integration-fee-adjusted",
+            1,
+            3600,
+            Decimal("0.001"),
+        )
+        entry_at = as_of + timedelta(minutes=5)
+        exit_at = as_of + timedelta(minutes=30)
+        source_data_version = direction_trained.data_version
+        outcome_refs = {
+            "entry": {
+                "source": "test-broker",
+                "observation_id": "entry-observation",
+                "instrument_id": BTC_ID,
+                "venue": "bybit",
+                "unit": "instrument_price",
+                "data_version": source_data_version,
+                "value": "100",
+                "observed_at": entry_at,
+                "received_at": entry_at,
+            },
+            "exit": {
+                "source": "test-broker",
+                "observation_id": "exit-observation",
+                "instrument_id": BTC_ID,
+                "venue": "bybit",
+                "unit": "instrument_price",
+                "data_version": source_data_version,
+                "value": "101",
+                "observed_at": exit_at,
+                "received_at": exit_at,
+            },
+            "cost": {
+                "source": "test-broker",
+                "observation_id": "cost-observation",
+                "instrument_id": BTC_ID,
+                "venue": "bybit",
+                "unit": "fractional_return",
+                "data_version": source_data_version,
+                "value": "0.0002",
+                "observed_at": as_of - timedelta(minutes=5),
+                "received_at": as_of,
+            },
+        }
+        label_id = persist_meta_training_label(
+            engine,
+            row_id=row_id,
+            policy=policy,
+            entry_at=entry_at,
+            exit_at=exit_at,
+            entry_price="100",
+            exit_price="101",
+            side="long",
+            cost_return="0.0002",
+            outcome_refs=outcome_refs,
+            source_data_version=source_data_version,
+        )
+        retry_label_id = persist_meta_training_label(
+            engine,
+            row_id=row_id,
+            policy=policy,
+            entry_at=entry_at,
+            exit_at=exit_at,
+            entry_price="100",
+            exit_price="101",
+            side="long",
+            cost_return="0.0002",
+            outcome_refs=outcome_refs,
+            source_data_version=source_data_version,
+        )
+        assert retry_label_id == label_id
+        dataset = load_trusted_meta_training_dataset(
+            engine,
+            policy=policy,
+            instrument_id=BTC_ID,
+            timeframe="1h",
+        )
+        assert dataset.labels == [1]
+        assert dataset.row_ids == [row_id]
+        assert dataset.label_ids == [label_id]
+        assert dataset.oof_flags == [True]
+        assert dataset.rows[0].label_end_at == exit_at
+
         with engine.begin() as conn:
             conn.execute(
                 text("UPDATE ml.meta_training_rows SET snapshot_sha256 = :digest WHERE row_id = :row_id"),
