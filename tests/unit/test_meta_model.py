@@ -116,3 +116,28 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
         MetaLearner().train(bad, labels, [True] * len(bad))
     with pytest.raises(ValueError, match="binary"):
         MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows))
+
+
+def test_meta_learner_artifact_round_trip_preserves_predictions() -> None:
+    rows, labels = _rows()
+    learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
+    learner.train(rows, labels, [True] * len(rows))
+    expected = learner.predict(rows[-1])
+
+    restored = MetaLearner.from_bytes(learner.to_bytes())
+    actual = restored.predict(rows[-1])
+
+    assert restored.is_trained
+    assert restored.model_ref == learner.model_ref
+    assert actual.probability_success == pytest.approx(expected.probability_success, abs=1e-9)
+    assert actual.expected_value == pytest.approx(expected.expected_value, abs=1e-9)
+    assert actual.opportunity_score == pytest.approx(expected.opportunity_score, abs=1e-9)
+
+
+def test_meta_learner_artifact_rejects_invalid_or_unsupported_payloads() -> None:
+    with pytest.raises(RuntimeError, match="untrained"):
+        MetaLearner().to_bytes()
+    with pytest.raises(ValueError, match="invalid meta learner artifact JSON"):
+        MetaLearner.from_bytes(b"not-json")
+    with pytest.raises(ValueError, match="unsupported meta learner artifact version"):
+        MetaLearner.from_bytes(b'{"format":"aat-meta-learner","version":2}')
