@@ -165,7 +165,9 @@ def save_oof_prediction(
             existing = (
                 conn.execute(
                     text(
-                        "SELECT prediction_id, prediction_sha256 FROM ml.oof_predictions "
+                        "SELECT prediction_id, prediction_sha256, model_id, fold_id, source_run_id, "
+                        "model_ref, model_artifact_sha256, source_data_version, trained_until, "
+                        "prediction_as_of, prediction_generated_at FROM ml.oof_predictions "
                         "WHERE row_id = :row_id AND model_name = :model_name"
                     ),
                     {"row_id": row_id, "model_name": model_name},
@@ -173,9 +175,21 @@ def save_oof_prediction(
                 .mappings()
                 .one()
             )
-            if existing["prediction_sha256"] != prediction_hash:
-                raise OOFPersistenceError("immutable OOF prediction already exists with different content")
+            expected_existing = {
+                "prediction_sha256": prediction_hash,
+                "model_id": model_id,
+                "fold_id": fold_id,
+                "source_run_id": source_run_id,
+                "model_ref": record.model_ref,
+                "model_artifact_sha256": actual_hash,
+                "source_data_version": data_version,
+                "trained_until": trained_until,
+                "prediction_as_of": prediction_as_of,
+            }
+            if any(existing[key] != value for key, value in expected_existing.items()):
+                raise OOFPersistenceError("immutable OOF prediction already exists with different content or lineage")
             prediction_id = str(existing["prediction_id"])
+            generated_at = existing["prediction_generated_at"]
         else:
             prediction_id = str(inserted)
 
