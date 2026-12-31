@@ -8,6 +8,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from aat_core.config.constants import Mode
+
 from aat_strategy_lab.signal_aggregator import (
     AggregatedSignal,
     SignalAggregationContext,
@@ -52,6 +54,11 @@ def process_strategy_outputs(
     contract and passed through its existing risk, idempotency and execution
     controls. This function does not implement a parallel order path.
     """
+    if coordinator.mode is not Mode.PAPER:
+        raise RuntimeError(
+            "strategy signal pipeline is restricted to PAPER mode until the final execution phase"
+        )
+
     signals = [
         signal
         for candidate in candidates

@@ -4,6 +4,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
+import pytest
+from aat_core.config.constants import Mode
 from aat_strategy_lab.signal_aggregator import SignalAggregationContext
 from aat_strategy_lab.signal_coordinator import CoordinatorResult, Signal
 from aat_strategy_lab.signal_pipeline import (
@@ -59,7 +61,8 @@ def _aggregation_context() -> SignalAggregationContext:
 
 
 class FakeCoordinator:
-    def __init__(self) -> None:
+    def __init__(self, mode: Mode = Mode.PAPER) -> None:
+        self.mode = mode
         self.received: Signal | None = None
 
     def process(self, signal: Signal) -> CoordinatorResult:
@@ -130,4 +133,20 @@ def test_pipeline_handles_no_strategy_output_without_order_handoff() -> None:
 
     assert result.strategy_signal_ids == ()
     assert result.aggregated_signal.direction == "flat"
+    assert coordinator.received is None
+
+
+def test_pipeline_rejects_live_mode_until_final_execution_phase() -> None:
+    coordinator = FakeCoordinator(Mode.LIVE)
+    with pytest.raises(RuntimeError, match="restricted to PAPER mode"):
+        process_strategy_outputs(
+            coordinator,  # type: ignore[arg-type]
+            [_candidate("ema", "long", "trend-family")],
+            _aggregation_context(),
+            aggregator_strategy_id=uuid4(),
+            aggregator_strategy_version=1,
+            asset_class="forex",
+            market="spot",
+            reference_price=Decimal("1.1050"),
+        )
     assert coordinator.received is None
