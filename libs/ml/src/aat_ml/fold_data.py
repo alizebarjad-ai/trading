@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import numpy as np
-from aat_data.canonical import Bar
+from aat_data.canonical import Bar, bars_data_version
 
 from aat_ml.direction import LABELS, labelled_frame
 from aat_ml.features import FEATURE_COLUMNS, REGIME_FEATURES
@@ -23,6 +23,7 @@ class DirectionFoldData:
     """Feature/label slices whose rows are proven to belong to one OOF fold."""
 
     fold_id: str
+    data_version: str
     train_features: np.ndarray
     train_labels: np.ndarray
     prediction_features: np.ndarray
@@ -78,6 +79,7 @@ def prepare_regime_fold_data(
         raise ValueError("regime fold features contain non-finite values")
     return RegimeFoldData(
         fold_id=fold.fold_id,
+        data_version=bars_data_version(bars),
         train_features=train_features,
         prediction_features=prediction_features,
         filter_context_features=filter_context_features,
@@ -155,6 +157,7 @@ def prepare_direction_fold_data(
 
     return DirectionFoldData(
         fold_id=fold.fold_id,
+        data_version=bars_data_version(bars),
         train_features=train_features,
         train_labels=train_labels,
         prediction_features=prediction_features,
