@@ -714,5 +714,5 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
                 )
             conn.execute(
                 text("DELETE FROM intel.graph_runs WHERE graph_run_id = ANY(:run_ids)"),
-                {"run_ids": [str(value) for value in run_ids]},
+                {"run_ids": [*run_ids, *target_run_ids]},
             )
