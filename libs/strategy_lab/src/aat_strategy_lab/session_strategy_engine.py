@@ -59,7 +59,11 @@ class SessionStrategyConfig:
             "take_profit_atr_multiple",
         ):
             value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(float(value)):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(float(value))
+            ):
                 raise ValueError(f"{name} must be finite")
             if value < 0:
                 raise ValueError(f"{name} must be non-negative")
@@ -244,7 +248,10 @@ def analyze_session_strategies(
         and asia_low is not None
     ):
         asia_width_fraction = (asia_high - asia_low) / adr if adr > 0 else None
-        if asia_width_fraction is not None and cfg.asia_min_range_adr <= asia_width_fraction <= cfg.asia_max_range_adr:
+        if (
+            asia_width_fraction is not None
+            and cfg.asia_min_range_adr <= asia_width_fraction <= cfg.asia_max_range_adr
+        ):
             if close > asia_high + buffer and candle["close_location"] >= 0.65:
                 signals.append(
                     _make_signal(
@@ -256,7 +263,9 @@ def analyze_session_strategies(
                         atr=atr,
                         config=cfg,
                         adr_consumed=consumed,
-                        rationale="closed price broke above the completed Asia range with bullish close quality",
+                        rationale=(
+                            "closed price broke above the completed Asia range with bullish close quality"
+                        ),
                     )
                 )
             elif close < asia_low - buffer and candle["close_location"] <= 0.35:
@@ -270,7 +279,9 @@ def analyze_session_strategies(
                         atr=atr,
                         config=cfg,
                         adr_consumed=consumed,
-                        rationale="closed price broke below the completed Asia range with bearish close quality",
+                        rationale=(
+                            "closed price broke below the completed Asia range with bearish close quality"
+                        ),
                     )
                 )
 
@@ -390,7 +401,9 @@ def analyze_session_strategies(
                         atr=atr,
                         config=cfg,
                         adr_consumed=consumed,
-                        rationale="New York close extended above the prior London range in its established direction",
+                        rationale=(
+                            "New York close extended above the prior London range in its established direction"
+                        ),
                     )
                 )
             elif (
@@ -408,10 +421,16 @@ def analyze_session_strategies(
                         atr=atr,
                         config=cfg,
                         adr_consumed=consumed,
-                        rationale="New York close extended below the prior London range in its established direction",
+                        rationale=(
+                            "New York close extended below the prior London range in its established direction"
+                        ),
                     )
                 )
-            elif high > london_high and close < london_high and candle["upper_wick_fraction"] >= cfg.sweep_min_wick_fraction:
+            elif (
+                high > london_high
+                and close < london_high
+                and candle["upper_wick_fraction"] >= cfg.sweep_min_wick_fraction
+            ):
                 signals.append(
                     _make_signal(
                         pattern="new_york_reversal",
@@ -425,7 +444,11 @@ def analyze_session_strategies(
                         rationale="New York swept the prior London high and closed back below it",
                     )
                 )
-            elif low < london_low and close > london_low and candle["lower_wick_fraction"] >= cfg.sweep_min_wick_fraction:
+            elif (
+                low < london_low
+                and close > london_low
+                and candle["lower_wick_fraction"] >= cfg.sweep_min_wick_fraction
+            ):
                 signals.append(
                     _make_signal(
                         pattern="new_york_reversal",
