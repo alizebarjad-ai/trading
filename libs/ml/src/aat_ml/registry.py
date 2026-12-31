@@ -20,6 +20,9 @@ class ModelRecord:
     purpose: str
     model_ref: str
     trained_at: datetime
+    training_data_start: datetime | None
+    training_data_end: datetime | None
+    training_label_end: datetime | None
     instrument_id: str | None
     timeframe: str | None
     params: dict[str, Any]
@@ -34,6 +37,9 @@ def _record(row: Any) -> ModelRecord:
         purpose=str(row["purpose"]),
         model_ref=str(row["model_ref"]),
         trained_at=row["trained_at"].astimezone(UTC),
+        training_data_start=row["training_data_start"].astimezone(UTC) if row["training_data_start"] else None,
+        training_data_end=row["training_data_end"].astimezone(UTC) if row["training_data_end"] else None,
+        training_label_end=row["training_label_end"].astimezone(UTC) if row["training_label_end"] else None,
         instrument_id=str(row["instrument_id"]) if row["instrument_id"] is not None else None,
         timeframe=str(row["timeframe"]) if row["timeframe"] is not None else None,
         params=dict(row["params"] or {}),
@@ -51,6 +57,9 @@ def save_model(
     params: dict[str, Any] | None = None,
     instrument_id: str | None = None,
     timeframe: str | None = None,
+    training_data_start: datetime | None = None,
+    training_data_end: datetime | None = None,
+    training_label_end: datetime | None = None,
     activate: bool = False,
 ) -> ModelRecord:
     """Store a new version of `name` (versions are global per name) and optionally activate it.
@@ -59,6 +68,14 @@ def save_model(
     active model of the same scope is deactivated.
     """
     params = dict(params or {})
+    boundaries = (training_data_start, training_data_end, training_label_end)
+    if any(value is not None for value in boundaries):
+        if any(value is None for value in boundaries):
+            raise ValueError("all model training time boundaries must be provided together")
+        if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries if value is not None):
+            raise ValueError("model training time boundaries must be timezone-aware")
+        if not (training_data_start <= training_data_end <= training_label_end):
+            raise ValueError("model training time boundaries are not ordered")
     params.setdefault("_artifact_sha256", hashlib.sha256(artifact).hexdigest())
     model_id = str(uuid4())
     with engine.begin() as conn:
@@ -84,8 +101,10 @@ def save_model(
         conn.execute(
             text(
                 "INSERT INTO ml.models "
-                "(model_id, name, version, purpose, model_ref, instrument_id, timeframe, params, artifact, active) "
-                "VALUES (:id, :n, :v, :p, :ref, :i, :tf, CAST(:params AS jsonb), :artifact, :active)"
+                "(model_id, name, version, purpose, model_ref, instrument_id, timeframe, "
+                "training_data_start, training_data_end, training_label_end, params, artifact, active) "
+                "VALUES (:id, :n, :v, :p, :ref, :i, :tf, :data_start, :data_end, :label_end, "
+                "CAST(:params AS jsonb), :artifact, :active)"
             ),
             {
                 "id": model_id,
@@ -95,6 +114,9 @@ def save_model(
                 "ref": model_ref,
                 "i": instrument_id,
                 "tf": timeframe,
+                "data_start": training_data_start,
+                "data_end": training_data_end,
+                "label_end": training_label_end,
                 "params": json.dumps(params or {}),
                 "artifact": artifact,
                 "active": activate,
@@ -103,7 +125,8 @@ def save_model(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active FROM ml.models WHERE model_id = :id"
                 ),
                 {"id": model_id},
@@ -126,7 +149,8 @@ def load_active_model(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active, artifact FROM ml.models "
                     "WHERE name = :n AND active AND timeframe IS NOT DISTINCT FROM :tf "
                     "AND (instrument_id = :i OR instrument_id IS NULL) "
@@ -204,7 +228,8 @@ def load_meta_learner_candidate(
         row = (
             conn.execute(
                 text(
-                    "SELECT model_id, name, version, purpose, model_ref, trained_at, instrument_id, "
+                    "SELECT model_id, name, version, purpose, model_ref, trained_at, "
+                    "training_data_start, training_data_end, training_label_end, instrument_id, "
                     "timeframe, params, active, artifact FROM ml.models WHERE model_id = :id"
                 ),
                 {"id": model_id},
