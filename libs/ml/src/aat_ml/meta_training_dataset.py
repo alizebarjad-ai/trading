@@ -78,7 +78,9 @@ def _validate_persisted_label(
         raise MetaTrainingDatasetError("persisted outcome references must be a JSON object")
     refs = record["outcome_refs"]
     if set(refs) != {"entry", "exit", "cost"}:
-        raise MetaTrainingDatasetError("persisted fee-adjusted label must have exact entry, exit and cost references")
+        raise MetaTrainingDatasetError(
+            "persisted fee-adjusted label must have exact entry, exit and cost references"
+        )
 
     try:
         outcome = build_meta_outcome_label(
@@ -126,7 +128,9 @@ def _validate_persisted_label(
     assert outcome.net_return is not None
     _decimal_matches(record["net_return"], outcome.net_return, "net_return")
     if record["label"] != outcome.label:
-        raise MetaTrainingDatasetError("persisted binary label does not match the recomputed fee-adjusted outcome")
+        raise MetaTrainingDatasetError(
+            "persisted binary label does not match the recomputed fee-adjusted outcome"
+        )
     return outcome
 
 
@@ -167,7 +171,9 @@ def load_trusted_meta_training_dataset(
         FROM ml.meta_training_labels AS l
         JOIN ml.meta_training_rows AS r ON r.row_id = l.row_id
         JOIN market_data.instruments AS i ON i.instrument_id = r.instrument_id
-        WHERE """ + " AND ".join(filters) + """
+        WHERE """
+        + " AND ".join(filters)
+        + """
           AND l.label IS NOT NULL
           AND l.cost_complete = TRUE
         ORDER BY r.as_of ASC, l.row_id ASC
@@ -177,7 +183,9 @@ def load_trusted_meta_training_dataset(
         records = conn.execute(query, params).mappings().all()
 
     if not records:
-        raise MetaTrainingDatasetError("no complete fee-adjusted labels exist for the requested policy and scope")
+        raise MetaTrainingDatasetError(
+            "no complete fee-adjusted labels exist for the requested policy and scope"
+        )
 
     rows: list[MetaFeatureRow] = []
     labels: list[int] = []
@@ -191,7 +199,9 @@ def load_trusted_meta_training_dataset(
         row_id = str(record["row_id"])
         as_of = record["as_of"]
         if previous_as_of is not None and as_of <= previous_as_of:
-            raise MetaTrainingDatasetError("training decisions must have unique, strictly increasing timestamps")
+            raise MetaTrainingDatasetError(
+                "training decisions must have unique, strictly increasing timestamps"
+            )
         previous_as_of = as_of
         _validate_persisted_label(
             record,
@@ -205,7 +215,9 @@ def load_trusted_meta_training_dataset(
         except (TrustedMetaEvidenceError, ValueError) as exc:
             raise MetaTrainingDatasetError(f"trusted OOF evidence failed for row {row_id}: {exc}") from exc
         if example.as_of != as_of:
-            raise MetaTrainingDatasetError("trusted OOF evidence timestamp differs from its outcome label row")
+            raise MetaTrainingDatasetError(
+                "trusted OOF evidence timestamp differs from its outcome label row"
+            )
         if example.row_id != row_id:
             raise MetaTrainingDatasetError("trusted OOF evidence resolved a different MetaTrainingRow")
 
