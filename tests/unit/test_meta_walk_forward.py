@@ -82,16 +82,15 @@ def test_meta_walk_forward_rejects_invalid_configuration(
 ) -> None:
     timestamps = _timestamps(100)
     label_end_at = [timestamp + timedelta(minutes=30) for timestamp in timestamps]
+    options: dict[str, int | float] = {
+        "n_splits": 2,
+        "min_train_size": 20,
+        "min_calibration_size": 15,
+        "min_test_size": 10,
+    }
+    options.update(kwargs)
     with pytest.raises(ValueError, match=message):
-        build_meta_walk_forward_folds(
-            timestamps,
-            label_end_at,
-            n_splits=2,
-            min_train_size=20,
-            min_calibration_size=15,
-            min_test_size=10,
-            **kwargs,
-        )
+        build_meta_walk_forward_folds(timestamps, label_end_at, **options)
 
 
 def test_meta_walk_forward_rejects_history_that_cannot_support_all_three_partitions() -> None:
