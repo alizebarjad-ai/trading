@@ -435,7 +435,7 @@ def train_direction_fold_model(
         "classes": list(LABELS),
         "present_classes": [LABELS[value] for value in present],
         "n_train": len(prepared.train_labels),
-        "oof_fold": metadata,
+        "data_version": prepared.data_version,
     }
     return TrainedDirectionFold(
         model_bytes=pickle.dumps(artifact),
