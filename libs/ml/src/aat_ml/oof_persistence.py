@@ -330,6 +330,8 @@ def save_oof_prediction_batch(
             or metadata["fold_id"] != fold.fold_id
             or metadata["source_run_id"] != source_run_id
             or record.params.get("data_version") != source_data_version
+            or record.training_data_start != fold.training_data_start
+            or record.training_data_end != fold.training_data_end
             or record.training_label_end != fold.training_label_end
         ):
             raise OOFPersistenceError("batch model artifacts do not share the supplied fold lineage")
@@ -490,6 +492,7 @@ def load_oof_prediction_batch(
         not timestamps
         or any(value.tzinfo is None or value.utcoffset() is None for value in timestamps)
         or tuple(sorted(set(timestamps))) != timestamps
+        or prediction_generated_at < timestamps[-1]
         or payload.get("prediction_start") != timestamps[0].isoformat()
         or payload.get("prediction_end") != timestamps[-1].isoformat()
     ):
@@ -508,6 +511,13 @@ def load_oof_prediction_batch(
         or regime_metadata["source_run_id"] != source_run_id
         or direction_record.params.get("data_version") != source_data_version
         or regime_record.params.get("data_version") != source_data_version
+        or direction_record.training_label_end is None
+        or regime_record.training_label_end != direction_record.training_label_end
+        or payload.get("training_label_end") != direction_record.training_label_end.isoformat()
+        or direction_metadata.get("prediction_start") != payload.get("prediction_start")
+        or direction_metadata.get("prediction_end") != payload.get("prediction_end")
+        or regime_metadata.get("prediction_start") != payload.get("prediction_start")
+        or regime_metadata.get("prediction_end") != payload.get("prediction_end")
     ):
         raise OOFPersistenceError("persisted OOF batch model lineage mismatch")
 
