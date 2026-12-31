@@ -10,12 +10,14 @@ import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
 from aat_ml.direction import predict_direction, train_direction_model
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
+from aat_ml.oof import WalkForwardFold
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -26,6 +28,8 @@ from aat_ml.registry import (
     save_evaluation,
     save_meta_learner_candidate,
     save_model,
+    save_oof_fold_model,
+    load_oof_fold_model,
 )
 from aat_ml.train import train_symbol
 from alembic import command
@@ -200,6 +204,80 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
     d, probs = predict_direction(loaded_dir[1], bars)
     assert abs(sum(probs.values()) - 1.0) < 1e-6
     assert d in ("up", "down", "flat")
+
+
+
+def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: Engine) -> None:
+    run_id = uuid4()
+    start = datetime(2026, 10, 1, tzinfo=UTC)
+    training_end = start + timedelta(days=10)
+    label_end = training_end + timedelta(hours=1)
+    prediction_start = label_end + timedelta(hours=1)
+    prediction_end = prediction_start + timedelta(days=2)
+    fold = WalkForwardFold(
+        fold_id="wf-" + "a" * 20,
+        train_indices=tuple(range(100)),
+        prediction_indices=tuple(range(100, 120)),
+        training_data_start=start,
+        training_data_end=training_end,
+        training_label_end=label_end,
+        prediction_start=prediction_start,
+        prediction_end=prediction_end,
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO intel.graph_runs "
+                "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                "VALUES (:id, :instrument_id, :timeframe, :as_of, 'ok')"
+            ),
+            {
+                "id": run_id,
+                "instrument_id": BTC_ID,
+                "timeframe": "1h",
+                "as_of": prediction_start,
+            },
+        )
+
+    try:
+        artifact = b"immutable-fold-model-artifact"
+        record = save_oof_fold_model(
+            engine,
+            fold=fold,
+            source_run_id=str(run_id),
+            model_name="direction_lgbm",
+            model_ref="direction:fold-test:v1",
+            artifact=artifact,
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            params={"seed": 42},
+        )
+        assert record.active is False
+        assert record.purpose == "oof_fold_base_model"
+        assert record.training_data_start == fold.training_data_start
+        assert record.training_data_end == fold.training_data_end
+        assert record.training_label_end == fold.training_label_end
+
+        loaded_record, loaded_artifact, metadata = load_oof_fold_model(
+            engine,
+            model_id=record.model_id,
+        )
+        assert loaded_record.model_id == record.model_id
+        assert loaded_artifact == artifact
+        assert metadata["fold_id"] == fold.fold_id
+        assert metadata["source_run_id"] == str(run_id)
+        assert metadata["prediction_start"] == prediction_start.isoformat()
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE ml.models SET artifact = :artifact WHERE model_id = :id"),
+                {"artifact": b"tampered", "id": record.model_id},
+            )
+        with pytest.raises(ValueError, match="artifact hash mismatch"):
+            load_oof_fold_model(engine, model_id=record.model_id)
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": record.model_id})
+            conn.execute(text("DELETE FROM intel.graph_runs WHERE graph_run_id = :id"), {"id": run_id})
 
 
 def test_train_symbol_end_to_end(engine: Engine) -> None:
