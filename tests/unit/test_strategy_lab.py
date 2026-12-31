@@ -341,6 +341,51 @@ def test_price_action_structure_distinguishes_choch_reversal_from_bos() -> None:
     assert signal["score_components"]["structure"] == pytest.approx(0.0)
 
 
+def test_price_action_structure_uses_confirmed_morning_star_candle() -> None:
+    spec = spec_from_family("pa_morning_star", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "liquidity_lookback": 10,
+        "score_threshold": 1.0,
+        "structure_weight": 0.0,
+        "liquidity_weight": 0.0,
+        "fvg_weight": 0.0,
+        "order_block_weight": 0.0,
+        "supply_demand_weight": 0.0,
+        "choch_weight": 0.0,
+        "candle_weight": 1.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    opens = [100.0, 100.1, 100.0, 100.2, 100.1, 100.0, 100.2, 100.1, 103.0, 100.0, 100.1]
+    closes = [100.1, 100.0, 100.2, 100.1, 100.0, 100.2, 100.1, 100.0, 100.0, 100.1, 103.5]
+    highs = [max(o, c) + 0.2 for o, c in zip(opens, closes, strict=True)]
+    lows = [min(o, c) - 0.2 for o, c in zip(opens, closes, strict=True)]
+    highs[8] = 103.2
+    lows[8] = 99.8
+    highs[9] = 100.3
+    lows[9] = 99.8
+    highs[10] = 103.8
+    lows[10] = 99.9
+    state: dict[str, Any] = {}
+    signal = None
+    for index in range(len(closes)):
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": False,
+            }
+        )
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["score_components"]["candle"] == pytest.approx(1.0)
+
+
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
