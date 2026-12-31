@@ -105,8 +105,8 @@ def train_regime_hmm(bars: list[Bar], *, n_states: int = N_STATES, seed: int = S
     )
     state_to_regime = _assign_labels(means_ret, means_vol)
     artifact = {"scaler": scaler, "hmm": hmm, "state_to_regime": state_to_regime}
-    training_data_start = df["ts"][0].to_pydatetime()
-    training_data_end = df["ts"][-1].to_pydatetime()
+    training_data_start = df["ts"][0]
+    training_data_end = df["ts"][-1]
     model_ref = f"hmm:gaussian:{n_states}:v1:{bars_data_version(bars)[:8]}"
     params: dict[str, Any] = {
         "n_states": n_states,
