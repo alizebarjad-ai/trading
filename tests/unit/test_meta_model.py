@@ -50,12 +50,12 @@ def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
             OOFRowEvidence(
                 fold_id=f"fold-{index // 25}",
                 source_run_id=f"oof-run-{index}",
-                model_refs={name: f"model:{name}:v1" for name in row.base_predictions},
+                model_refs={name: f"model:{name}:v1" for name in row.base_predictions if name != "technical"},
                 model_artifact_sha256={
                     name: "a" * 64 for name in row.base_predictions if name != "technical"
                 },
                 agent_message_sha256={"technical": "b" * 64},
-                trained_until={name: trained_until for name in row.base_predictions},
+                trained_until={name: trained_until for name in row.base_predictions if name != "technical"},
                 prediction_as_of={name: row.timestamp for name in row.base_predictions},
                 prediction_generated_at={name: row.timestamp for name in row.base_predictions},
             )
@@ -510,7 +510,7 @@ def test_meta_learner_accepts_retrospective_oof_generation_with_historical_as_of
     generated_later = rows[0].timestamp + timedelta(days=365)
     evidence[0] = replace(
         first,
-        prediction_generated_at={name: generated_later for name in first.model_refs},
+        prediction_generated_at={name: generated_later for name in rows[0].base_predictions},
     )
 
     MetaLearner().validate_oof(rows, [True] * len(rows), evidence)
@@ -523,7 +523,7 @@ def test_meta_learner_rejects_oof_prediction_for_a_different_decision_timestamp(
     wrong_as_of = rows[0].timestamp - timedelta(seconds=1)
     evidence[0] = replace(
         first,
-        prediction_as_of={name: wrong_as_of for name in first.model_refs},
+        prediction_as_of={name: wrong_as_of for name in rows[0].base_predictions},
     )
 
     with pytest.raises(ValueError, match="not generated for the decision timestamp"):

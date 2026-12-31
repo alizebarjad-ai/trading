@@ -59,10 +59,12 @@ class MetaFeatureRow:
 
 @dataclass(frozen=True)
 class OOFRowEvidence:
-    """Auditable metadata for base predictions, including artifact content hashes.
+    """Auditable metadata for ML artifacts and deterministic agent messages.
 
-    Hash shape validation is local; production evidence must resolve each digest
-    against immutable persisted artifacts and trusted source-run lineage.
+    Only learned models have a training-data boundary. Deterministic agent messages
+    instead bind to their immutable message envelope, decision timestamp and
+    physical creation timestamp. Production evidence must resolve both source
+    kinds against persisted records and trusted run lineage.
     """
 
     fold_id: str
@@ -189,22 +191,24 @@ class MetaLearner:
                     raise ValueError(f"row {index} OOF evidence requires fold_id and source_run_id")
                 prediction_names = set(row.base_predictions)
                 if (
-                    set(evidence.model_refs) != prediction_names
+                    set(evidence.model_refs) != set(evidence.model_artifact_sha256)
                     or set(evidence.model_artifact_sha256) | set(evidence.agent_message_sha256)
                     != prediction_names
                     or set(evidence.model_artifact_sha256) & set(evidence.agent_message_sha256)
-                    or set(evidence.trained_until) != prediction_names
+                    or set(evidence.trained_until) != set(evidence.model_artifact_sha256)
                     or set(evidence.prediction_as_of) != prediction_names
                     or set(evidence.prediction_generated_at) != prediction_names
                 ):
                     raise ValueError(f"row {index} OOF evidence must cover every base prediction exactly")
                 for name in sorted(prediction_names):
-                    model_ref = evidence.model_refs[name]
-                    if not isinstance(model_ref, str) or not model_ref.strip():
-                        raise ValueError(f"row {index} OOF model_ref for {name} is empty")
+                    is_model_artifact = name in evidence.model_artifact_sha256
+                    if is_model_artifact:
+                        model_ref = evidence.model_refs[name]
+                        if not isinstance(model_ref, str) or not model_ref.strip():
+                            raise ValueError(f"row {index} OOF model_ref for {name} is empty")
                     artifact_sha256 = (
                         evidence.model_artifact_sha256.get(name)
-                        if name in evidence.model_artifact_sha256
+                        if is_model_artifact
                         else evidence.agent_message_sha256.get(name)
                     )
                     if (
@@ -213,13 +217,18 @@ class MetaLearner:
                         or any(char not in "0123456789abcdef" for char in artifact_sha256)
                     ):
                         raise ValueError(f"row {index} OOF source hash for {name} must be lowercase SHA-256")
-                    trained_until = evidence.trained_until[name]
+                    trained_until = evidence.trained_until.get(name)
                     prediction_as_of = evidence.prediction_as_of[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
-                        not isinstance(trained_until, datetime)
-                        or trained_until.tzinfo is None
-                        or trained_until.utcoffset() is None
+                        (
+                            is_model_artifact
+                            and (
+                                not isinstance(trained_until, datetime)
+                                or trained_until.tzinfo is None
+                                or trained_until.utcoffset() is None
+                            )
+                        )
                         or not isinstance(prediction_as_of, datetime)
                         or prediction_as_of.tzinfo is None
                         or prediction_as_of.utcoffset() is None
@@ -232,7 +241,11 @@ class MetaLearner:
                         raise ValueError(
                             f"row {index} base prediction {name} was not generated for the decision timestamp"
                         )
-                    if trained_until >= prediction_as_of:
+                    if (
+                        is_model_artifact
+                        and isinstance(trained_until, datetime)
+                        and trained_until >= prediction_as_of
+                    ):
                         raise ValueError(
                             f"row {index} base model {name} was trained on future or same-time data"
                         )
