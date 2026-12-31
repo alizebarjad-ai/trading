@@ -149,11 +149,11 @@ class TrainedRegimeFold:
 
 class _PortableScaler:
     def __init__(self, mean: np.ndarray, scale: np.ndarray) -> None:
-        self.mean_ = mean
-        self.scale_ = scale
+        self.mean_: np.ndarray = mean
+        self.scale_: np.ndarray = scale
 
     def transform(self, values: np.ndarray) -> np.ndarray:
-        return (values - self.mean_) / self.scale_
+        return np.asarray((values - self.mean_) / self.scale_, dtype=float)
 
 
 class _PortableGaussianHMM:
@@ -162,18 +162,19 @@ class _PortableGaussianHMM:
     def __init__(
         self, startprob: np.ndarray, transmat: np.ndarray, means: np.ndarray, variances: np.ndarray
     ) -> None:
-        self.startprob_ = startprob
-        self.transmat_ = transmat
-        self.means_ = means
-        self.variances = variances
+        self.startprob_: np.ndarray = startprob
+        self.transmat_: np.ndarray = transmat
+        self.means_: np.ndarray = means
+        self.variances: np.ndarray = variances
 
     def _compute_log_likelihood(self, observations: np.ndarray) -> np.ndarray:
-        diff = observations[:, None, :] - self.means_[None, :, :]
-        return -0.5 * (
+        diff: np.ndarray = observations[:, None, :] - self.means_[None, :, :]
+        log_likelihood: np.ndarray = -0.5 * (
             self.means_.shape[1] * np.log(2.0 * np.pi)
             + np.log(self.variances).sum(axis=1)[None, :]
             + (diff**2 / self.variances[None, :, :]).sum(axis=2)
         )
+        return np.asarray(log_likelihood, dtype=float)
 
 
 def _serialize_regime_fold_artifact(
