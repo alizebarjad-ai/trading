@@ -147,6 +147,59 @@ def test_order_block_lifecycle_is_point_in_time_and_tracks_retests() -> None:
     assert after_retest["order_blocks"][0]["confirmed_at"] == bars[5].ts.isoformat()
 
 
+def test_price_action_exposes_prior_day_week_and_completed_asia_levels() -> None:
+    start = datetime(2026, 1, 2, tzinfo=UTC)
+    values = [
+        (9.0, 10.0, 8.0, 9.0),
+        (10.0, 12.0, 9.0, 11.0),
+        (10.0, 11.0, 9.0, 10.0),
+        (10.0, 13.0, 8.5, 12.0),
+        (12.0, 14.0, 9.0, 12.5),
+    ]
+    timestamps = [
+        start + timedelta(days=0, hours=7),
+        start + timedelta(days=3, hours=7),
+        start + timedelta(days=4, hours=1),
+        start + timedelta(days=4, hours=8),
+        start + timedelta(days=4, hours=10),
+    ]
+    bars = [
+        Bar(
+            ts=timestamp,
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for timestamp, (open_price, high, low, close) in zip(timestamps, values, strict=True)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            session_timezone="UTC",
+            asia_start_hour=0,
+            asia_end_hour=8,
+        ),
+    )
+    levels = result["liquidity_levels"]
+    assert levels["previous_day"]["period"] == "2026-01-05"
+    assert levels["previous_day"]["high"] == 12.0
+    assert levels["previous_week"]["period"] == "2026-W01"
+    assert levels["previous_week"]["low"] == 8.0
+    assert levels["asia_session"]["session_date"] == "2026-01-06"
+    assert levels["asia_session"]["high"] == 13.0
+    assert levels["asia_session"]["low"] == 8.5
+    assert any(
+        item["level_source"] == "asia_session" and item["type"] == "buy_side_liquidity_sweep"
+        for item in result["liquidity_sweeps"]
+    )
+
+
 def test_price_action_rejects_invalid_ohlc() -> None:
     bars = _bars([10 + i for i in range(20)])
     last = bars[-1]
