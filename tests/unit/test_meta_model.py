@@ -12,6 +12,7 @@ from aat_core.contracts.agent import AgentMessage, InputRefs
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_inference import predict_meta_advisory
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
+from aat_ml.meta_training_data import MetaTrainingDataError, validate_meta_source_refs
 from aat_ml.registry import ModelRecord
 
 
@@ -333,3 +334,102 @@ def test_meta_inference_is_scoped_and_advisory_only() -> None:
             messages=_meta_agent_messages(),
             market=market,
         )
+
+
+def _meta_source_refs(
+    *,
+    observed_at: datetime | None = None,
+    received_at: datetime | None = None,
+) -> dict[str, dict[str, object]]:
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    observed = observed_at or timestamp - timedelta(minutes=1)
+    received = received_at or timestamp
+    market = _market_context()
+    return {
+        "volatility": {
+            "source": "stored_bars",
+            "observation_id": "bars:eurusd:1h:2026-12-31T09:00:00Z",
+            "venue": "Forexer",
+            "instrument_id": market.instrument_id,
+            "unit": "fractional_return",
+            "value": market.volatility,
+            "observed_at": observed,
+            "received_at": received,
+        },
+        "liquidity": {
+            "source": "stored_quote_depth",
+            "observation_id": "depth:eurusd:2026-12-31T09:59:00Z",
+            "venue": "Forexer",
+            "instrument_id": market.instrument_id,
+            "unit": "normalized_score_0_1",
+            "value": market.liquidity,
+            "observed_at": observed,
+            "received_at": received,
+        },
+        "spread": {
+            "source": "market_data.spreads",
+            "observation_id": "spread:eurusd:2026-12-31T09:59:00Z",
+            "venue": "Forexer",
+            "instrument_id": market.instrument_id,
+            "unit": "fractional_return",
+            "value": market.spread,
+            "observed_at": observed,
+            "received_at": received,
+        },
+        "transaction_cost": {
+            "source": "broker_cost_schedule",
+            "observation_id": "costs:eurusd:2026-12-31",
+            "venue": "Forexer",
+            "instrument_id": market.instrument_id,
+            "unit": "fractional_return",
+            "value": market.transaction_cost,
+            "observed_at": observed,
+            "received_at": received,
+        },
+    }
+
+
+def test_meta_source_references_bind_values_units_and_point_in_time_lineage() -> None:
+    market = _market_context()
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    validate_meta_source_refs(_meta_source_refs(), market=market, as_of=timestamp)
+
+
+def test_meta_source_references_reject_future_observations_and_receipts() -> None:
+    market = _market_context()
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    future = timestamp + timedelta(seconds=1)
+    with pytest.raises(MetaTrainingDataError, match="future information"):
+        validate_meta_source_refs(
+            _meta_source_refs(observed_at=future, received_at=future),
+            market=market,
+            as_of=timestamp,
+        )
+
+
+def test_meta_source_references_reject_wrong_unit_or_unbound_value() -> None:
+    market = _market_context()
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    wrong_unit = _meta_source_refs()
+    wrong_unit["spread"]["unit"] = "basis_points"
+    with pytest.raises(MetaTrainingDataError, match="source unit"):
+        validate_meta_source_refs(wrong_unit, market=market, as_of=timestamp)
+
+    wrong_value = _meta_source_refs()
+    wrong_value["transaction_cost"]["value"] = 0.0
+    with pytest.raises(MetaTrainingDataError, match="does not match market context"):
+        validate_meta_source_refs(wrong_value, market=market, as_of=timestamp)
+
+
+def test_meta_source_references_reject_incomplete_or_cross_instrument_lineage() -> None:
+    market = _market_context()
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    incomplete = _meta_source_refs()
+    del incomplete["liquidity"]["observation_id"]
+    with pytest.raises(MetaTrainingDataError, match="observation_id"):
+        validate_meta_source_refs(incomplete, market=market, as_of=timestamp)
+
+    wrong_instrument = _meta_source_refs()
+    wrong_instrument["spread"]["instrument_id"] = "another-instrument"
+    with pytest.raises(MetaTrainingDataError, match="instrument"):
+        validate_meta_source_refs(wrong_instrument, market=market, as_of=timestamp)

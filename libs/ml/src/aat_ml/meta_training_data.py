@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from typing import Any
@@ -20,7 +21,12 @@ from sqlalchemy import Engine, text
 
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 
-_REQUIRED_SOURCE_KEYS = ("volatility", "liquidity", "spread", "transaction_cost")
+_REQUIRED_SOURCE_UNITS = {
+    "volatility": "fractional_return",
+    "liquidity": "normalized_score_0_1",
+    "spread": "fractional_return",
+    "transaction_cost": "fractional_return",
+}
 
 
 class MetaTrainingDataError(ValueError):
@@ -143,25 +149,94 @@ def load_persisted_meta_agent_messages(
     return [by_agent[name] for name in required]
 
 
+def _source_timestamp(value: Any, field: str) -> datetime:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise MetaTrainingDataError(f"{field} must be an ISO-8601 timestamp") from exc
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise MetaTrainingDataError(f"{field} must be timezone-aware")
+    return value
+
+
+def validate_meta_source_refs(
+    source_refs: dict[str, Any],
+    *,
+    market: MetaMarketContext,
+    as_of: datetime,
+) -> None:
+    """Require one auditable, point-in-time observation reference per market feature.
+
+    Each reference binds the exact value consumed by the feature row to a
+    source observation, venue, instrument, unit, observation time and receipt
+    time. This validates provenance only; it does not fetch or synthesize data.
+    """
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise MetaTrainingDataError("snapshot as_of must be timezone-aware")
+    values = {
+        "volatility": market.volatility,
+        "liquidity": market.liquidity,
+        "spread": market.spread,
+        "transaction_cost": market.transaction_cost,
+    }
+    for key, expected_unit in _REQUIRED_SOURCE_UNITS.items():
+        ref = source_refs.get(key)
+        if not isinstance(ref, dict):
+            raise MetaTrainingDataError(f"{key} source reference must be an object")
+        required = (
+            "source",
+            "observation_id",
+            "venue",
+            "instrument_id",
+            "unit",
+            "value",
+            "observed_at",
+            "received_at",
+        )
+        missing = [field for field in required if field not in ref or ref[field] is None]
+        if missing:
+            raise MetaTrainingDataError(f"{key} source reference is missing: " + ", ".join(missing))
+        for field in ("source", "observation_id", "venue", "instrument_id", "unit"):
+            if not isinstance(ref[field], str) or not ref[field].strip():
+                raise MetaTrainingDataError(f"{key}.{field} must be a non-empty string")
+        if ref["instrument_id"] != market.instrument_id:
+            raise MetaTrainingDataError(f"{key} source instrument does not match market context")
+        if ref["unit"] != expected_unit:
+            raise MetaTrainingDataError(f"{key} source unit must be {expected_unit}")
+        observed_at = _source_timestamp(ref["observed_at"], f"{key}.observed_at")
+        received_at = _source_timestamp(ref["received_at"], f"{key}.received_at")
+        if observed_at > received_at:
+            raise MetaTrainingDataError(f"{key} received_at precedes observed_at")
+        if observed_at > as_of or received_at > as_of:
+            raise MetaTrainingDataError(f"{key} source reference contains future information")
+        value = ref["value"]
+        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(float(value)):
+            raise MetaTrainingDataError(f"{key}.value must be a finite number")
+        if not math.isclose(float(value), float(values[key]), rel_tol=1e-9, abs_tol=1e-12):
+            raise MetaTrainingDataError(f"{key} source value does not match market context")
+
+
 def persist_meta_training_snapshot(
     engine: Engine,
     *,
     messages: list[AgentMessage],
     market: MetaMarketContext,
-    source_refs: dict[str, str],
+    source_refs: dict[str, Any],
 ) -> PersistedMetaTrainingRow:
     """Persist one immutable graph snapshot; identical retries are idempotent.
 
     Every feature input must point to a source observation or version. This
     function does not infer liquidity from bar volume and never supplies costs.
     """
-    missing = [key for key in _REQUIRED_SOURCE_KEYS if not str(source_refs.get(key, "")).strip()]
+    missing = [key for key in _REQUIRED_SOURCE_UNITS if key not in source_refs]
     if missing:
         raise MetaTrainingDataError("missing point-in-time source references: " + ", ".join(missing))
 
     feature = assemble_meta_feature_row(messages, market=market)
     if feature.timestamp is None:
         raise MetaTrainingDataError("assembled feature row has no decision timestamp")
+    validate_meta_source_refs(source_refs, market=market, as_of=feature.timestamp)
     graph_ids = {str(message.graph_run_id) for message in messages}
     if len(graph_ids) != 1:
         raise MetaTrainingDataError("messages must belong to exactly one graph run")
