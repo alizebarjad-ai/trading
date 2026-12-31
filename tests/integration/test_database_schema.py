@@ -263,7 +263,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0024_spread_source_provenance"
+    assert body["database"]["schema_revision"] == "0025_liquidity_observations"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 
@@ -271,6 +271,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert overview["investors"] >= 1
     assert overview["active_strategies"] is None
     assert "forex" not in overview["markets"] or overview["markets"]["forex"]["instruments"] >= 0
+
 
 def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine: Engine) -> None:
     from datetime import timedelta
@@ -302,7 +303,7 @@ def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine:
                     "0.72, 'normalized_score_0_1', :observed, :received, 1, TRUE, "
                     "CAST('{\\"levels\\":5}' AS jsonb))"
                 ),
-                {"id": instrument_id, "observed": visible_at, "received": visible_received},
+                {"id": instrument_id, "observed": visible_at, "received": visible_received, "metadata": '{"levels":5}'},
             )
             conn.execute(
                 text(
