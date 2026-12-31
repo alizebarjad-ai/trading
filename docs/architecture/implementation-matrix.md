@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `3da9056dc530ab9c1226022833787fb9e6af9acb`, inspected 2026-12-31. Includes merged PRs #34–#44 and Session & ADR integration.  
+**Snapshot:** main commit `3da9056dc530ab9c1226022833787fb9e6af9acb`, inspected 2026-12-31. Includes merged PRs #34–#44, #63, and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -52,7 +52,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 
 ## Verification policy
 
-No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. This audit intentionally ran no tests.
+No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. CI validation is recorded per merged change; source-level status still does not certify local database state, live connectivity, or profitability.
 
 
 ## Branch reconciliation update — 2026-12-30
@@ -122,7 +122,7 @@ Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/pro
 - After the remaining phases are complete, remind the user to return to backtest corrections and validation. Live execution remains disabled.
 
 
-## Session strategy family implementation — pending CI / PR
+## Session strategy family implementation — implemented; evaluation deferred
 
 Three independent generator families have been added: `london_momentum`, `new_york_continuation`, and `session_reversal`. Each consumes an explicit `session_context` payload shaped from the timezone-aware Session Engine output. London momentum requires a confirmed Asia range, London expansion, directional candle and remaining ADR. New York continuation requires the London session to be complete (no London/NY overlap at decision time), a directional break of the London range and remaining ADR. Session reversal requires a sweep and reclaim of the previous forex trading day's high/low with a rejection wick.
 
@@ -154,6 +154,6 @@ remain paused at the user's direction. This change does not edit the backtest
 engine, research batches, or historical data.
 
 
-## ALFRED vintage visibility correction — pending PR
+## ALFRED vintage visibility correction — implementation pending CI verification
 
 ALFRED `realtime_start` is date-granular and does not provide an intraday publication timestamp. Treating its date as midnight UTC could expose a value before the source's release occurred. The adapter now delays date-only vintage visibility to the next UTC day boundary; the DataGateway also applies this rule to legacy rows already stored with vintage-date midnight. Estimated FRED lags remain excluded from point-in-time reads. This is a conservative availability policy, not an assertion about the exact intraday release time.
