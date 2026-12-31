@@ -83,33 +83,37 @@ def load_persisted_meta_agent_messages(
         raise MetaTrainingDataError("as_of must be timezone-aware")
 
     with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                SELECT a.agent, a.message_envelope
-                FROM intel.agent_runs AS a
-                JOIN intel.graph_runs AS g ON g.graph_run_id = a.graph_run_id
-                WHERE a.graph_run_id = :graph_run_id
-                  AND g.instrument_id = :instrument_id
-                  AND g.timeframe = :timeframe
-                  AND g.as_of = :as_of
-                  AND g.status = 'ok'
-                  AND a.as_of = :as_of
-                  AND a.status = 'ok'
-                  AND a.agent IN (:technical, :regime, :direction)
-                ORDER BY a.agent
-                """
-            ),
-            {
-                "graph_run_id": graph_run_id,
-                "instrument_id": instrument_id,
-                "timeframe": timeframe,
-                "as_of": as_of,
-                "technical": required[0],
-                "regime": required[1],
-                "direction": required[2],
-            },
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text(
+                    """
+                    SELECT a.agent, a.message_envelope
+                    FROM intel.agent_runs AS a
+                    JOIN intel.graph_runs AS g ON g.graph_run_id = a.graph_run_id
+                    WHERE a.graph_run_id = :graph_run_id
+                      AND g.instrument_id = :instrument_id
+                      AND g.timeframe = :timeframe
+                      AND g.as_of = :as_of
+                      AND g.status = 'ok'
+                      AND a.as_of = :as_of
+                      AND a.status = 'ok'
+                      AND a.agent IN (:technical, :regime, :direction)
+                    ORDER BY a.agent
+                    """
+                ),
+                {
+                    "graph_run_id": graph_run_id,
+                    "instrument_id": instrument_id,
+                    "timeframe": timeframe,
+                    "as_of": as_of,
+                    "technical": required[0],
+                    "regime": required[1],
+                    "direction": required[2],
+                },
+            )
+            .mappings()
+            .all()
+        )
 
     by_agent: dict[str, AgentMessage] = {}
     for row in rows:
