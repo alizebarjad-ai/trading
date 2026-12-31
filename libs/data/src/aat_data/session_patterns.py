@@ -255,7 +255,7 @@ def analyze_session_strategies(
         asia_width_fraction = (asia_high - asia_low) / adr if adr > 0 else None
         if (
             asia_width_fraction is not None
-            and cfg.asia_min_range_adr <= asia_width_fraction <= cfg.asia_max_range_adr
+            and cfg.asia_min_range_adr - 1e-12 <= asia_width_fraction <= cfg.asia_max_range_adr + 1e-12
         ):
             if close > asia_high + buffer and candle["close_location"] >= 0.65:
                 signals.append(
@@ -350,7 +350,7 @@ def analyze_session_strategies(
         "london" in active
         and adr is not None
         and consumed is not None
-        and consumed <= cfg.max_adr_consumed
+        and consumed <= cfg.max_adr_consumed + 1e-12
         and candle["body_fraction"] >= cfg.london_momentum_min_body_fraction
         and candle["range"] >= atr * cfg.london_momentum_min_range_atr
     ):
@@ -385,7 +385,7 @@ def analyze_session_strategies(
 
     # 4. New York continuation/reversal uses the London range observed strictly
     # before the current closed bar. The overlapping session is represented as NY.
-    if "new_york" in active and adr is not None and consumed is not None and consumed <= cfg.max_adr_consumed:
+    if "new_york" in active and adr is not None and consumed is not None and consumed <= cfg.max_adr_consumed + 1e-12:
         london_bars = _session_bars(
             visible,
             trading_day=trading_day,

@@ -81,7 +81,7 @@ def test_london_momentum_requires_expansion_and_remaining_adr() -> None:
 
     assert "london_momentum" in signals
     assert signals["london_momentum"]["direction"] == "long"
-    assert signals["london_momentum"]["adr_consumed_fraction"] <= 0.8
+    assert signals["london_momentum"]["adr_consumed_fraction"] <= 0.8 + 1e-12
 
 
 def test_new_york_continuation_uses_only_prior_london_bars() -> None:
