@@ -604,9 +604,7 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
         prediction_timestamps = [
             timestamp
             for fold in plan.folds
-            for timestamp in (
-                timestamps[index] for index in fold.prediction_indices
-            )
+            for timestamp in (timestamps[index] for index in fold.prediction_indices)
         ]
         for index, as_of in enumerate(prediction_timestamps):
             row_id = conn.execute(
@@ -675,9 +673,9 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
             generated_at=generated_at + timedelta(days=1),
         )
         assert retry.prediction_count == result.prediction_count
-        assert [
-            (fold.direction_model_id, fold.regime_model_id) for fold in retry.folds
-        ] == [(fold.direction_model_id, fold.regime_model_id) for fold in result.folds]
+        assert [(fold.direction_model_id, fold.regime_model_id) for fold in retry.folds] == [
+            (fold.direction_model_id, fold.regime_model_id) for fold in result.folds
+        ]
     finally:
         with engine.connect() as conn:
             orphaned_model_ids = [
