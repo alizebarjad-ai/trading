@@ -16,7 +16,7 @@ from aat_ml.meta_labels import (
     _validate_price_ref,
     build_meta_outcome_label,
 )
-from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, OOFRowEvidence
 from aat_ml.trusted_meta_evidence import (
     TrustedMetaEvidenceError,
     assemble_trusted_meta_training_example,
@@ -245,6 +245,11 @@ def load_trusted_meta_training_dataset(
         )
 
     instrument_id_value, instrument, asset_class, timeframe_value, _venue = next(iter(scopes))
+    try:
+        MetaLearner().validate_oof(rows, [True] * len(rows), evidence)
+    except ValueError as exc:
+        raise MetaTrainingDatasetError(f"assembled dataset failed MetaLearner OOF validation: {exc}") from exc
+
     return TrustedMetaTrainingDataset(
         policy_name=policy.name,
         policy_version=policy.version,
