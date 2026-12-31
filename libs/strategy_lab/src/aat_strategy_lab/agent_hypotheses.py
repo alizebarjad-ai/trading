@@ -144,9 +144,7 @@ def generate_agent_hypotheses(
     if len(message_times) != 1:
         raise ValueError("all agent messages must share one as_of timestamp")
 
-    eligible = {
-        name: message for name, message in by_agent.items() if message.status is AgentStatus.OK
-    }
+    eligible = {name: message for name, message in by_agent.items() if message.status is AgentStatus.OK}
     if not eligible:
         return []
 
@@ -199,16 +197,12 @@ def generate_agent_hypotheses(
     regime = eligible.get(AgentName.MARKET_REGIME.value)
     direction_model = eligible.get(AgentName.DIRECTION_MODEL.value)
 
-    technical_direction = (
-        str(technical.payload.get("trend_direction", "")) if technical is not None else ""
-    )
+    technical_direction = str(technical.payload.get("trend_direction", "")) if technical is not None else ""
     if technical_direction not in {"up", "down"}:
         technical_direction = ""
     regime_name = str(regime.payload.get("regime", "")) if regime is not None else ""
     regime_direction = {"bull": "up", "bear": "down"}.get(regime_name)
-    model_direction = (
-        _direction_model(direction_model.payload) if direction_model is not None else None
-    )
+    model_direction = _direction_model(direction_model.payload) if direction_model is not None else None
 
     directional_support: list[str] = []
     directions = [value for value in (technical_direction, regime_direction, model_direction) if value]
@@ -237,15 +231,11 @@ def generate_agent_hypotheses(
         payload = price_action.payload
         structure = payload.get("structure")
         structure = structure if isinstance(structure, dict) else {}
-        structure_direction = {"bullish": "up", "bearish": "down"}.get(
-            str(structure.get("trend", ""))
-        )
+        structure_direction = {"bullish": "up", "bearish": "down"}.get(str(structure.get("trend", "")))
         higher_alignment = payload.get("higher_timeframe_alignment")
         latest_break = payload.get("latest_break")
         latest_break = latest_break if isinstance(latest_break, dict) else {}
-        break_direction = {"bullish": "up", "bearish": "down"}.get(
-            str(latest_break.get("direction", ""))
-        )
+        break_direction = {"bullish": "up", "bearish": "down"}.get(str(latest_break.get("direction", "")))
         corroborating = [
             name
             for name, candidate_direction in (
