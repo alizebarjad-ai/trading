@@ -196,6 +196,15 @@ def save_meta_learner_candidate(
         raise ValueError("only a trained MetaLearner can be registered")
     artifact = learner.to_bytes()
     metrics = learner.training_metrics
+    try:
+        training_data_start = datetime.fromisoformat(metrics["training_data_start"])
+        training_data_end = datetime.fromisoformat(metrics["training_data_end"])
+        training_label_end = datetime.fromisoformat(metrics["training_label_end"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError("trained MetaLearner is missing valid temporal training boundaries") from exc
+    boundaries = (training_data_start, training_data_end, training_label_end)
+    if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries):
+        raise ValueError("MetaLearner training boundaries must be timezone-aware")
     record = save_model(
         engine,
         name="meta_learner",
@@ -205,6 +214,9 @@ def save_meta_learner_candidate(
         params={"training_metrics": metrics},
         instrument_id=instrument_id,
         timeframe=timeframe,
+        training_data_start=training_data_start,
+        training_data_end=training_data_end,
+        training_label_end=training_label_end,
         activate=False,
     )
     evaluation_id = save_evaluation(
