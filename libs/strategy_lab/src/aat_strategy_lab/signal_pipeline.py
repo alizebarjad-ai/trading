@@ -9,6 +9,7 @@ from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import Mode
+
 from aat_strategy_lab.signal_aggregator import (
     AggregatedSignal,
     SignalAggregationContext,
