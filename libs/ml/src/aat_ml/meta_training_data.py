@@ -13,9 +13,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Engine, text
-
 from aat_core.contracts.agent import AgentMessage
+from sqlalchemy import Engine, text
 
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 
