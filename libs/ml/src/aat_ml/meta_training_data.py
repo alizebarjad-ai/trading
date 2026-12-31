@@ -21,12 +21,13 @@ from sqlalchemy import Engine, text
 
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 
-_REQUIRED_SOURCE_UNITS = {
-    "volatility": "fractional_return",
+_REQUIRED_SOURCE_UNITS = {"volatility": "fractional_return"}
+_OPTIONAL_SOURCE_UNITS = {
     "liquidity": "normalized_score_0_1",
     "spread": "fractional_return",
     "transaction_cost": "fractional_return",
 }
+_ALL_SOURCE_UNITS = {**_REQUIRED_SOURCE_UNITS, **_OPTIONAL_SOURCE_UNITS}
 
 
 class MetaTrainingDataError(ValueError):
@@ -180,7 +181,16 @@ def validate_meta_source_refs(
         "spread": market.spread,
         "transaction_cost": market.transaction_cost,
     }
-    for key, expected_unit in _REQUIRED_SOURCE_UNITS.items():
+    for key, expected_unit in _ALL_SOURCE_UNITS.items():
+        expected_value = values[key]
+        if expected_value is None:
+            if key in source_refs:
+                raise MetaTrainingDataError(
+                    f"{key} source reference is present but its market observation is unavailable"
+                )
+            if key in _REQUIRED_SOURCE_UNITS:
+                raise MetaTrainingDataError(f"{key} market observation is required")
+            continue
         ref = source_refs.get(key)
         if not isinstance(ref, dict):
             raise MetaTrainingDataError(f"{key} source reference must be an object")
@@ -213,7 +223,7 @@ def validate_meta_source_refs(
         value = ref["value"]
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(float(value)):
             raise MetaTrainingDataError(f"{key}.value must be a finite number")
-        if not math.isclose(float(value), float(values[key]), rel_tol=1e-9, abs_tol=1e-12):
+        if not math.isclose(float(value), float(expected_value), rel_tol=1e-9, abs_tol=1e-12):
             raise MetaTrainingDataError(f"{key} source value does not match market context")
 
 
@@ -230,6 +240,9 @@ def persist_meta_training_snapshot(
     function does not infer liquidity from bar volume and never supplies costs.
     """
     missing = [key for key in _REQUIRED_SOURCE_UNITS if key not in source_refs]
+    missing.extend(
+        key for key in _OPTIONAL_SOURCE_UNITS if getattr(market, key) is not None and key not in source_refs
+    )
     if missing:
         raise MetaTrainingDataError("missing point-in-time source references: " + ", ".join(missing))
 

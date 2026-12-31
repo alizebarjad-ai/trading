@@ -37,9 +37,9 @@ class MetaMarketContext:
     asset_class: str
     timeframe: str
     volatility: float
-    liquidity: float
-    spread: float
-    transaction_cost: float
+    liquidity: float | None = None
+    spread: float | None = None
+    transaction_cost: float | None = None
 
 
 def _finite_number(value: object, field: str) -> float:
@@ -77,12 +77,20 @@ def assemble_meta_feature_row(
         raise ValueError("instrument, instrument_id, asset_class and timeframe must be non-empty")
 
     volatility = _finite_number(market.volatility, "volatility")
-    liquidity = _finite_number(market.liquidity, "liquidity")
-    spread = _finite_number(market.spread, "spread")
-    transaction_cost = _finite_number(market.transaction_cost, "transaction_cost")
-    if volatility < 0 or spread < 0 or transaction_cost < 0:
+    liquidity = _finite_number(market.liquidity, "liquidity") if market.liquidity is not None else None
+    spread = _finite_number(market.spread, "spread") if market.spread is not None else None
+    transaction_cost = (
+        _finite_number(market.transaction_cost, "transaction_cost")
+        if market.transaction_cost is not None
+        else None
+    )
+    if (
+        volatility < 0
+        or (spread is not None and spread < 0)
+        or (transaction_cost is not None and transaction_cost < 0)
+    ):
         raise ValueError("volatility, spread and transaction_cost must be non-negative")
-    if not 0.0 <= liquidity <= 1.0:
+    if liquidity is not None and not 0.0 <= liquidity <= 1.0:
         raise ValueError("liquidity must be normalized to [0, 1]")
 
     by_agent: dict[AgentName, AgentMessage] = {}

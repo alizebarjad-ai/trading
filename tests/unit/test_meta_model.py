@@ -184,9 +184,10 @@ def test_meta_learner_artifact_rejects_invalid_or_unsupported_payloads() -> None
         MetaLearner.from_bytes(b'{"format":"aat-meta-learner","version":2}')
 
 
-def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
+def test_meta_learner_encodes_missing_liquidity_and_cost_with_availability_flags() -> None:
     rows, _ = _rows(1)
     row = rows[0]
+    feature_names = MetaLearnerConfig().feature_names
     missing_liquidity = MetaFeatureRow(
         base_predictions=row.base_predictions,
         base_confidences=row.base_confidences,
@@ -195,8 +196,9 @@ def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
         transaction_cost=row.transaction_cost,
         regime=row.regime,
     )
-    with pytest.raises(ValueError, match="missing required meta features: liquidity"):
-        missing_liquidity.to_vector(MetaLearnerConfig().feature_names)
+    liquidity_vector = missing_liquidity.to_vector(feature_names)
+    assert liquidity_vector[feature_names.index("liquidity")] == 0.0
+    assert liquidity_vector[feature_names.index("liquidity_available")] == 0.0
 
     missing_cost = MetaFeatureRow(
         base_predictions=row.base_predictions,
@@ -206,8 +208,9 @@ def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
         transaction_cost=row.transaction_cost,
         regime=row.regime,
     )
-    with pytest.raises(ValueError, match="missing required meta features: spread"):
-        missing_cost.to_vector(MetaLearnerConfig().feature_names)
+    cost_vector = missing_cost.to_vector(feature_names)
+    assert cost_vector[feature_names.index("spread")] == 0.0
+    assert cost_vector[feature_names.index("spread_available")] == 0.0
 
 
 def _agent_message(
@@ -309,10 +312,10 @@ def test_canonical_meta_feature_assembler_rejects_missing_agent_or_market_cost()
         timeframe="1h",
         volatility=0.004,
         liquidity=0.7,
-        spread=None,  # type: ignore[arg-type]
+        spread=-0.00008,
         transaction_cost=0.00012,
     )
-    with pytest.raises(ValueError, match="spread must be numeric"):
+    with pytest.raises(ValueError, match="must be non-negative"):
         assemble_meta_feature_row(_meta_agent_messages(), market=invalid_market)
 
 
