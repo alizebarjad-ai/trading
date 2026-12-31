@@ -6,9 +6,9 @@ persist candidates, activate models, evaluate strategies, or submit orders.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import datetime
-import hashlib
 from itertools import pairwise
 from typing import Any
 
