@@ -635,10 +635,14 @@ class DataGateway:
             "ORDER BY observed_at DESC, received_at DESC LIMIT 1"
         )
         with self._engine.connect() as conn:
-            row = conn.execute(
-                text(sql),
-                {"i": instrument_id, "venue": venue.strip().lower(), "as_of": as_of_utc},
-            ).mappings().first()
+            row = (
+                conn.execute(
+                    text(sql),
+                    {"i": instrument_id, "venue": venue.strip().lower(), "as_of": as_of_utc},
+                )
+                .mappings()
+                .first()
+            )
         if row is None:
             return None
         return LiquidityObservation(
