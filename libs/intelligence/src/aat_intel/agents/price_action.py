@@ -38,7 +38,7 @@ class PriceActionAgent:
                 horizon="intraday",
             )
         try:
-            payload = analyze_price_action(bars, as_of=ctx.as_of)
+            payload = analyze_price_action(bars, as_of=ctx.as_of, timeframe=ctx.timeframe)
         except (TypeError, ValueError) as exc:
             return degraded_message(
                 agent=AgentName.PRICE_ACTION,
@@ -64,7 +64,7 @@ class PriceActionAgent:
             if len(timeframe_bars) < MIN_BARS:
                 unavailable["reason"] = f"insufficient closed bars: {len(timeframe_bars)} (need {MIN_BARS})"
                 return unavailable
-            timeframe_payload = analyze_price_action(timeframe_bars, as_of=ctx.as_of)
+            timeframe_payload = analyze_price_action(timeframe_bars, as_of=ctx.as_of, timeframe=timeframe)
             timeframe_trend = str(timeframe_payload["structure"]["trend"])
             current_trend = str(structure["trend"])
             if current_trend in {"bullish", "bearish"} and timeframe_trend in {"bullish", "bearish"}:
@@ -86,6 +86,7 @@ class PriceActionAgent:
                 "order_blocks": timeframe_payload["order_blocks"],
                 "supply_demand_zones": timeframe_payload["supply_demand_zones"],
                 "candle_patterns": timeframe_payload["candle_patterns"],
+                "candle_confirmations": timeframe_payload["candle_confirmations"],
                 "alignment": alignment,
                 "directional_vote_input": False,
             }
