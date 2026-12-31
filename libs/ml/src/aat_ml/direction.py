@@ -341,7 +341,7 @@ def train_direction_model(
     }
     artifact = {"model": model, "calibrators": calibrators, "classes_present": present}
     return TrainedDirection(
-        model_bytes=artifact,
+        model_bytes=pickle.dumps(artifact),
         model_ref=model_ref,
         params=params,
         metrics=metrics,
@@ -506,7 +506,7 @@ def train_direction_fold_model(
         "data_version": prepared.data_version,
     }
     return TrainedDirectionFold(
-        model_bytes=pickle.dumps(artifact),
+        model_bytes=artifact,
         model_ref=model_ref,
         params=params,
         fold_id=prepared.fold_id,
