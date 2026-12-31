@@ -22,6 +22,7 @@ from aat_ml.oof import WalkForwardFold
 class DirectionFoldData:
     """Feature/label slices whose rows are proven to belong to one OOF fold."""
 
+    fold_id: str
     train_features: np.ndarray
     train_labels: np.ndarray
     prediction_features: np.ndarray
@@ -38,8 +39,10 @@ class DirectionFoldData:
 class RegimeFoldData:
     """Causal regime features aligned to the exact supervised OOF row universe."""
 
+    fold_id: str
     train_features: np.ndarray
     prediction_features: np.ndarray
+    filter_context_features: np.ndarray
     train_timestamps: tuple[datetime, ...]
     prediction_timestamps: tuple[datetime, ...]
     training_data_start: datetime
@@ -64,11 +67,20 @@ def prepare_regime_fold_data(
     features = frame.select(REGIME_FEATURES).to_numpy().astype(float)
     train_features = features[list(fold.train_indices)].copy()
     prediction_features = features[list(fold.prediction_indices)].copy()
-    if not np.isfinite(train_features).all() or not np.isfinite(prediction_features).all():
+    context_start = max(fold.train_indices) + 1
+    context_end = min(fold.prediction_indices)
+    filter_context_features = features[context_start:context_end].copy()
+    if (
+        not np.isfinite(train_features).all()
+        or not np.isfinite(prediction_features).all()
+        or not np.isfinite(filter_context_features).all()
+    ):
         raise ValueError("regime fold features contain non-finite values")
     return RegimeFoldData(
+        fold_id=fold.fold_id,
         train_features=train_features,
         prediction_features=prediction_features,
+        filter_context_features=filter_context_features,
         train_timestamps=validated.train_timestamps,
         prediction_timestamps=validated.prediction_timestamps,
         training_data_start=validated.training_data_start,
@@ -142,6 +154,7 @@ def prepare_direction_fold_data(
         raise ValueError("fold labels contain an unsupported class")
 
     return DirectionFoldData(
+        fold_id=fold.fold_id,
         train_features=train_features,
         train_labels=train_labels,
         prediction_features=prediction_features,
