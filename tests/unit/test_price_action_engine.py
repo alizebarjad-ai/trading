@@ -200,6 +200,43 @@ def test_price_action_exposes_prior_day_week_and_completed_asia_levels() -> None
     )
 
 
+def test_price_action_confirms_directional_candle_pattern_on_next_close() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (10.0, 10.4, 9.6, 10.0),
+        (10.0, 10.5, 9.5, 10.1),
+        (10.1, 10.4, 9.7, 10.0),
+        (10.0, 10.5, 8.0, 10.2),
+        (10.2, 11.2, 10.1, 11.0),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(swing_left=1, swing_right=1, atr_period=2),
+        timeframe="1h",
+    )
+    assert result["timeframe"] == "1h"
+    assert result["structure"]["timeframe"] == "1h"
+    assert result["structure"]["distance_to_swing_high"] is not None
+    assert result["structure"]["distance_to_swing_low"] is not None
+    assert result["structure"]["strength_semantics"] == "confirmed_swing_evidence_heuristic_not_probability"
+    confirmation = next(item for item in result["candle_confirmations"] if item["direction"] == "bullish")
+    assert "bullish_pin_bar" in confirmation["patterns"]
+    assert confirmation["pattern_at"] == bars[-2].ts.isoformat()
+    assert confirmation["confirmed_at"] == bars[-1].ts.isoformat()
+
+
 def test_price_action_rejects_invalid_ohlc() -> None:
     bars = _bars([10 + i for i in range(20)])
     last = bars[-1]
