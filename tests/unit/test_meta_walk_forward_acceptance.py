@@ -4,13 +4,11 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-
 from aat_ml.meta_walk_forward_acceptance import (
     MetaWalkForwardAcceptanceError,
     assess_meta_walk_forward_acceptance,
 )
 from aat_ml.meta_walk_forward_runner import MetaWalkForwardEvaluation, MetaWalkForwardFoldResult
-
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
