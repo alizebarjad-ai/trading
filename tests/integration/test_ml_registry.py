@@ -732,6 +732,7 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
                     text("DELETE FROM ml.meta_training_rows WHERE row_id = ANY(:row_ids)"),
                     {"row_ids": row_ids},
                 )
+            conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
             cleanup_model_ids = sorted(set(model_ids).union(orphaned_model_ids))
             if cleanup_model_ids:
                 conn.execute(
