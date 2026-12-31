@@ -7,6 +7,7 @@ persist candidates, activate models, evaluate strategies, or submit orders.
 from __future__ import annotations
 
 import hashlib
+from itertools import pairwise
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -89,7 +90,7 @@ def _validate_partition(
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} contains a row without a timestamp")
     ordered_timestamps = [value for value in timestamps if value is not None]
     if any(
-        current <= previous for previous, current in zip(ordered_timestamps, ordered_timestamps[1:])
+        current <= previous for previous, current in pairwise(ordered_timestamps)
     ):
         raise MetaWalkForwardEvaluationError(f"fold {fold.fold_id} rows are not strictly chronological")
     if not all(selected_flags):
