@@ -121,6 +121,7 @@ def test_price_action_agent_reports_causal_higher_timeframe_context() -> None:
     assert "liquidity_sweeps" in higher
     assert "fair_value_gaps" in higher
     assert "order_block" in higher
+    assert "order_blocks" in higher
     assert "supply_demand_zones" in higher
     assert all(item["confirmed_at"] <= as_of.isoformat() for item in higher["supply_demand_zones"])
     assert higher["directional_vote_input"] is False
