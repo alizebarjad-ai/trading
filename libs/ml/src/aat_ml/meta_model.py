@@ -36,12 +36,16 @@ class MetaFeatureRow:
         for name, val in self.base_confidences.items():
             lookup["base_conf_" + name] = val
         lookup["volatility"] = self.volatility
-        if self.liquidity is not None:
-            lookup["liquidity"] = self.liquidity
-        if self.spread is not None:
-            lookup["spread"] = self.spread
-        if self.transaction_cost is not None:
-            lookup["transaction_cost"] = self.transaction_cost
+        # Zero is a vector sentinel only; availability flags distinguish it from
+        # an observed zero. Persisted feature rows retain None for missing values.
+        lookup["liquidity"] = self.liquidity if self.liquidity is not None else 0.0
+        lookup["spread"] = self.spread if self.spread is not None else 0.0
+        lookup["transaction_cost"] = (
+            self.transaction_cost if self.transaction_cost is not None else 0.0
+        )
+        lookup["liquidity_available"] = float(self.liquidity is not None)
+        lookup["spread_available"] = float(self.spread is not None)
+        lookup["transaction_cost_available"] = float(self.transaction_cost is not None)
         lookup["prediction_uncertainty"] = self.prediction_uncertainty
         for name, val in self.cross_market_signals.items():
             lookup["cross_" + name] = val
@@ -107,6 +111,9 @@ class MetaLearnerConfig:
             "liquidity",
             "spread",
             "transaction_cost",
+            "liquidity_available",
+            "spread_available",
+            "transaction_cost_available",
             "prediction_uncertainty",
             "regime_bull",
             "regime_bear",
