@@ -325,6 +325,43 @@ def test_fair_value_gap_tracks_fill_ratio_touches_and_age() -> None:
     assert "prior_structure" in zone
 
 
+def test_fvg_associates_displacement_confirmed_bos_without_lookahead() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    values = [
+        (9.0, 10.0, 8.0, 9.0),
+        (9.0, 12.0, 8.8, 11.0),
+        (11.0, 11.5, 9.5, 10.5),
+        (10.5, 14.0, 10.5, 13.0),
+        (13.0, 14.0, 12.5, 13.5),
+    ]
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index + 1),
+            open=Decimal(str(open_price)),
+            high=Decimal(str(high)),
+            low=Decimal(str(low)),
+            close=Decimal(str(close)),
+            volume=Decimal("100"),
+        )
+        for index, (open_price, high, low, close) in enumerate(values)
+    ]
+    result = analyze_price_action(
+        bars,
+        as_of=bars[-1].ts,
+        config=PriceActionConfig(
+            swing_left=1,
+            swing_right=1,
+            atr_period=2,
+            displacement_atr_multiple=0.5,
+        ),
+    )
+    gap = next(zone for zone in result["fair_value_gaps"] if zone["created_at"] == bars[4].ts.isoformat())
+    assert gap["type"] == "bullish_fvg"
+    assert gap["displacement_confirmed"] is True
+    assert gap["associated_break"] == "bullish_bos"
+    assert gap["prior_structure"] == "neutral"
+
+
 def test_price_action_exposes_candle_metrics_and_uncalibrated_score_state() -> None:
     bars = _bars([10 + i * 0.5 for i in range(20)])
     result = analyze_price_action(
