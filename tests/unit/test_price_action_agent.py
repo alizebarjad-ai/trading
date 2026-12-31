@@ -62,7 +62,7 @@ def test_price_action_agent_emits_causal_features_not_trade_signal() -> None:
     message = PriceActionAgent()(_context())
     assert message.agent is AgentName.PRICE_ACTION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "price_action_engine:1.2.0"
+    assert message.model_ref == "price_action_engine:1.3.0"
     assert message.payload["directional_vote_input"] is False
     assert message.payload["confidence_semantics"] == "feature_completeness_only"
     assert message.payload["provenance"]["future_bars_excluded"] is True
@@ -118,5 +118,10 @@ def test_price_action_agent_reports_causal_higher_timeframe_context() -> None:
     assert higher["available"] is True
     assert higher["timeframe"] == "4h"
     assert higher["last_bar_at"] == as_of.isoformat()
+    assert "liquidity_sweeps" in higher
+    assert "fair_value_gaps" in higher
+    assert "order_block" in higher
+    assert "supply_demand_zones" in higher
+    assert all(item["confirmed_at"] <= as_of.isoformat() for item in higher["supply_demand_zones"])
     assert higher["directional_vote_input"] is False
     assert message.payload["directional_vote_input"] is False

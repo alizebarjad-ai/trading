@@ -30,13 +30,13 @@ The first implementation emits:
 
 ## Integration policy
 
-The Price Action Agent runs as an independent LangGraph node. Its payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules.
+The Price Action Agent runs as an independent LangGraph node. It exposes the same causal structure, liquidity, FVG, order-block and supply/demand evidence for the configured higher timeframe, alongside the higher-timeframe trend and alignment. The payload is attached to the chief intelligence summary for context, but it is explicitly excluded from the directional probability vote until a separate validation phase establishes reliable calibration and conflict rules.
 
 The agent confidence field measures feature completeness only. It is not a directional probability, strategy expectancy, or evidence of profitability.
 
 ## Deliberate limitations
 
-This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Advanced multi-timeframe zone confluence, order-block lifecycle tracking, volume-profile liquidity, and instrument-specific thresholds remain subsequent work. No profitability claim is made.
+This phase does not implement strategy generation, parameter optimization, backtesting, paper trading, or live execution. Cross-timeframe zone scoring and calibrated confluence weights remain deferred until out-of-sample validation. The strategy template now detects a close-confirmed structure break, identifies the nearest opposing candle as an order-block candidate, tracks invalidation, and permits one later confirmed retest as a separately weighted entry component. No volume-profile or synthetic liquidity proxy is used. Instrument-specific thresholds remain configurable work for later calibration. No profitability claim is made.
 
 
 ## Independent Price Action structure strategy
