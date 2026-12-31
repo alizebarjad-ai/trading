@@ -88,10 +88,11 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0024_spread_source_provenance"
+    assert rev == "0025_liquidity_observations"
     assert {
         "market_data.instrument_specs",
         "market_data.instrument_costs",
+        "market_data.liquidity_observations",
     } <= tables
     assert "message_envelope" in agent_columns
     assert {"source", "version"} <= spread_columns
@@ -262,7 +263,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0024_spread_source_provenance"
+    assert body["database"]["schema_revision"] == "0025_liquidity_observations"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 
@@ -270,3 +271,88 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert overview["investors"] >= 1
     assert overview["active_strategies"] is None
     assert "forex" not in overview["markets"] or overview["markets"]["forex"]["instruments"] >= 0
+
+
+def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine: Engine) -> None:
+    from datetime import timedelta
+
+    instrument_id = str(uuid4())
+    symbol = f"TEST-LIQ-{uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    visible_at = now - timedelta(minutes=5)
+    visible_received = now - timedelta(minutes=4)
+    future_received = now + timedelta(minutes=1)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.instruments "
+                    "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                    "contract_size, tick_size, lot_step, min_notional, tradable, venue_symbol) "
+                    "VALUES (:id, :symbol, 'forex', 'forexer', 'EUR', 'USD', "
+                    "100000, 0.00001, 0.01, 0, FALSE, :venue_symbol)"
+                ),
+                {"id": instrument_id, "symbol": symbol, "venue_symbol": symbol},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.liquidity_observations "
+                    "(instrument_id, venue, source, methodology, score, unit, observed_at, "
+                    "received_at, source_version, verified, metadata) "
+                    "VALUES (:id, 'forexer', 'broker_depth_feed', 'top_of_book_depth_v1', "
+                    "0.72, 'normalized_score_0_1', :observed, :received, 1, TRUE, "
+                    "CAST(:metadata AS jsonb))"
+                ),
+                {
+                    "id": instrument_id,
+                    "observed": visible_at,
+                    "received": visible_received,
+                    "metadata": '{"levels":5}',
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.liquidity_observations "
+                    "(instrument_id, venue, source, methodology, score, unit, observed_at, "
+                    "received_at, source_version, verified) "
+                    "VALUES (:id, 'forexer', 'broker_depth_feed', 'top_of_book_depth_v1', "
+                    "0.95, 'normalized_score_0_1', :observed, :received, 1, TRUE)"
+                ),
+                {"id": instrument_id, "observed": now - timedelta(minutes=1), "received": future_received},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.liquidity_observations "
+                    "(instrument_id, venue, source, methodology, score, unit, observed_at, "
+                    "received_at, source_version, verified) "
+                    "VALUES (:id, 'forexer', 'unverified_feed', 'unknown_v1', "
+                    "0.99, 'normalized_score_0_1', :observed, :received, 1, FALSE)"
+                ),
+                {
+                    "id": instrument_id,
+                    "observed": now - timedelta(seconds=30),
+                    "received": now - timedelta(seconds=20),
+                },
+            )
+
+        observation = DataGateway(engine).get_liquidity_observation(
+            instrument_id=instrument_id,
+            venue="FOREXER",
+            as_of=now,
+        )
+        assert observation is not None
+        assert float(observation.score) == pytest.approx(0.72)
+        assert observation.source == "broker_depth_feed"
+        assert observation.methodology == "top_of_book_depth_v1"
+        assert observation.observed_at == visible_at
+        assert observation.received_at == visible_received
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM market_data.liquidity_observations WHERE instrument_id = :id"),
+                {"id": instrument_id},
+            )
+            conn.execute(
+                text("DELETE FROM market_data.instruments WHERE instrument_id = :id"),
+                {"id": instrument_id},
+            )

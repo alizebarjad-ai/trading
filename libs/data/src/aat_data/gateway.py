@@ -104,6 +104,23 @@ class Spread:
 
 
 @dataclass(frozen=True)
+class LiquidityObservation:
+    """Point-in-time, source-attributed normalized liquidity observation."""
+
+    observation_id: str
+    instrument_id: str
+    venue: str
+    source: str
+    methodology: str
+    score: Decimal
+    unit: str
+    observed_at: datetime
+    received_at: datetime
+    source_version: int
+    metadata: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class InstrumentSpecification:
     """Versioned broker contract specification visible at a point in time."""
 
@@ -596,6 +613,50 @@ class DataGateway:
             received_at=to_utc(row["received_at"]),
             source=str(row["source"]) if row.get("source") is not None else None,
             version=int(row["version"]) if row.get("version") is not None else None,
+        )
+
+    def get_liquidity_observation(
+        self, *, instrument_id: str, venue: str, as_of: datetime
+    ) -> LiquidityObservation | None:
+        """Latest verified normalized liquidity observation visible at as_of.
+
+        Both market observation and database receipt timestamps are bounded by
+        as_of. Unverified, stale-by-future, or differently normalized records
+        are never silently substituted.
+        """
+        as_of_utc = to_utc(as_of)
+        sql = (
+            "SELECT observation_id, instrument_id, venue, source, methodology, score, unit, "
+            "observed_at, received_at, source_version, metadata "
+            "FROM market_data.liquidity_observations "
+            "WHERE instrument_id = :i AND lower(venue) = :venue "
+            "AND unit = 'normalized_score_0_1' AND verified = TRUE "
+            "AND observed_at <= :as_of AND received_at <= :as_of "
+            "ORDER BY observed_at DESC, received_at DESC LIMIT 1"
+        )
+        with self._engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text(sql),
+                    {"i": instrument_id, "venue": venue.strip().lower(), "as_of": as_of_utc},
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        return LiquidityObservation(
+            observation_id=str(row["observation_id"]),
+            instrument_id=str(row["instrument_id"]),
+            venue=str(row["venue"]),
+            source=str(row["source"]),
+            methodology=str(row["methodology"]),
+            score=Decimal(str(row["score"])),
+            unit=str(row["unit"]),
+            observed_at=to_utc(row["observed_at"]),
+            received_at=to_utc(row["received_at"]),
+            source_version=int(row["source_version"]),
+            metadata=dict(row["metadata"] or {}),
         )
 
     def get_spread(self, *, instrument_id: str, as_of: datetime) -> Spread | None:
