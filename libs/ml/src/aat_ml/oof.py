@@ -87,13 +87,13 @@ def build_walk_forward_folds(
             raise ValueError("timestamps must be strictly increasing")
         previous = timestamp
 
-    available = count - min_train_size
+    available = count - initial_train_size
     if available < n_splits:
         raise ValueError("each requested fold requires at least one prediction observation")
 
     base_size, remainder = divmod(available, n_splits)
     folds: list[WalkForwardFold] = []
-    cursor = min_train_size
+    cursor = initial_train_size
     for fold_number in range(n_splits):
         window_size = base_size + (1 if fold_number < remainder else 0)
         prediction_start_index = cursor
