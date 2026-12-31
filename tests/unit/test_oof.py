@@ -41,7 +41,7 @@ def test_walk_forward_folds_are_expanding_ordered_and_cover_oof_region() -> None
 
 def test_walk_forward_purges_labels_that_reach_prediction_boundary() -> None:
     timestamps = _timestamps(30)
-    labels_end = [timestamp + timedelta(hours=1) for timestamp in timestamps]
+    labels_end = list(timestamps)
     labels_end[8] = timestamps[10]
 
     plan = build_walk_forward_folds(
