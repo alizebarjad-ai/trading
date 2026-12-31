@@ -15,10 +15,11 @@ from uuid import uuid4
 import pytest
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
-from aat_ml.direction import predict_direction, train_direction_model
+from aat_ml.direction import labelled_frame, predict_direction, train_direction_model
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
-from aat_ml.oof import WalkForwardFold
+from aat_ml.oof import WalkForwardFold, build_walk_forward_folds
 from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
+from aat_ml.oof_runner import run_technical_oof
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -550,3 +551,150 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
         timeframe="1h",
     )
     assert active is None
+
+
+def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Engine) -> None:
+    bars = _bars(600)
+    frame = labelled_frame(bars)
+    timestamps = frame["ts"].to_list()
+    label_end_at = [*timestamps[1:], bars[-1].ts]
+    plan = build_walk_forward_folds(
+        timestamps,
+        label_end_at,
+        n_splits=2,
+        min_train_size=100,
+        initial_train_size=200,
+        embargo_rows=2,
+    )
+    target_run_id = uuid4()
+    source_run_ids = {fold.fold_id: str(uuid4()) for fold in plan.folds}
+    generated_at = bars[-1].ts + timedelta(days=2)
+    row_ids: list[str] = []
+    model_ids: list[str] = []
+    run_ids = [target_run_id, *(uuid4() for _ in plan.folds)]
+    source_by_fold = dict(zip(plan.folds, run_ids[1:], strict=True))
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO intel.graph_runs "
+                "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                "VALUES (:id, :instrument_id, '1h', :as_of, 'ok')"
+            ),
+            {
+                "id": target_run_id,
+                "instrument_id": BTC_ID,
+                "as_of": generated_at,
+            },
+        )
+        for fold, run_id in source_by_fold.items():
+            source_run_ids[fold.fold_id] = str(run_id)
+            conn.execute(
+                text(
+                    "INSERT INTO intel.graph_runs "
+                    "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                    "VALUES (:id, :instrument_id, '1h', :as_of, 'ok')"
+                ),
+                {
+                    "id": run_id,
+                    "instrument_id": BTC_ID,
+                    "as_of": fold.prediction_end + timedelta(hours=1),
+                },
+            )
+        prediction_timestamps = [
+            timestamp
+            for fold in plan.folds
+            for timestamp in (
+                timestamps[index] for index in fold.prediction_indices
+            )
+        ]
+        for index, as_of in enumerate(prediction_timestamps):
+            row_id = conn.execute(
+                text(
+                    """
+                    INSERT INTO ml.meta_training_rows (
+                      graph_run_id, instrument_id, instrument, asset_class, timeframe, as_of,
+                      agent_messages, market_context, feature_row, source_refs, snapshot_sha256
+                    ) VALUES (
+                      :graph_run_id, :instrument_id, 'BTC-USD', 'crypto', '1h', :as_of,
+                      '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, :digest
+                    ) RETURNING row_id
+                    """
+                ),
+                {
+                    "graph_run_id": target_run_id,
+                    "instrument_id": BTC_ID,
+                    "as_of": as_of,
+                    "digest": f"{index:064x}",
+                },
+            ).scalar_one()
+            row_ids.append(str(row_id))
+
+    try:
+        result = run_technical_oof(
+            engine,
+            bars=bars,
+            fold_plan=plan,
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            source_run_ids=source_run_ids,
+            generated_at=generated_at,
+        )
+        expected_rows = sum(len(fold.prediction_indices) for fold in plan.folds)
+        assert result.prediction_count == expected_rows * 2
+        assert len(result.folds) == len(plan.folds)
+        assert all(fold.prediction_count == len(fold.direction_predictions) * 2 for fold in result.folds)
+        assert all(fold.direction_model_id != fold.regime_model_id for fold in result.folds)
+
+        with engine.connect() as conn:
+            persisted_count = conn.execute(
+                text("SELECT count(*) FROM ml.oof_predictions WHERE row_id = ANY(:row_ids)"),
+                {"row_ids": row_ids},
+            ).scalar_one()
+            model_ids = [
+                str(value)
+                for value in conn.execute(
+                    text(
+                        "SELECT model_id FROM ml.models "
+                        "WHERE purpose = 'oof_fold_base_model' AND instrument_id = :instrument_id "
+                        "AND timeframe = '1h' AND params->'oof_fold'->>'fold_id' = ANY(:fold_ids)"
+                    ),
+                    {"instrument_id": BTC_ID, "fold_ids": [fold.fold_id for fold in plan.folds]},
+                ).scalars()
+            ]
+        assert persisted_count == expected_rows * 2
+        assert len(model_ids) == len(plan.folds) * 2
+
+        retry = run_technical_oof(
+            engine,
+            bars=bars,
+            fold_plan=plan,
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            source_run_ids=source_run_ids,
+            generated_at=generated_at + timedelta(days=1),
+        )
+        assert retry.prediction_count == result.prediction_count
+        assert [
+            (fold.direction_model_id, fold.regime_model_id) for fold in retry.folds
+        ] == [(fold.direction_model_id, fold.regime_model_id) for fold in result.folds]
+    finally:
+        with engine.begin() as conn:
+            if row_ids:
+                conn.execute(
+                    text("DELETE FROM ml.oof_predictions WHERE row_id = ANY(:row_ids)"),
+                    {"row_ids": row_ids},
+                )
+                conn.execute(
+                    text("DELETE FROM ml.meta_training_rows WHERE row_id = ANY(:row_ids)"),
+                    {"row_ids": row_ids},
+                )
+            if model_ids:
+                conn.execute(
+                    text("DELETE FROM ml.models WHERE model_id = ANY(:model_ids)"),
+                    {"model_ids": model_ids},
+                )
+            conn.execute(
+                text("DELETE FROM intel.graph_runs WHERE graph_run_id = ANY(:run_ids)"),
+                {"run_ids": [str(value) for value in run_ids]},
+            )
