@@ -66,6 +66,10 @@ def test_regime_hmm_trains_and_predicts_valid_probabilities() -> None:
     trained = train_regime_hmm(bars)
     assert trained.model_ref.startswith("hmm:gaussian:5:v1:")
     assert trained.n_obs >= 300
+    assert trained.training_data_start == bars[20].ts
+    assert trained.training_data_end == bars[-1].ts
+    assert trained.params["training_data_start"] == trained.training_data_start.isoformat()
+    assert trained.params["training_data_end"] == trained.training_data_end.isoformat()
     assert set(trained.params["state_to_regime"].values()) == set(REGIME_ORDER)
     regime, probs = predict_regime(trained.model_bytes, bars)
     assert regime in REGIME_ORDER
@@ -106,6 +110,9 @@ def test_direction_lgbm_brier_report_and_calibration() -> None:
         + trained.report["splits"]["test"]
         <= trained.params["n_obs"]
     )
+    assert trained.training_data_start < trained.training_data_end < trained.training_label_end
+    assert trained.params["training_data_end"] == trained.training_data_end.isoformat()
+    assert trained.params["training_label_end"] == trained.training_label_end.isoformat()
 
     m = trained.metrics
     for key in (
