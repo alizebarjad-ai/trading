@@ -148,7 +148,9 @@ def _validate_reference_scope(
     if ref["unit"] != expected_unit:
         raise MetaLabelError(f"{key} outcome reference unit must be {expected_unit}")
     if ref["data_version"] != source_data_version:
-        raise MetaLabelError(f"{key} outcome reference data_version does not match the label source data version")
+        raise MetaLabelError(
+            f"{key} outcome reference data_version does not match the label source data version"
+        )
 
 
 def _validate_price_ref(
@@ -240,7 +242,9 @@ def persist_meta_training_label(
         raise MetaLabelError("outcome_refs must be an object")
     expected_ref_keys = {"entry", "exit"} | ({"cost"} if cost_return is not None else set())
     if set(outcome_refs) != expected_ref_keys:
-        raise MetaLabelError("outcome_refs must contain exactly the required entry, exit, and optional cost references")
+        raise MetaLabelError(
+            "outcome_refs must contain exactly the required entry, exit, and optional cost references"
+        )
     entry = _finite_decimal(entry_price, "entry_price")
     exit_value = _finite_decimal(exit_price, "exit_price")
     with engine.connect() as conn:
