@@ -178,17 +178,13 @@ def train_regime_fold_model(
     states = hmm.predict(train_scaled)
     means_ret = np.array(
         [
-            float(prepared.train_features[states == state, 0].mean())
-            if (states == state).any()
-            else 0.0
+            float(prepared.train_features[states == state, 0].mean()) if (states == state).any() else 0.0
             for state in range(n_states)
         ]
     )
     means_vol = np.array(
         [
-            float(prepared.train_features[states == state, 1].mean())
-            if (states == state).any()
-            else 0.0
+            float(prepared.train_features[states == state, 1].mean()) if (states == state).any() else 0.0
             for state in range(n_states)
         ]
     )
@@ -254,10 +250,7 @@ def _causal_hmm_filter(hmm: Any, observations: np.ndarray) -> np.ndarray:
 
     for index in range(1, len(observations)):
         predicted = np.array(
-            [
-                np.logaddexp.reduce(log_alpha + log_transition[:, state])
-                for state in range(len(start))
-            ]
+            [np.logaddexp.reduce(log_alpha + log_transition[:, state]) for state in range(len(start))]
         )
         log_alpha = predicted + log_emissions[index]
         normalizer = np.logaddexp.reduce(log_alpha)
