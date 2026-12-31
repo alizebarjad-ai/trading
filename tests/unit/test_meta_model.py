@@ -23,6 +23,10 @@ def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
                 timestamp=ts,
                 label_end_at=ts + timedelta(hours=1),
                 volatility=0.01,
+                liquidity=0.5,
+                spread=0.0001,
+                transaction_cost=0.0002,
+                regime="bull",
             )
         )
         labels.append(label)
@@ -111,6 +115,10 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
         base_predictions={"technical": float("nan"), "direction": 0.5},
         timestamp=row.timestamp,
         label_end_at=row.label_end_at,
+        liquidity=0.5,
+        spread=0.0001,
+        transaction_cost=0.0002,
+        regime="bull",
     )
     with pytest.raises(ValueError, match="finite"):
         MetaLearner().train(bad, labels, [True] * len(bad))
@@ -141,3 +149,29 @@ def test_meta_learner_artifact_rejects_invalid_or_unsupported_payloads() -> None
         MetaLearner.from_bytes(b"not-json")
     with pytest.raises(ValueError, match="unsupported meta learner artifact version"):
         MetaLearner.from_bytes(b'{"format":"aat-meta-learner","version":2}')
+
+
+def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
+    rows, _ = _rows(1)
+    row = rows[0]
+    missing_liquidity = MetaFeatureRow(
+        base_predictions=row.base_predictions,
+        base_confidences=row.base_confidences,
+        liquidity=None,
+        spread=row.spread,
+        transaction_cost=row.transaction_cost,
+        regime=row.regime,
+    )
+    with pytest.raises(ValueError, match="missing required meta features: liquidity"):
+        missing_liquidity.to_vector(MetaLearnerConfig().feature_names)
+
+    missing_cost = MetaFeatureRow(
+        base_predictions=row.base_predictions,
+        base_confidences=row.base_confidences,
+        liquidity=row.liquidity,
+        spread=None,
+        transaction_cost=row.transaction_cost,
+        regime=row.regime,
+    )
+    with pytest.raises(ValueError, match="missing required meta features: spread"):
+        missing_cost.to_vector(MetaLearnerConfig().feature_names)
