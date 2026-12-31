@@ -477,7 +477,7 @@ def test_meta_learner_rejects_float_labels_even_when_numerically_binary() -> Non
 def test_meta_learner_rejects_boolean_oof_claim_without_temporal_evidence() -> None:
     rows, labels = _rows()
     with pytest.raises(ValueError, match="boolean flags alone are not proof"):
-        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows))
 
 
 def test_meta_learner_rejects_oof_model_trained_after_decision_time() -> None:
