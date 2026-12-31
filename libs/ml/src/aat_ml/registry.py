@@ -146,7 +146,6 @@ def save_model(
     return _record(row)
 
 
-
 def save_oof_fold_model(
     engine: Engine,
     *,
@@ -185,8 +184,11 @@ def save_oof_fold_model(
     if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries):
         raise ValueError("OOF fold boundaries must be timezone-aware")
     if not (
-        fold.training_data_start <= fold.training_data_end
-        <= fold.training_label_end < fold.prediction_start <= fold.prediction_end
+        fold.training_data_start
+        <= fold.training_data_end
+        <= fold.training_label_end
+        < fold.prediction_start
+        <= fold.prediction_end
     ):
         raise ValueError("OOF fold temporal boundaries are not strictly ordered")
     if (
@@ -309,6 +311,7 @@ def load_oof_fold_model(
     ):
         raise ValueError("OOF fold metadata does not match registry training boundaries")
     return record, artifact, {key: str(value) for key, value in metadata.items()}
+
 
 def load_active_model(
     engine: Engine,
