@@ -4,6 +4,7 @@ Rows are assembled from persisted specialist AgentMessages and explicit,
 timestamped source references. Labels are intentionally nullable until a
 separate, leakage-safe outcome-labeling process can establish their horizon.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -129,16 +130,20 @@ def persist_meta_training_snapshot(
             params,
         ).scalar_one_or_none()
         if inserted is None:
-            existing = conn.execute(
-                text(
-                    """
-                    SELECT row_id, snapshot_sha256 FROM ml.meta_training_rows
-                    WHERE graph_run_id = :graph_run_id AND instrument_id = :instrument_id
-                      AND timeframe = :timeframe
-                    """
-                ),
-                params,
-            ).mappings().one()
+            existing = (
+                conn.execute(
+                    text(
+                        """
+                        SELECT row_id, snapshot_sha256 FROM ml.meta_training_rows
+                        WHERE graph_run_id = :graph_run_id AND instrument_id = :instrument_id
+                          AND timeframe = :timeframe
+                        """
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
+            )
             if existing["snapshot_sha256"] != digest:
                 raise MetaTrainingDataError(
                     "graph snapshot already exists with different content; immutable row was not overwritten"
