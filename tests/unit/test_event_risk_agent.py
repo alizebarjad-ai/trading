@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_data.gateway import Release
@@ -180,6 +180,48 @@ def test_cancelled_and_already_published_events_are_not_upcoming_risk() -> None:
     message = EventRiskAgent()(_ctx([cancelled, past]))
     assert message.payload["state"] == "Normal"
     assert message.payload["event_count"] == 0
+
+
+def test_rescheduled_event_uses_only_latest_visible_revision() -> None:
+    event_key = "bls:US_CPI:December 2026"
+    old = _release(
+        {
+            "event_key": event_key,
+            "event_code": "US_CPI",
+            "name": "US CPI",
+            "date": "2026-12-31",
+            "impact": "high",
+            "currency": "USD",
+            "scheduled_at": (AS_OF + timedelta(minutes=10)).isoformat(),
+            "time_precision": "minute",
+            "event_status": "scheduled",
+        },
+        published_at=AS_OF - timedelta(days=2),
+        received_at=AS_OF - timedelta(days=2),
+    )
+    revised = _release(
+        {
+            "event_key": event_key,
+            "event_code": "US_CPI",
+            "name": "US CPI",
+            "date": "2026-12-31",
+            "impact": "high",
+            "currency": "USD",
+            "scheduled_at": (AS_OF + timedelta(minutes=120)).isoformat(),
+            "time_precision": "minute",
+            "event_status": "rescheduled",
+        },
+        published_at=AS_OF - timedelta(days=1),
+        received_at=AS_OF - timedelta(days=1),
+    )
+
+    message = EventRiskAgent()(_ctx([old, revised]))
+
+    assert message.payload["state"] == "Caution"
+    assert message.payload["event_count"] == 1
+    assert message.payload["next_event"]["minutes_until"] == 120.0
+    assert [item.ref for item in message.evidence] == [event_key]
+    assert message.input_refs.release_ids == [UUID(revised.release_id)]
 
 
 def test_calendar_visibility_requires_both_publication_and_receipt_before_as_of() -> None:
