@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-
 from aat_data.canonical import Bar
 from aat_ml.direction import labelled_frame
 from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_data
