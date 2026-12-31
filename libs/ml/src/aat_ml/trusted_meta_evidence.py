@@ -84,7 +84,9 @@ def _validate_snapshot(row: Any, messages: list[AgentMessage], market: MetaMarke
         stored_by_agent[item["agent"]] = item
     resolved_by_agent = {message.agent.value: _message_payload(message) for message in messages}
     if stored_by_agent != resolved_by_agent:
-        raise TrustedMetaEvidenceError("snapshot AgentMessage envelopes differ from immutable intel.agent_runs")
+        raise TrustedMetaEvidenceError(
+            "snapshot AgentMessage envelopes differ from immutable intel.agent_runs"
+        )
 
     snapshot = {
         "graph_run_id": str(row["graph_run_id"]),
