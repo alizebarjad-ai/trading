@@ -336,9 +336,10 @@ def test_meta_inference_is_scoped_and_advisory_only() -> None:
         )
 
 
-
 def _meta_source_refs(
-    *, observed_at: datetime | None = None, received_at: datetime | None = None
+    *,
+    observed_at: datetime | None = None,
+    received_at: datetime | None = None,
 ) -> dict[str, dict[str, object]]:
     timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
     observed = observed_at or timestamp - timedelta(minutes=1)
