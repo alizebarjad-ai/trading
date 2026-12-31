@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `3da9056dc530ab9c1226022833787fb9e6af9acb`, inspected 2026-12-31. Includes merged PRs #34–#44, #63, and Session & ADR integration.  
+**Snapshot:** main commit `c7d4ab590b62462f1302ea05355fb05c82b87d82`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -159,7 +159,7 @@ engine, research batches, or historical data.
 ALFRED `realtime_start` is date-granular and does not provide an intraday publication timestamp. Treating its date as midnight UTC could expose a value before the source's release occurred. The adapter now delays date-only vintage visibility to the next UTC day boundary; the DataGateway also applies this rule to legacy rows already stored with vintage-date midnight. Estimated FRED lags remain excluded from point-in-time reads. This is a conservative availability policy, not an assertion about the exact intraday release time.
 
 
-## Meta-Learner artifact portability — implementation in progress
+## Meta-Learner artifact portability — merged PR #65, CI-verified
 
 The MetaLearner now exports and restores a versioned JSON artifact without Python pickle:
 - LightGBM models use native Booster model text.
@@ -170,7 +170,7 @@ The MetaLearner now exports and restores a versioned JSON artifact without Pytho
 This is an artifact-format foundation only. It does not yet register or activate a Meta-Learner candidate, add a runtime Agent, connect the output to opportunity ranking, or implement drift monitoring. Those steps remain separate and must retain the user's backtest pause and live-execution disablement.
 
 
-## Meta-Learner registry integration — implementation in progress
+## Meta-Learner registry integration — merged PR #66, CI-verified
 
 The versioned MetaLearner artifact now has explicit registry adapters:
 - `save_meta_learner_candidate` persists the artifact, its chronological training metrics and evaluation report under the instrument/timeframe scope.
@@ -178,4 +178,8 @@ The versioned MetaLearner artifact now has explicit registry adapters:
 - `load_meta_learner_candidate` loads an exact registry version, verifies the artifact SHA-256 and model reference, and restores the learner.
 - PostgreSQL integration coverage verifies prediction parity after registry round-trip and confirms the candidate remains absent from active-model lookup.
 
-This is candidate storage/reload, not runtime inference integration or approval for promotion. Walk-forward stability, baseline-relative performance, calibrated probability quality and positive after-cost economic evidence remain mandatory before any future activation. Backtests and research batches remain paused by user instruction.
+This is candidate storage/reload, not runtime inference integration or approval for promotion. PR #66 passed Ruff, formatting, type checking, architecture contracts, forbidden-import checks, unit/contract/property tests, PostgreSQL integration, secret scanning and dashboard type-check/build before merge. Walk-forward stability, baseline-relative performance, calibrated probability quality and positive after-cost economic evidence remain mandatory before any future activation. Backtests and research batches remain paused by user instruction.
+
+## Post-PR #66 implementation audit — 2026-12-31
+
+The MetaLearner now has a portable artifact and an inactive, exact-version registry persistence/reload path. It is not yet a runtime participant in the LangGraph analysis graph. No canonical production feature assembler currently connects the upstream Technical, Regime and Direction agent messages to the MetaFeatureRow contract. Training/inference feature parity, explicit point-in-time spread and transaction-cost semantics, and a MetaLearner inference consumer remain the next implementation boundary. Do not infer missing cost/liquidity inputs as zero or promote candidates using the existing generic acceptance gate without dedicated walk-forward and after-cost evidence. Runtime integration must remain advisory and must not invoke research batches, backtests or live execution.
