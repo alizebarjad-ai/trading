@@ -270,6 +270,7 @@ class MetaLearner:
         oof_flags: list[bool] | None = None,
         *,
         oof_evidence: list[OOFRowEvidence] | None = None,
+        split_sizes: tuple[int, int, int] | None = None,
     ) -> dict[str, Any]:
         if oof_flags is None:
             raise ValueError("oof_flags are required; meta-learner trains only on out-of-fold predictions")
@@ -290,10 +291,23 @@ class MetaLearner:
             raise ValueError("calibration and test fractions leave insufficient training data")
 
         n = len(rows)
-        train_end = int(n * (1.0 - self.config.calibration_fraction - self.config.test_fraction))
-        calibration_end = int(n * (1.0 - self.config.test_fraction))
-        n_calibration = calibration_end - train_end
-        n_test = n - calibration_end
+        if split_sizes is None:
+            train_end = int(n * (1.0 - self.config.calibration_fraction - self.config.test_fraction))
+            calibration_end = int(n * (1.0 - self.config.test_fraction))
+            n_calibration = calibration_end - train_end
+            n_test = n - calibration_end
+        else:
+            if (
+                not isinstance(split_sizes, tuple)
+                or len(split_sizes) != 3
+                or any(type(size) is not int or size < 1 for size in split_sizes)
+                or sum(split_sizes) != n
+            ):
+                raise ValueError(
+                    "split_sizes must contain three positive integer counts summing to rows length"
+                )
+            train_end, n_calibration, n_test = split_sizes
+            calibration_end = train_end + n_calibration
         if train_end < 2 or n_calibration < self.config.min_calibration_samples:
             raise ValueError("insufficient chronological training or calibration samples")
         if n_test < self.config.min_test_samples:
