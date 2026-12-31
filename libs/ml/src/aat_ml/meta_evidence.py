@@ -9,6 +9,7 @@ from typing import Any
 
 from aat_core.contracts.agent import AgentMessage
 from sqlalchemy import Engine, text
+
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 from aat_ml.meta_training_data import (
