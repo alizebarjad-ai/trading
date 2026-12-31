@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -80,6 +81,10 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert first.model_version == 2
     assert first.metadata["source_signal_ids"] == ["strategy-signal-1"]
     assert first.metadata["reason_codes"] == ["independent_group_weighting", "news_filter_passed", "portfolio_risk_budget_passed", "regime_filter_passed", "trend_confirmed"]
+    shorter_expiry = replace(aggregate, expires_at=AS_OF + timedelta(minutes=4))
+    changed = to_coordinator_signal(shorter_expiry, **kwargs)
+    assert changed is not None
+    assert changed.signal_id != first.signal_id
 
 
 def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> None:
