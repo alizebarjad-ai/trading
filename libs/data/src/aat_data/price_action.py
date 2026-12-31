@@ -260,11 +260,46 @@ def _equal_levels(swings: list[dict[str, Any]], tolerance_bps: float) -> list[di
     return result
 
 
-def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> list[dict[str, Any]]:
+def _fair_value_gaps(
+    bars: Sequence[Bar],
+    config: PriceActionConfig,
+    atr: float | None,
+    swings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     zones = []
     for i in range(2, len(bars)):
         first_high, first_low = float(bars[i - 2].high), float(bars[i - 2].low)
         current_high, current_low = float(bars[i].high), float(bars[i].low)
+        displacement_bar = bars[i - 1]
+        displacement_atr_value = _atr(bars[:i], config.atr_period)
+        displacement_atr = (
+            abs(float(displacement_bar.close) - float(displacement_bar.open)) / displacement_atr_value
+            if displacement_atr_value and displacement_atr_value > 0
+            else None
+        )
+        confirmed_swings = [
+            swing
+            for swing in swings
+            if datetime.fromisoformat(swing["confirmed_at"]) <= to_utc(displacement_bar.ts)
+        ]
+        confirmed_highs = [swing for swing in confirmed_swings if swing["kind"] == "high"]
+        confirmed_lows = [swing for swing in confirmed_swings if swing["kind"] == "low"]
+        prior_structure = str(_structure(confirmed_swings)["trend"])
+        previous_close = float(bars[i - 2].close)
+        displacement_close = float(displacement_bar.close)
+        associated_break = None
+        if (
+            confirmed_highs
+            and displacement_close > float(displacement_bar.open)
+            and previous_close <= float(confirmed_highs[-1]["price"]) < displacement_close
+        ):
+            associated_break = "bullish_choch" if prior_structure == "bearish" else "bullish_bos"
+        elif (
+            confirmed_lows
+            and displacement_close < float(displacement_bar.open)
+            and previous_close >= float(confirmed_lows[-1]["price"]) > displacement_close
+        ):
+            associated_break = "bearish_choch" if prior_structure == "bullish" else "bearish_bos"
         if current_low > first_high:
             zone_type, zone_low, zone_high = "bullish_fvg", first_high, current_low
         elif current_high < first_low:
@@ -302,9 +337,16 @@ def _fair_value_gaps(bars: Sequence[Bar], max_zones: int, atr: float | None) -> 
                 "touches": touches,
                 "age_bars": len(bars) - i - 1,
                 "size_atr": width / atr if atr and atr > 0 else None,
+                "displacement_atr": round(displacement_atr, 6) if displacement_atr is not None else None,
+                "displacement_confirmed": (
+                    displacement_atr is not None
+                    and displacement_atr >= config.displacement_atr_multiple
+                ),
+                "associated_break": associated_break,
+                "prior_structure": prior_structure,
             }
         )
-    return zones[-max_zones:]
+    return zones[-config.max_zones:]
 
 
 def _candle_patterns(
@@ -853,7 +895,7 @@ def analyze_price_action(
         "liquidity_sweeps": liquidity_sweeps,
         "liquidity_levels": liquidity_levels,
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
-        "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones, atr),
+        "fair_value_gaps": _fair_value_gaps(visible, cfg, atr, swings),
         "order_block": order_block,
         "order_blocks": order_blocks,
         "supply_demand_zones": supply_demand_zones,
