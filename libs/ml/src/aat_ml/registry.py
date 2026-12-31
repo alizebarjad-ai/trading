@@ -37,7 +37,9 @@ def _record(row: Any) -> ModelRecord:
         purpose=str(row["purpose"]),
         model_ref=str(row["model_ref"]),
         trained_at=row["trained_at"].astimezone(UTC),
-        training_data_start=row["training_data_start"].astimezone(UTC) if row["training_data_start"] else None,
+        training_data_start=row["training_data_start"].astimezone(UTC)
+        if row["training_data_start"]
+        else None,
         training_data_end=row["training_data_end"].astimezone(UTC) if row["training_data_end"] else None,
         training_label_end=row["training_label_end"].astimezone(UTC) if row["training_label_end"] else None,
         instrument_id=str(row["instrument_id"]) if row["instrument_id"] is not None else None,
@@ -72,7 +74,9 @@ def save_model(
     if any(value is not None for value in boundaries):
         if any(value is None for value in boundaries):
             raise ValueError("all model training time boundaries must be provided together")
-        if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries if value is not None):
+        if any(
+            value.tzinfo is None or value.utcoffset() is None for value in boundaries if value is not None
+        ):
             raise ValueError("model training time boundaries must be timezone-aware")
         assert training_data_start is not None
         assert training_data_end is not None
