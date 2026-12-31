@@ -41,6 +41,7 @@ class RegimeFoldData:
     """Causal regime features aligned to the exact supervised OOF row universe."""
 
     fold_id: str
+    data_version: str
     train_features: np.ndarray
     prediction_features: np.ndarray
     filter_context_features: np.ndarray
