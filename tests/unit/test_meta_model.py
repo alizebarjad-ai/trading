@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -9,7 +10,9 @@ import pytest
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, InputRefs
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
+from aat_ml.meta_inference import predict_meta_advisory
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
+from aat_ml.registry import ModelRecord
 
 
 def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
@@ -242,6 +245,7 @@ def _meta_agent_messages() -> list[AgentMessage]:
 def _market_context() -> MetaMarketContext:
     return MetaMarketContext(
         instrument="EUR-USD",
+        instrument_id="instrument-eurusd",
         asset_class="forex",
         timeframe="1h",
         volatility=0.004,
@@ -275,6 +279,7 @@ def test_canonical_meta_feature_assembler_rejects_missing_agent_or_market_cost()
         assemble_meta_feature_row(_meta_agent_messages()[:-1], market=_market_context())
     invalid_market = MetaMarketContext(
         instrument="EUR-USD",
+        instrument_id="instrument-eurusd",
         asset_class="forex",
         timeframe="1h",
         volatility=0.004,
@@ -291,3 +296,40 @@ def test_canonical_meta_feature_assembler_rejects_non_point_in_time_messages() -
     messages[-1] = messages[-1].model_copy(update={"as_of": datetime(2026, 12, 31, 10, 1, tzinfo=UTC)})
     with pytest.raises(ValueError, match="one as_of timestamp"):
         assemble_meta_feature_row(messages, market=_market_context())
+
+
+def test_meta_inference_is_scoped_and_advisory_only() -> None:
+    rows, labels = _rows()
+    learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
+    learner.train(rows, labels, [True] * len(rows))
+    market = _market_context()
+    record = ModelRecord(
+        model_id="candidate-1",
+        name="meta_learner",
+        version=1,
+        purpose="meta_prediction",
+        model_ref=learner.model_ref,
+        trained_at=datetime(2026, 12, 31, 9, 0, tzinfo=UTC),
+        instrument_id=market.instrument_id,
+        timeframe=market.timeframe,
+        params={},
+        active=False,
+    )
+
+    output = predict_meta_advisory(
+        record=record,
+        learner=learner,
+        messages=_meta_agent_messages(),
+        market=market,
+    )
+    assert output.model_ref == learner.model_ref
+    assert output.as_of == datetime(2026, 12, 31, 10, 0, tzinfo=UTC).isoformat()
+
+    wrong_scope = replace(record, instrument_id="another-instrument")
+    with pytest.raises(ValueError, match="scope does not match"):
+        predict_meta_advisory(
+            record=wrong_scope,
+            learner=learner,
+            messages=_meta_agent_messages(),
+            market=market,
+        )
