@@ -298,9 +298,9 @@ def train_direction_model(
         "classes_in_test": [LABELS[c] for c in test_present],
         "onehot_size": int(onehot_test.shape[1]),
     }
-    training_data_start = df["ts"][0].to_pydatetime()
-    training_data_end = df["ts"][n_train_purged - 1].to_pydatetime()
-    training_label_end = df["ts"][n_train_purged].to_pydatetime()
+    training_data_start = df["ts"][0]
+    training_data_end = df["ts"][n_train_purged - 1]
+    training_label_end = df["ts"][n_train_purged]
     model_ref = f"lgbm:multiclass:isotonic:v1:{bars_data_version(bars)[:8]}"
     params: dict[str, Any] = {
         "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
