@@ -429,8 +429,14 @@ class MetaLearner:
 
                 learner._model = lgb.Booster(model_str=model_text)
             elif kind == "numpy_logistic":
-                weights = np.asarray(model_payload.get("weights"), dtype=float)
-                bias = float(model_payload.get("bias"))
+                weights_raw = model_payload.get("weights")
+                bias_raw = model_payload.get("bias")
+                if not isinstance(weights_raw, list):
+                    raise ValueError("numpy meta model weights are invalid")
+                if isinstance(bias_raw, bool) or not isinstance(bias_raw, (int, float)):
+                    raise ValueError("numpy meta model bias is invalid")
+                weights = np.asarray(weights_raw, dtype=float)
+                bias = float(bias_raw)
                 if weights.shape != (len(config.feature_names),) or not np.isfinite(weights).all():
                     raise ValueError("numpy meta model weights are invalid")
                 if not np.isfinite(bias):
@@ -442,8 +448,17 @@ class MetaLearner:
             else:
                 raise ValueError(f"unsupported meta model artifact kind: {kind!r}")
 
-            a = float(calibrator_payload.get("a"))
-            b = float(calibrator_payload.get("b"))
+            a_raw = calibrator_payload.get("a")
+            b_raw = calibrator_payload.get("b")
+            if (
+                isinstance(a_raw, bool)
+                or not isinstance(a_raw, (int, float))
+                or isinstance(b_raw, bool)
+                or not isinstance(b_raw, (int, float))
+            ):
+                raise ValueError("meta calibrator parameters are invalid")
+            a = float(a_raw)
+            b = float(b_raw)
             if not np.isfinite([a, b]).all():
                 raise ValueError("meta calibrator parameters are invalid")
             calibrator = _PlattCalibrator()
