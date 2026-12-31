@@ -183,7 +183,9 @@ def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
 
 
 
-def _agent_message(agent: AgentName, payload: dict[str, object], *, as_of: datetime | None = None) -> AgentMessage:
+def _agent_message(
+    agent: AgentName, payload: dict[str, object], *, as_of: datetime | None = None
+) -> AgentMessage:
     timestamp = as_of or datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
     return AgentMessage(
         message_id=uuid4(),
@@ -287,8 +289,6 @@ def test_canonical_meta_feature_assembler_rejects_missing_agent_or_market_cost()
 
 def test_canonical_meta_feature_assembler_rejects_non_point_in_time_messages() -> None:
     messages = _meta_agent_messages()
-    messages[-1] = messages[-1].model_copy(
-        update={"as_of": datetime(2026, 12, 31, 10, 1, tzinfo=UTC)}
-    )
+    messages[-1] = messages[-1].model_copy(update={"as_of": datetime(2026, 12, 31, 10, 1, tzinfo=UTC)})
     with pytest.raises(ValueError, match="one as_of timestamp"):
         assemble_meta_feature_row(messages, market=_market_context())
