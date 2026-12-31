@@ -304,9 +304,13 @@ def analyze_session_strategies(
                 )
             )
         for name, level, direction in references:
-            if direction == "short" and high > level and close < level:
-                if candle["upper_wick_fraction"] >= cfg.sweep_min_wick_fraction:
-                    signals.append(
+            if (
+                direction == "short"
+                and high > level
+                and close < level
+                and candle["upper_wick_fraction"] >= cfg.sweep_min_wick_fraction
+            ):
+                signals.append(
                         _make_signal(
                             pattern="liquidity_sweep_reversal",
                             direction="short",
@@ -320,9 +324,13 @@ def analyze_session_strategies(
                         )
                     )
                     break
-            if direction == "long" and low < level and close > level:
-                if candle["lower_wick_fraction"] >= cfg.sweep_min_wick_fraction:
-                    signals.append(
+            if (
+                direction == "long"
+                and low < level
+                and close > level
+                and candle["lower_wick_fraction"] >= cfg.sweep_min_wick_fraction
+            ):
+                signals.append(
                         _make_signal(
                             pattern="liquidity_sweep_reversal",
                             direction="long",
@@ -338,12 +346,15 @@ def analyze_session_strategies(
                     break
 
     # 3. London momentum: a directional expansion candle while ADR capacity remains.
-    if "london" in active and adr is not None and consumed is not None and consumed <= cfg.max_adr_consumed:
-        if (
-            candle["body_fraction"] >= cfg.london_momentum_min_body_fraction
-            and candle["range"] >= atr * cfg.london_momentum_min_range_atr
-        ):
-            if close > open_price and candle["close_location"] >= 0.7:
+    if (
+        "london" in active
+        and adr is not None
+        and consumed is not None
+        and consumed <= cfg.max_adr_consumed
+        and candle["body_fraction"] >= cfg.london_momentum_min_body_fraction
+        and candle["range"] >= atr * cfg.london_momentum_min_range_atr
+    ):
+        if close > open_price and candle["close_location"] >= 0.7:
                 signals.append(
                     _make_signal(
                         pattern="london_momentum",
