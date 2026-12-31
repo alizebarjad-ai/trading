@@ -24,12 +24,17 @@ class MetaEvidenceError(ValueError):
     """Raised when persisted MetaLearner inputs cannot be independently verified."""
 
 
-def _json_object(value: Any, field: str) -> dict[str, Any]:
+def _json_value(value: Any, field: str) -> Any:
     if isinstance(value, str):
         try:
-            value = json.loads(value)
+            return json.loads(value)
         except json.JSONDecodeError as exc:
             raise MetaEvidenceError(f"{field} is not valid JSON") from exc
+    return value
+
+
+def _json_object(value: Any, field: str) -> dict[str, Any]:
+    value = _json_value(value, field)
     if not isinstance(value, dict):
         raise MetaEvidenceError(f"{field} must be a JSON object")
     return value
@@ -90,7 +95,7 @@ def assemble_persisted_meta_evidence(
             .all()
         )
 
-    stored_messages = _json_object(row["agent_messages"], "agent_messages")
+    stored_messages = _json_value(row["agent_messages"], "agent_messages")
     # JSONB array values are returned as lists by PostgreSQL drivers.
     if not isinstance(stored_messages, list):
         raise MetaEvidenceError("agent_messages must be a JSON array")
@@ -166,6 +171,7 @@ def assemble_persisted_meta_evidence(
     regime = by_model["regime"]
     if (
         direction.fold_id != regime.fold_id
+        or direction.source_run_id != regime.source_run_id
         or direction.prediction_as_of != row["as_of"]
         or regime.prediction_as_of != row["as_of"]
         or direction.trained_until != regime.trained_until
@@ -186,12 +192,17 @@ def assemble_persisted_meta_evidence(
     technical = messages[0]
     if technical.model_ref != "technical_v1":
         raise MetaEvidenceError("technical message is not from the pinned deterministic technical_v1 contract")
+    if messages[1].model_ref != regime.model_ref or messages[2].model_ref != direction.model_ref:
+        raise MetaEvidenceError("persisted AgentMessage model refs do not match verified fold artifacts")
     if not technical.evidence or any(
         item.kind != "bar" or item.published_at is None or item.published_at > row["as_of"]
         for item in technical.evidence
     ):
         raise MetaEvidenceError("technical message lacks closed-bar point-in-time evidence")
     technical_hash = hashlib.sha256(_canonical_json(technical.model_dump(mode="json")).encode("utf-8")).hexdigest()
+    technical_trained_until = max(item.published_at for item in technical.evidence if item.published_at is not None)
+    if technical_trained_until >= row["as_of"]:
+        raise MetaEvidenceError("technical bar evidence does not precede the decision timestamp")
 
     evidence = OOFRowEvidence(
         fold_id=direction.fold_id,
@@ -207,7 +218,7 @@ def assemble_persisted_meta_evidence(
         },
         agent_message_sha256={"technical": technical_hash},
         trained_until={
-            "technical": direction.trained_until,
+            "technical": technical_trained_until,
             "direction": direction.trained_until,
             "regime": regime.trained_until,
         },
