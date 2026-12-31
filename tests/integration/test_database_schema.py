@@ -356,4 +356,3 @@ def test_liquidity_gateway_is_point_in_time_and_requires_verified_source(engine:
                 text("DELETE FROM market_data.instruments WHERE instrument_id = :id"),
                 {"id": instrument_id},
             )
-
