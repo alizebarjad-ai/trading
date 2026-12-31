@@ -292,6 +292,26 @@ def assemble_trusted_meta_training_example(
         resolved_records[prediction.model_name] = record
         resolved_artifacts[prediction.model_name] = artifact
 
+    if fold_prediction_start is None or fold_prediction_end is None:
+        raise TrustedMetaEvidenceError("OOF fold prediction window is missing")
+    batch = load_oof_prediction_batch(
+        engine,
+        fold_id=direction.fold_id,
+        source_run_id=direction.source_run_id,
+        source_data_version=direction.source_data_version,
+        direction_model_id=direction.model_id,
+        regime_model_id=regime.model_id,
+        prediction_generated_at=direction.prediction_generated_at,
+    )
+    if (
+        as_of not in batch.prediction_timestamps
+        or batch.prediction_timestamps[0] != fold_prediction_start
+        or batch.prediction_timestamps[-1] != fold_prediction_end
+    ):
+        raise TrustedMetaEvidenceError(
+            "MetaTrainingRow timestamp or fold window does not match its immutable OOF batch"
+        )
+
     direction_prepared = SimpleNamespace(
         fold_id=batch.fold_id,
         data_version=batch.source_data_version,
