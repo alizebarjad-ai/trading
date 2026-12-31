@@ -275,6 +275,25 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     assert technical_envelope["confidence"] == report.messages[AgentName.TECHNICAL.value].confidence
     assert technical_envelope["horizon"] == report.messages[AgentName.TECHNICAL.value].horizon
     assert "evidence" in technical_envelope and "agent_version" in technical_envelope
+    with engine.connect() as conn:
+        snapshots = (
+            conn.execute(
+                text(
+                    "SELECT market_context, source_refs FROM ml.meta_training_rows "
+                    "WHERE graph_run_id = :graph_run_id"
+                ),
+                {"graph_run_id": report.graph_run_id},
+            )
+            .mappings()
+            .all()
+        )
+    assert len(snapshots) == 1
+    assert snapshots[0]["market_context"]["volatility"] >= 0
+    assert "volatility" in snapshots[0]["source_refs"]
+    assert snapshots[0]["source_refs"]["volatility"]["instrument_id"] == seeded["EUR-USD"]
+    assert snapshots[0]["market_context"]["liquidity"] is None
+    assert snapshots[0]["market_context"]["transaction_cost"] is None
+
     restored = load_persisted_meta_agent_messages(
         engine,
         graph_run_id=report.graph_run_id,
