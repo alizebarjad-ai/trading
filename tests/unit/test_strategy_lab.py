@@ -319,6 +319,7 @@ def test_price_action_structure_distinguishes_choch_reversal_from_bos() -> None:
     state["pa_previous_swing_low"] = 12.0
     state["pa_last_swing_low"] = 10.0
     closes[-2] = 12.5
+    highs[-2] = 12.8
     opens[-1] = 12.5
     highs[-1] = 14.5
     lows[-1] = 12.0
