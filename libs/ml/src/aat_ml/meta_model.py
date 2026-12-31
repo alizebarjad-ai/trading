@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -318,6 +319,141 @@ class MetaLearner:
             "oof_required": self.config.require_oof,
         }
         return dict(self._training_metrics)
+
+    def to_bytes(self) -> bytes:
+        """Serialize a trained learner without Python pickle or executable payloads.
+
+        The artifact is JSON. LightGBM is stored as its native model text; the
+        dependency-free fallback is stored as finite numeric weights.
+        """
+        if not self._trained or self._model is None or self._calibrator is None:
+            raise RuntimeError("cannot serialize an untrained meta-learner")
+
+        backend = self._training_metrics.get("model_backend")
+        if backend == "lightgbm":
+            booster = getattr(self._model, "booster_", None)
+            if booster is None:
+                raise ValueError("trained LightGBM model has no native booster")
+            model_payload = {
+                "kind": "lightgbm",
+                "model_text": booster.model_to_string(),
+            }
+        elif backend == "numpy_logistic":
+            weights = getattr(self._model, "_weights", None)
+            bias = getattr(self._model, "_bias", None)
+            if weights is None or bias is None:
+                raise ValueError("trained numpy model is incomplete")
+            weight_values = np.asarray(weights, dtype=float)
+            if weight_values.shape != (len(self.config.feature_names),) or not np.isfinite(weight_values).all():
+                raise ValueError("trained numpy model weights are invalid")
+            if not np.isfinite(float(bias)):
+                raise ValueError("trained numpy model bias is invalid")
+            model_payload = {
+                "kind": "numpy_logistic",
+                "weights": weight_values.tolist(),
+                "bias": float(bias),
+            }
+        else:
+            raise ValueError(f"unsupported meta model backend: {backend!r}")
+
+        calibrator_a = float(getattr(self._calibrator, "_a", float("nan")))
+        calibrator_b = float(getattr(self._calibrator, "_b", float("nan")))
+        if not np.isfinite([calibrator_a, calibrator_b]).all():
+            raise ValueError("meta calibrator parameters are invalid")
+
+        payload = {
+            "format": "aat-meta-learner",
+            "version": 1,
+            "model_ref": self._model_ref,
+            "config": {
+                "min_samples": self.config.min_samples,
+                "require_oof": self.config.require_oof,
+                "feature_names": self.config.feature_names,
+                "min_base_models": self.config.min_base_models,
+                "calibration_fraction": self.config.calibration_fraction,
+                "test_fraction": self.config.test_fraction,
+                "min_calibration_samples": self.config.min_calibration_samples,
+                "min_test_samples": self.config.min_test_samples,
+            },
+            "training_metrics": self._training_metrics,
+            "model": model_payload,
+            "calibrator": {"a": calibrator_a, "b": calibrator_b},
+        }
+        try:
+            return json.dumps(
+                payload,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+            ).encode("utf-8")
+        except (TypeError, ValueError) as exc:
+            raise ValueError("meta learner contains non-JSON artifact metadata") from exc
+
+    @classmethod
+    def from_bytes(cls, artifact: bytes) -> MetaLearner:
+        """Restore a versioned JSON artifact; no arbitrary code is deserialized."""
+        try:
+            payload = json.loads(artifact.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("invalid meta learner artifact JSON") from exc
+        if not isinstance(payload, dict) or payload.get("format") != "aat-meta-learner":
+            raise ValueError("unrecognized meta learner artifact format")
+        if payload.get("version") != 1:
+            raise ValueError(f"unsupported meta learner artifact version: {payload.get('version')!r}")
+
+        config_payload = payload.get("config")
+        model_payload = payload.get("model")
+        calibrator_payload = payload.get("calibrator")
+        metrics = payload.get("training_metrics")
+        model_ref = payload.get("model_ref")
+        if not isinstance(config_payload, dict) or not isinstance(model_payload, dict):
+            raise ValueError("meta learner artifact is missing configuration or model data")
+        if not isinstance(calibrator_payload, dict) or not isinstance(metrics, dict):
+            raise ValueError("meta learner artifact is missing calibration or training metrics")
+        if not isinstance(model_ref, str) or not model_ref.strip():
+            raise ValueError("meta learner artifact has no model reference")
+
+        try:
+            config = MetaLearnerConfig(**config_payload)
+            learner = cls(config)
+            kind = model_payload.get("kind")
+            if kind == "lightgbm":
+                model_text = model_payload.get("model_text")
+                if not isinstance(model_text, str) or not model_text.strip():
+                    raise ValueError("LightGBM artifact has no model text")
+                import lightgbm as lgb
+
+                learner._model = lgb.Booster(model_str=model_text)
+            elif kind == "numpy_logistic":
+                weights = np.asarray(model_payload.get("weights"), dtype=float)
+                bias = float(model_payload.get("bias"))
+                if weights.shape != (len(config.feature_names),) or not np.isfinite(weights).all():
+                    raise ValueError("numpy meta model weights are invalid")
+                if not np.isfinite(bias):
+                    raise ValueError("numpy meta model bias is invalid")
+                model = _NumpyLogisticRegression()
+                model._weights = weights
+                model._bias = bias
+                learner._model = model
+            else:
+                raise ValueError(f"unsupported meta model artifact kind: {kind!r}")
+
+            a = float(calibrator_payload.get("a"))
+            b = float(calibrator_payload.get("b"))
+            if not np.isfinite([a, b]).all():
+                raise ValueError("meta calibrator parameters are invalid")
+            calibrator = _PlattCalibrator()
+            calibrator._a = a
+            calibrator._b = b
+        except (ImportError, TypeError, ValueError) as exc:
+            raise ValueError(f"invalid meta learner artifact: {exc}") from exc
+
+        learner._calibrator = calibrator
+        learner._model_ref = model_ref
+        learner._training_metrics = metrics
+        learner._trained = True
+        return learner
 
     def predict(self, row: MetaFeatureRow) -> MetaOutput:
         if not self._trained:
