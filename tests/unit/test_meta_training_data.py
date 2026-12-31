@@ -8,13 +8,12 @@ from uuid import uuid4
 import pytest
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, InputRefs
-from aat_ml.meta_features import MetaMarketContext
+from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_training_data import (
     MetaTrainingDataError,
     _canonical_json,
     persist_meta_training_snapshot,
 )
-from aat_ml.meta_features import assemble_meta_feature_row
 
 
 def _message(agent: AgentName) -> AgentMessage:
