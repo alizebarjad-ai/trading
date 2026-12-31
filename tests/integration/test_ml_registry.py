@@ -13,13 +13,18 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import AgentMessage, EvidenceRef, InputRefs
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
 from aat_ml.direction import labelled_frame, predict_direction, train_direction_model
+from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
+from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.oof import WalkForwardFold, build_walk_forward_folds
 from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
 from aat_ml.oof_runner import run_technical_oof
+from aat_ml.trusted_meta_evidence import assemble_trusted_meta_training_example
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -717,4 +722,245 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
             conn.execute(
                 text("DELETE FROM intel.graph_runs WHERE graph_run_id = ANY(:run_ids)"),
                 {"run_ids": [*run_ids, *target_run_ids]},
+            )
+
+
+def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(engine: Engine) -> None:
+    as_of = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
+    prediction_generated_at = as_of + timedelta(days=2)
+    source_run_id = uuid4()
+    graph_run_id = uuid4()
+    fold = WalkForwardFold(
+        fold_id="wf-" + "d" * 20,
+        train_indices=tuple(range(100)),
+        prediction_indices=tuple(range(100, 120)),
+        training_data_start=as_of - timedelta(days=40),
+        training_data_end=as_of - timedelta(days=5),
+        training_label_end=as_of - timedelta(days=4),
+        prediction_start=as_of,
+        prediction_end=as_of + timedelta(days=19),
+    )
+    market = MetaMarketContext(
+        instrument="BTC-USD",
+        instrument_id=BTC_ID,
+        asset_class="crypto",
+        timeframe="1h",
+        volatility=0.01,
+        liquidity=0.6,
+        spread=0.0001,
+        transaction_cost=0.0002,
+    )
+    messages = [
+        AgentMessage(
+            message_id=uuid4(),
+            graph_run_id=graph_run_id,
+            agent=AgentName.TECHNICAL,
+            agent_version="1.0.0",
+            as_of=as_of,
+            status=AgentStatus.OK,
+            input_refs=InputRefs(as_of=as_of),
+            confidence=0.9,
+            horizon="intraday",
+            payload={"trend_direction": "up", "timeframe": "1h"},
+            evidence=[
+                EvidenceRef(
+                    kind="bar",
+                    ref=f"{BTC_ID}:1h:{as_of.isoformat()}",
+                    published_at=as_of,
+                )
+            ],
+            model_ref="technical_v1",
+            created_at=prediction_generated_at,
+        ),
+        AgentMessage(
+            message_id=uuid4(),
+            graph_run_id=graph_run_id,
+            agent=AgentName.MARKET_REGIME,
+            agent_version="1.0.0",
+            as_of=as_of,
+            status=AgentStatus.OK,
+            input_refs=InputRefs(as_of=as_of),
+            confidence=0.7,
+            horizon="intraday",
+            payload={
+                "regime": "bull",
+                "regime_probabilities": {
+                    "bull": 0.6,
+                    "bear": 0.1,
+                    "sideways": 0.2,
+                    "high_volatility": 0.05,
+                    "low_volatility": 0.05,
+                },
+            },
+            model_ref="active-regime-fixture",
+            created_at=prediction_generated_at,
+        ),
+        AgentMessage(
+            message_id=uuid4(),
+            graph_run_id=graph_run_id,
+            agent=AgentName.DIRECTION_MODEL,
+            agent_version="1.0.0",
+            as_of=as_of,
+            status=AgentStatus.OK,
+            input_refs=InputRefs(as_of=as_of),
+            confidence=0.8,
+            horizon="intraday",
+            payload={
+                "direction": "up",
+                "probability_up": 0.7,
+                "probability_down": 0.1,
+                "probability_flat": 0.2,
+            },
+            model_ref="active-direction-fixture",
+            created_at=prediction_generated_at,
+        ),
+    ]
+    source_refs = {
+        key: {
+            "source": "fixture",
+            "observation_id": f"{key}-observation",
+            "venue": "bybit",
+            "instrument_id": BTC_ID,
+            "unit": unit,
+            "value": value,
+            "observed_at": as_of - timedelta(minutes=5),
+            "received_at": as_of - timedelta(minutes=4),
+        }
+        for key, unit, value in (
+            ("volatility", "fractional_return", market.volatility),
+            ("liquidity", "normalized_score_0_1", market.liquidity),
+            ("spread", "fractional_return", market.spread),
+            ("transaction_cost", "fractional_return", market.transaction_cost),
+        )
+    }
+    direction_model_id: str | None = None
+    regime_model_id: str | None = None
+    row_id: str | None = None
+    with engine.begin() as conn:
+        for run_id, run_as_of in (
+            (graph_run_id, as_of),
+            (source_run_id, fold.prediction_end + timedelta(hours=1)),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO intel.graph_runs "
+                    "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                    "VALUES (:id, :instrument_id, '1h', :as_of, 'ok')"
+                ),
+                {"id": run_id, "instrument_id": BTC_ID, "as_of": run_as_of},
+            )
+        for message in messages:
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO intel.agent_runs (
+                      run_id, agent, graph_run_id, as_of, input_refs, output, schema_version,
+                      model_ref, status, latency_ms, message_envelope
+                    ) VALUES (
+                      :run_id, :agent, :graph_run_id, :as_of, CAST(:input_refs AS jsonb),
+                      CAST(:output AS jsonb), :schema_version, :model_ref, :status, 1,
+                      CAST(:message_envelope AS jsonb)
+                    )
+                    """
+                ),
+                {
+                    "run_id": message.message_id,
+                    "agent": message.agent.value,
+                    "graph_run_id": graph_run_id,
+                    "as_of": as_of,
+                    "input_refs": json.dumps(message.input_refs.model_dump(mode="json")),
+                    "output": json.dumps(message.payload),
+                    "schema_version": message.schema_version,
+                    "model_ref": message.model_ref,
+                    "status": message.status.value,
+                    "message_envelope": json.dumps(message.model_dump(mode="json")),
+                },
+            )
+
+    try:
+        snapshot = persist_meta_training_snapshot(
+            engine,
+            messages=messages,
+            market=market,
+            source_refs=source_refs,
+        )
+        row_id = snapshot.row_id
+        direction_record = save_oof_fold_model(
+            engine,
+            fold=fold,
+            source_run_id=str(source_run_id),
+            model_name="direction",
+            model_ref="direction:trusted-fixture:v1",
+            artifact=b"trusted-direction-artifact",
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            params={"data_version": "trusted-fixture-data-v1"},
+        )
+        direction_model_id = direction_record.model_id
+        regime_record = save_oof_fold_model(
+            engine,
+            fold=fold,
+            source_run_id=str(source_run_id),
+            model_name="regime",
+            model_ref="regime:trusted-fixture:v1",
+            artifact=b"trusted-regime-artifact",
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            params={"data_version": "trusted-fixture-data-v1"},
+        )
+        regime_model_id = regime_record.model_id
+        save_oof_prediction(
+            engine,
+            row_id=row_id,
+            model_id=direction_record.model_id,
+            model_name="direction",
+            predictions={"down": 0.1, "flat": 0.1, "up": 0.8},
+            prediction_generated_at=prediction_generated_at,
+        )
+        save_oof_prediction(
+            engine,
+            row_id=row_id,
+            model_id=regime_record.model_id,
+            model_name="regime",
+            predictions={
+                "bull": 0.2,
+                "bear": 0.6,
+                "sideways": 0.1,
+                "high_volatility": 0.05,
+                "low_volatility": 0.05,
+            },
+            prediction_generated_at=prediction_generated_at,
+        )
+
+        example = assemble_trusted_meta_training_example(engine, row_id=row_id)
+        assert example.row_id == row_id
+        assert example.fold_id == fold.fold_id
+        assert example.source_run_id == str(source_run_id)
+        assert example.source_data_version == "trusted-fixture-data-v1"
+        assert example.feature_row.base_predictions == {
+            "technical": 1.0,
+            "direction": 0.7,
+            "regime": -0.4,
+        }
+        assert example.feature_row.regime == "bear"
+        assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
+        assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
+        assert set(example.oof_evidence.trained_until) == {"direction", "regime"}
+        MetaLearner().validate_oof([example.feature_row], [True], [example.oof_evidence])
+    finally:
+        with engine.begin() as conn:
+            if row_id is not None:
+                conn.execute(text("DELETE FROM ml.oof_predictions WHERE row_id = :id"), {"id": row_id})
+                conn.execute(text("DELETE FROM ml.meta_training_rows WHERE row_id = :id"), {"id": row_id})
+            if direction_model_id is not None:
+                conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": direction_model_id})
+            if regime_model_id is not None:
+                conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": regime_model_id})
+            conn.execute(
+                text("DELETE FROM intel.agent_runs WHERE graph_run_id = :id"),
+                {"id": graph_run_id},
+            )
+            conn.execute(
+                text("DELETE FROM intel.graph_runs WHERE graph_run_id IN (:graph, :source)"),
+                {"graph": graph_run_id, "source": source_run_id},
             )
