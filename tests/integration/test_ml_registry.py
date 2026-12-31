@@ -18,6 +18,7 @@ from aat_data.canonical import Bar
 from aat_ml.direction import predict_direction, train_direction_model
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.oof import WalkForwardFold
+from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -282,6 +283,126 @@ def test_oof_fold_model_artifact_roundtrip_is_inactive_and_run_scoped(engine: En
             conn.execute(text("DELETE FROM intel.graph_runs WHERE graph_run_id = :id"), {"id": run_id})
 
 
+def test_oof_prediction_persistence_binds_row_artifact_and_actual_generation_time(engine: Engine) -> None:
+    source_run_id = uuid4()
+    target_run_id = uuid4()
+    row_id: str | None = None
+    model_id: str | None = None
+    start = datetime(2026, 9, 1, tzinfo=UTC)
+    training_end = start + timedelta(days=10)
+    label_end = training_end + timedelta(hours=1)
+    prediction_start = label_end + timedelta(hours=1)
+    prediction_end = prediction_start + timedelta(days=2)
+    target_as_of = prediction_end + timedelta(days=1)
+    fold = WalkForwardFold(
+        fold_id="wf-" + "c" * 20,
+        train_indices=tuple(range(100)),
+        prediction_indices=tuple(range(100, 120)),
+        training_data_start=start,
+        training_data_end=training_end,
+        training_label_end=label_end,
+        prediction_start=prediction_start,
+        prediction_end=prediction_end,
+    )
+    with engine.begin() as conn:
+        for run_id, as_of in ((source_run_id, prediction_start), (target_run_id, target_as_of)):
+            conn.execute(
+                text(
+                    "INSERT INTO intel.graph_runs "
+                    "(graph_run_id, instrument_id, timeframe, as_of, status) "
+                    "VALUES (:id, :instrument_id, :timeframe, :as_of, 'ok')"
+                ),
+                {"id": run_id, "instrument_id": BTC_ID, "timeframe": "1h", "as_of": as_of},
+            )
+        row_id = str(
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO ml.meta_training_rows (
+                      graph_run_id, instrument_id, instrument, asset_class, timeframe, as_of,
+                      agent_messages, market_context, feature_row, source_refs, snapshot_sha256
+                    ) VALUES (
+                      :graph_run_id, :instrument_id, 'BTC-USD', 'crypto', '1h', :as_of,
+                      '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, :digest
+                    ) RETURNING row_id
+                    """
+                ),
+                {
+                    "graph_run_id": target_run_id,
+                    "instrument_id": BTC_ID,
+                    "as_of": target_as_of,
+                    "digest": "c" * 64,
+                },
+            ).scalar_one()
+        )
+
+    try:
+        record = save_oof_fold_model(
+            engine,
+            fold=fold,
+            source_run_id=str(source_run_id),
+            model_name="direction",
+            model_ref="direction:fold-persistence-test:v1",
+            artifact=b"fold-direction-artifact",
+            instrument_id=BTC_ID,
+            timeframe="1h",
+            params={"data_version": "test-data-version"},
+        )
+        model_id = record.model_id
+        generated_at = target_as_of + timedelta(days=2)
+        saved = save_oof_prediction(
+            engine,
+            row_id=row_id,
+            model_id=record.model_id,
+            model_name="direction",
+            predictions={"down": 0.1, "flat": 0.2, "up": 0.7},
+            prediction_generated_at=generated_at,
+        )
+        assert saved.prediction_as_of == target_as_of
+        assert saved.prediction_generated_at == generated_at
+        assert saved.trained_until == fold.training_label_end
+
+        retry = save_oof_prediction(
+            engine,
+            row_id=row_id,
+            model_id=record.model_id,
+            model_name="direction",
+            predictions={"down": 0.1, "flat": 0.2, "up": 0.7},
+            prediction_generated_at=generated_at + timedelta(days=1),
+        )
+        assert retry.prediction_id == saved.prediction_id
+        assert retry.prediction_generated_at == generated_at
+
+        loaded = load_oof_predictions(engine, row_id=row_id)
+        assert len(loaded) == 1
+        assert loaded[0].model_artifact_sha256 == saved.model_artifact_sha256
+        assert loaded[0].predictions == saved.predictions
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE ml.oof_predictions SET predictions = CAST(:payload AS jsonb) "
+                    "WHERE prediction_id = :id"
+                ),
+                {
+                    "payload": '{"down":0.2,"flat":0.2,"up":0.6}',
+                    "id": saved.prediction_id,
+                },
+            )
+        with pytest.raises(ValueError, match="payload hash mismatch"):
+            load_oof_predictions(engine, row_id=row_id)
+    finally:
+        with engine.begin() as conn:
+            if row_id is not None:
+                conn.execute(text("DELETE FROM ml.oof_predictions WHERE row_id = :id"), {"id": row_id})
+                conn.execute(text("DELETE FROM ml.meta_training_rows WHERE row_id = :id"), {"id": row_id})
+            if model_id is not None:
+                conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": model_id})
+            conn.execute(
+                text("DELETE FROM intel.graph_runs WHERE graph_run_id IN (:source, :target)"),
+                {"source": source_run_id, "target": target_run_id},
+            )
+
+
 def test_train_symbol_end_to_end(engine: Engine) -> None:
     """Train from bars stored in the DB and register both models."""
     tf = "30m"  # a timeframe no other test uses
@@ -372,6 +493,7 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
             trained_until={
                 name: start + timedelta(hours=index * 2) - timedelta(days=30) for name in row.base_predictions
             },
+            prediction_as_of={name: start + timedelta(hours=index * 2) for name in row.base_predictions},
             prediction_generated_at={
                 name: start + timedelta(hours=index * 2) for name in row.base_predictions
             },

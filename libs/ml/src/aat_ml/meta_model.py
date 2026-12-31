@@ -70,6 +70,7 @@ class OOFRowEvidence:
     model_refs: dict[str, str]
     model_artifact_sha256: dict[str, str]
     trained_until: dict[str, datetime]
+    prediction_as_of: dict[str, datetime]
     prediction_generated_at: dict[str, datetime]
 
 
@@ -190,6 +191,7 @@ class MetaLearner:
                     set(evidence.model_refs) != prediction_names
                     or set(evidence.model_artifact_sha256) != prediction_names
                     or set(evidence.trained_until) != prediction_names
+                    or set(evidence.prediction_as_of) != prediction_names
                     or set(evidence.prediction_generated_at) != prediction_names
                 ):
                     raise ValueError(f"row {index} OOF evidence must cover every base prediction exactly")
@@ -207,23 +209,31 @@ class MetaLearner:
                             f"row {index} OOF artifact hash for {name} must be lowercase SHA-256"
                         )
                     trained_until = evidence.trained_until[name]
+                    prediction_as_of = evidence.prediction_as_of[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
                         not isinstance(trained_until, datetime)
                         or trained_until.tzinfo is None
                         or trained_until.utcoffset() is None
+                        or not isinstance(prediction_as_of, datetime)
+                        or prediction_as_of.tzinfo is None
+                        or prediction_as_of.utcoffset() is None
                         or not isinstance(generated_at, datetime)
                         or generated_at.tzinfo is None
                         or generated_at.utcoffset() is None
                     ):
                         raise ValueError(f"row {index} OOF timestamps for {name} must be timezone-aware")
-                    if trained_until >= timestamp:
+                    if prediction_as_of != timestamp:
+                        raise ValueError(
+                            f"row {index} base prediction {name} was not generated for the decision timestamp"
+                        )
+                    if trained_until >= prediction_as_of:
                         raise ValueError(
                             f"row {index} base model {name} was trained on future or same-time data"
                         )
-                    if generated_at > timestamp:
+                    if generated_at < prediction_as_of:
                         raise ValueError(
-                            f"row {index} base prediction {name} was generated after decision time"
+                            f"row {index} base prediction {name} generation time precedes its decision timestamp"
                         )
 
         scopes = {(row.instrument, row.asset_class, row.timeframe) for row in rows}
