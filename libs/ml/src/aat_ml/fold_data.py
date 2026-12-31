@@ -122,10 +122,7 @@ def prepare_direction_fold_data(
 
     # Each labelled row's outcome is the next labelled candle's close. The final
     # row is excluded by labelled_frame because its forward return is unknown.
-    label_end_by_index = {
-        index: timestamps[index + 1]
-        for index in range(len(timestamps) - 1)
-    }
+    label_end_by_index = {index: timestamps[index + 1] for index in range(len(timestamps) - 1)}
     if any(index not in label_end_by_index for index in fold.train_indices):
         raise ValueError("training fold contains a row without a completed label horizon")
     actual_label_end = max(label_end_by_index[index] for index in fold.train_indices)
