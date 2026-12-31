@@ -371,6 +371,7 @@ class TrainedDirectionFold:
     prediction_start: datetime
     prediction_end: datetime
 
+
 class NativeDirectionBooster:
     """Small sklearn-compatible view over a portable native LightGBM Booster."""
 
