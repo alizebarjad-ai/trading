@@ -52,7 +52,10 @@ def test_distribution_shift_is_detected_with_sample_counts() -> None:
 
 
 def test_report_preserves_missing_features_as_inconclusive() -> None:
-    report = drift_report({"volatility": [0.1] * 30, "spread": [0.01] * 30}, {"volatility": [0.1] * 30})
+    report = drift_report(
+        {"volatility": [0.1] * 30, "spread": [0.01] * 30},
+        {"volatility": [0.1] * 30},
+    )
     assert report["status"] == "evaluated"
     assert report["drift_detected"] is False
     assert report["features"]["spread"]["status"] == "insufficient_data"
