@@ -280,7 +280,9 @@ class DataGateway:
 
         Both publication and receipt must be no later than `as_of`. Rows explicitly
         marked `usable_for_point_in_time=false` (for example, FRED observations with
-        estimated rather than actual publication dates) are excluded.
+        estimated rather than actual publication dates) are excluded. Date-only ALFRED
+        vintages are additionally hidden until the next UTC day, including legacy rows
+        whose stored `published_at` used vintage-date midnight.
         `instrument_id=None` selects market-wide releases.
         """
         as_of_utc = to_utc(as_of)
