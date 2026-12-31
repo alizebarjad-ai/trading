@@ -1,16 +1,15 @@
 """ALFRED point-in-time macro adapter (requires a FRED API key).
 
-ALFRED exposes the vintage of a FRED series as it was known on a given date.
-This module fetches observations as-of a date and parses them into a list of
-(point-in-time observation, vintage date) pairs so backtests never see a value
-that was only published later.
+ALFRED exposes vintage dates, not intraday publication timestamps. This module
+therefore treats a vintage as visible only from the next UTC day boundary. That
+conservative policy avoids same-day look-ahead when the source provides no time.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Protocol
 
 BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
@@ -33,9 +32,8 @@ class VintageObservation:
 
     @property
     def published_at(self) -> datetime:
-        from datetime import UTC, time
-
-        return datetime.combine(self.vintage_date, time.min, tzinfo=UTC)
+        """Conservative visibility boundary for date-only ALFRED vintages."""
+        return datetime.combine(self.vintage_date + timedelta(days=1), time.min, tzinfo=UTC)
 
 
 def build_params(series_id: str, as_of: date, api_key: str) -> dict[str, str]:
@@ -85,4 +83,5 @@ def parse_vintage(body: str, *, as_of: date) -> list[VintageObservation]:
 
 
 def is_available_as_of(observation: VintageObservation, as_of: date) -> bool:
-    return observation.vintage_date <= as_of
+    """A date-only vintage is usable only on a strictly later UTC date."""
+    return observation.vintage_date < as_of

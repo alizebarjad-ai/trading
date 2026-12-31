@@ -69,8 +69,10 @@ def test_alfred_sync_uses_vintage_publication_dates(engine: Engine) -> None:
             )
         ).all()
     assert len(rows) == 2
-    assert rows[0][1] == "2024-01-03"
-    assert rows[0][2] == "alfred"
+    published_by_vintage = {str(row[1]): row[0] for row in rows}
+    assert published_by_vintage["2024-01-03"] == datetime(2024, 1, 4, tzinfo=UTC)
+    assert published_by_vintage["2024-03-20"] == datetime(2024, 3, 21, tzinfo=UTC)
+    assert all(row[2] == "alfred" for row in rows)
 
 
 def test_alfred_sync_idempotent(engine: Engine) -> None:
@@ -90,7 +92,12 @@ def test_alfred_point_in_time_visibility(engine: Engine) -> None:
     # before early vintage publication: nothing visible
     early = gw.get_releases(kind="fred_series", as_of=datetime(2024, 1, 2, tzinfo=UTC), instrument_id=None)
     assert len(early) == 0
-    # after early vintage publication: one visible
+    # A date-only ALFRED vintage is not intraday-visible on its vintage date.
+    same_day = gw.get_releases(
+        kind="fred_series", as_of=datetime(2024, 1, 3, 23, 59, tzinfo=UTC), instrument_id=None
+    )
+    assert len(same_day) == 0
+    # Visible only from the next UTC day boundary.
     mid = gw.get_releases(kind="fred_series", as_of=datetime(2024, 1, 4, tzinfo=UTC), instrument_id=None)
     assert len(mid) == 1
     # late vintage still not visible until its publication date
@@ -100,6 +107,44 @@ def test_alfred_point_in_time_visibility(engine: Engine) -> None:
         kind="fred_series", as_of=datetime(2024, 3, 21, tzinfo=UTC), instrument_id=None
     )
     assert len(after_late) == 2
+
+
+def test_legacy_alfred_rows_are_guarded_from_same_day_lookahead(engine: Engine) -> None:
+    """Old rows stored at vintage-date midnight remain hidden until next UTC day."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.releases "
+                "(release_id, instrument_id, kind, published_at, received_at, source, source_url, "
+                "payload, content_hash) "
+                "VALUES (:id, NULL, 'fred_series', :published, :received, 'fred', :url, "
+                "CAST(:payload AS jsonb), :hash)"
+            ),
+            {
+                "id": str(uuid4()),
+                "published": datetime(2024, 3, 22, tzinfo=UTC),
+                "received": datetime(2024, 3, 22, tzinfo=UTC),
+                "url": "https://api.stlouisfed.org/fred/series/observations",
+                "payload": json.dumps(
+                    {
+                        "series_id": "FEDFUNDS",
+                        "vintage_date": "2024-03-22",
+                        "publication_source": "alfred",
+                        "usable_for_point_in_time": True,
+                    }
+                ),
+                "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            },
+        )
+    gw = DataGateway(engine)
+    same_day = gw.get_releases(
+        kind="fred_series", as_of=datetime(2024, 3, 22, 23, 59, tzinfo=UTC), instrument_id=None
+    )
+    assert len(same_day) == 2
+    next_day = gw.get_releases(
+        kind="fred_series", as_of=datetime(2024, 3, 23, tzinfo=UTC), instrument_id=None
+    )
+    assert len(next_day) == 3
 
 
 def test_estimated_fred_release_is_excluded_from_point_in_time_reads(engine: Engine) -> None:

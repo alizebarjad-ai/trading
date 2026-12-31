@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `654bef661f3b80aa060e5b93fcf22cbdf2e6c230`, inspected 2026-12-30. Includes merged PRs #34–#44 and Session & ADR integration.  
+**Snapshot:** main commit `3da9056dc530ab9c1226022833787fb9e6af9acb`, inspected 2026-12-31. Includes merged PRs #34–#44, #63, and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -25,7 +25,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (12 approved families including independent London momentum, New York continuation and Session reversal templates) | Session templates require an explicit `session_context` payload; no backtest-engine adapter or batch wiring is included during the user-directed pause |
-| Strategy discovery | `aat_strategy_lab/research.py` and research agent | INTEGRATED (limited families) | connect specialist/ML hypotheses and expand family search |
+| Strategy discovery | `aat_strategy_lab/research.py`, research agent, `agent_hypotheses.py` | INTEGRATED (limited families; PR #63 adds a callable, lineage-preserving Agent-to-AlphaHypothesis adapter) | non-backtest-safe runtime selection/wiring remains incomplete; expand ML hypothesis integration and family search without invoking paused research/backtest cycles |
 | Backtest / validation | strategy-lab engine, portfolio_engine, walkforward, market_context_factory, costs | INTEGRATED at code level; not revalidated against local data | PAUSED at the user's direction until all other development phases are complete; no backtest runs, research-batch changes or backtest-engine edits during the pause |
 
 | Contract-sized realized/unrealized PnL and financing | `engine.py`, `portfolio_engine.py`; PR #38 | INTEGRATED with regression coverage in both engines | regenerate Forex/Gold performance reports produced before the correction |
@@ -46,13 +46,13 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 3. Complete structured gold fundamental context: ETF flows, supply/demand and official source lineage.
 4. Extend derivatives and cross-market context, including crypto funding/open interest/liquidations and relevant FX/Gold positioning and correlation features.
 5. Complete OOF Meta-Learner training, calibration, registry, inference, drift monitoring and controlled candidate promotion.
-6. Connect specialist-agent and ML evidence to strategy hypothesis generation, candidate selection and immutable research lineage.
+6. Specialist-agent evidence now has a callable hypothesis-generation bridge (PR #63 merged); complete ML evidence integration and safe candidate-selection/runtime wiring without invoking paused optimization or backtesting.
 7. Complete trade-outcome attribution, paper-operation controls, drift detection and retraining proposals; keep live execution disabled.
 8. Only after the preceding non-backtest phases are complete, remind the user to resume backtest corrections and validation. Do not run backtests, modify research batches or change the backtest engine before that resumption.
 
 ## Verification policy
 
-No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. This audit intentionally ran no tests.
+No capability moves to `VERIFIED` or `PRODUCTION_READY` based solely on a class, file, passing unit test, or documentation claim. Require evidence from the actual configured data source and integration path. CI validation is recorded per merged change; source-level status still does not certify local database state, live connectivity, or profitability.
 
 
 ## Branch reconciliation update — 2026-12-30
@@ -122,14 +122,14 @@ Main commit 07af925 passed CI. PR #44 passed lint, type-check, unit/contract/pro
 - After the remaining phases are complete, remind the user to return to backtest corrections and validation. Live execution remains disabled.
 
 
-## Session strategy family implementation — pending CI / PR
+## Session strategy family implementation — implemented; evaluation deferred
 
 Three independent generator families have been added: `london_momentum`, `new_york_continuation`, and `session_reversal`. Each consumes an explicit `session_context` payload shaped from the timezone-aware Session Engine output. London momentum requires a confirmed Asia range, London expansion, directional candle and remaining ADR. New York continuation requires the London session to be complete (no London/NY overlap at decision time), a directional break of the London range and remaining ADR. Session reversal requires a sweep and reclaim of the previous forex trading day's high/low with a rejection wick.
 
 These are generated strategy templates, not evidence of a profitable edge. The current backtest engine does not inject `session_context`; no engine or research batch changes were made because the user explicitly paused backtest work. The templates are therefore not marked runtime-integrated or production-ready. Only CI validation is permitted; no manual tests or backtests were run.
 
 
-## Agent-to-strategy hypothesis bridge — pending PR verification
+## Agent-to-strategy hypothesis bridge — merged PR #63 (main commit 3da9056)
 
 A new non-execution adapter, `aat_strategy_lab.agent_hypotheses.generate_agent_hypotheses`,
 converts successful specialist `AgentMessage` records from one analysis graph run
@@ -147,8 +147,13 @@ require an active session, at least five completed ADR samples and no more than
 fundamental messages are retained as contextual lineage only; they cannot create
 a directional hypothesis on their own.
 
-Status: IMPLEMENTED as a callable hypothesis-generation boundary; not yet wired
+Status: MERGED and CI-VERIFIED as a callable hypothesis-generation boundary; not yet wired
 into the autonomous research runtime. Runtime wiring is intentionally deferred
 because the existing research cycle invokes optimization and backtesting, which
 remain paused at the user's direction. This change does not edit the backtest
 engine, research batches, or historical data.
+
+
+## ALFRED vintage visibility correction — implementation pending CI verification
+
+ALFRED `realtime_start` is date-granular and does not provide an intraday publication timestamp. Treating its date as midnight UTC could expose a value before the source's release occurred. The adapter now delays date-only vintage visibility to the next UTC day boundary; the DataGateway also applies this rule to legacy rows already stored with vintage-date midnight. Estimated FRED lags remain excluded from point-in-time reads. This is a conservative availability policy, not an assertion about the exact intraday release time.

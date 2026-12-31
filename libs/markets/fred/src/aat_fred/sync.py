@@ -74,7 +74,7 @@ def sync_series(
     now_utc = to_utc(now or datetime.now(UTC))
     target_as_of = to_utc(as_of) if as_of is not None else now_utc
 
-    # ALFRED path: real vintage publication dates when an API key is available.
+    # ALFRED path: date-only vintages become visible at the next UTC day boundary.
     if api_key:
         url, vintages = _alfred_observations(series_id, api_key, target_as_of, get)
         observations: list[Any] = vintages
@@ -132,6 +132,8 @@ def sync_series(
                         if not vintage_mode
                         else None,
                         "usable_for_point_in_time": vintage_mode,
+                        "publication_time_precision": "date" if vintage_mode else "estimated",
+                        "point_in_time_policy": "next_utc_day_boundary" if vintage_mode else "estimated_lag",
                     },
                     "hash": chash,
                 }

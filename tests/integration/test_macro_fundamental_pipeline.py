@@ -107,10 +107,10 @@ def test_fred_sync_is_idempotent_and_respects_publication_time(engine: Engine) -
     from datetime import date
 
     oldest = visible[0]
-    obs_day = date.fromisoformat(str(oldest.payload["observation_date"]))
+    vintage_day = date.fromisoformat(str(oldest.payload["vintage_date"]))
     assert oldest.payload["publication_source"] == "alfred"
     assert oldest.payload["usable_for_point_in_time"] is True
-    assert oldest.published_at.date() == obs_day + timedelta(days=45)
+    assert oldest.published_at.date() == vintage_day + timedelta(days=1)
     # Simulate real-time arrival (received_at = published_at) and check the
     # publication-time filter: the newest observation is not visible 1 minute early.
     with engine.begin() as conn:
