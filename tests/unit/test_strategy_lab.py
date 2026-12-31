@@ -322,6 +322,7 @@ def test_price_action_structure_distinguishes_choch_reversal_from_bos() -> None:
     opens[-1] = 12.5
     highs[-1] = 14.5
     lows[-1] = 12.0
+    lows[-2] = 10.0
     signal = strategy.on_bar(
         {
             "index": len(closes) - 1,
