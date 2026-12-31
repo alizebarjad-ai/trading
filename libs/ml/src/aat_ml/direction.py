@@ -354,6 +354,131 @@ def train_direction_model(
     )
 
 
+
+@dataclass(frozen=True)
+class TrainedDirectionFold:
+    """One fold-scoped direction artifact; it has no global activation semantics."""
+
+    model_bytes: bytes
+    model_ref: str
+    params: dict[str, Any]
+    fold_id: str
+    data_version: str
+    n_train: int
+    training_data_start: datetime
+    training_data_end: datetime
+    training_label_end: datetime
+    prediction_start: datetime
+    prediction_end: datetime
+
+
+def train_direction_fold_model(
+    bars: list[Bar],
+    fold: Any,
+    *,
+    seed: int = SEED,
+    n_estimators: int = 80,
+) -> TrainedDirectionFold:
+    """Fit a direction model using only the verified training rows of one OOF fold."""
+    from aat_ml.fold_data import prepare_direction_fold_data
+
+    prepared = prepare_direction_fold_data(bars, fold)
+    if len(prepared.train_labels) < MIN_ROWS:
+        raise ValueError(f"need at least {MIN_ROWS} fold training rows, got {len(prepared.train_labels)}")
+    if type(n_estimators) is not int or n_estimators < 1:
+        raise ValueError("n_estimators must be a positive integer")
+
+    train_classes = sorted(set(int(value) for value in prepared.train_labels))
+    if len(train_classes) < 2:
+        model: Any = ConstantModel(train_classes[0])
+        present = train_classes
+    else:
+        model = LGBMClassifier(
+            objective="multiclass",
+            n_estimators=n_estimators,
+            learning_rate=0.08,
+            num_leaves=15,
+            min_child_samples=10,
+            subsample=0.9,
+            colsample_bytree=0.9,
+            random_state=seed,
+            n_jobs=1,
+            deterministic=True,
+            force_col_wise=True,
+            verbose=-1,
+        )
+        model.fit(prepared.train_features, prepared.train_labels)
+        present = [int(value) for value in model.classes_]
+
+    metadata = {
+        "fold_id": prepared.fold_id,
+        "data_version": prepared.data_version,
+        "training_data_start": prepared.training_data_start.isoformat(),
+        "training_data_end": prepared.training_data_end.isoformat(),
+        "training_label_end": prepared.training_label_end.isoformat(),
+        "prediction_start": prepared.prediction_start.isoformat(),
+        "prediction_end": prepared.prediction_end.isoformat(),
+    }
+    artifact = {
+        "model": model,
+        "calibrators": [IdentityCalibrator() for _ in range(N_CLASSES)],
+        "classes_present": present,
+        "oof_fold": metadata,
+    }
+    model_ref = (
+        f"lgbm:multiclass:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}"
+    )
+    params: dict[str, Any] = {
+        "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
+        "objective": "multiclass",
+        "num_class": N_CLASSES,
+        "n_estimators": n_estimators,
+        "seed": seed,
+        "features": FEATURE_COLUMNS,
+        "classes": list(LABELS),
+        "present_classes": [LABELS[value] for value in present],
+        "n_train": len(prepared.train_labels),
+        "oof_fold": metadata,
+    }
+    return TrainedDirectionFold(
+        model_bytes=pickle.dumps(artifact),
+        model_ref=model_ref,
+        params=params,
+        fold_id=prepared.fold_id,
+        data_version=prepared.data_version,
+        n_train=len(prepared.train_labels),
+        training_data_start=prepared.training_data_start,
+        training_data_end=prepared.training_data_end,
+        training_label_end=prepared.training_label_end,
+        prediction_start=prepared.prediction_start,
+        prediction_end=prepared.prediction_end,
+    )
+
+
+def predict_direction_fold(
+    artifact: bytes,
+    prepared: Any,
+) -> list[tuple[datetime, dict[str, float]]]:
+    """Generate aligned, fold-scoped probabilities for the planned prediction rows."""
+    data = pickle.loads(artifact)
+    metadata = data.get("oof_fold")
+    if not isinstance(metadata, dict):
+        raise ValueError("direction artifact is missing OOF fold metadata")
+    if metadata.get("fold_id") != prepared.fold_id or metadata.get("data_version") != prepared.data_version:
+        raise ValueError("direction artifact does not match the prepared fold dataset")
+    raw = _raw_full(data["model"], prepared.prediction_features)
+    probabilities = _calibrated(raw, data["calibrators"])
+    results: list[tuple[datetime, dict[str, float]]] = []
+    for timestamp, row in zip(prepared.prediction_timestamps, probabilities, strict=True):
+        values = {label: max(0.0, float(row[index])) for index, label in enumerate(LABELS)}
+        total = sum(values.values())
+        if total <= 0:
+            raise ValueError("direction fold model produced an empty probability distribution")
+        normalised = {key: value / total for key, value in values.items()}
+        results.append((timestamp, normalised))
+    return results
+
+
 def predict_direction(artifact: bytes, bars: list[Bar]) -> tuple[str, dict[str, float]]:
     """Calibrated (direction, {up, down, flat}) for the newest closed bar."""
     data = pickle.loads(artifact)
