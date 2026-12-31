@@ -11,7 +11,6 @@ from unittest.mock import MagicMock
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 
-
 AS_OF = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 ENTRY_AT = AS_OF + timedelta(minutes=1)
 EXIT_AT = AS_OF + timedelta(minutes=30)
@@ -81,7 +80,6 @@ def _record(**overrides: object) -> dict[str, object]:
 
 def test_persisted_label_is_recomputed_and_source_refs_are_revalidated() -> None:
     import aat_ml.meta_training_dataset
-    import pytest
 
     outcome = aat_ml.meta_training_dataset._validate_persisted_label(
         _record(),
