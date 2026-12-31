@@ -166,6 +166,7 @@ def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> N
             venue="forexer",
             expected_value=Decimal("0.001"),
             as_of=as_of,
+            source_data_version="bars-sha256",
         )
 
 
