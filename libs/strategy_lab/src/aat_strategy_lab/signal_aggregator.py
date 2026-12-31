@@ -38,6 +38,8 @@ class StrategySignal:
     confidence: float
     signal_strength: float
     model_agreement: float
+    stop_distance: Decimal
+    take_profit_distance: Decimal
     expected_value: Decimal
     expected_risk: Decimal
     independence_group: str
@@ -72,6 +74,8 @@ class AggregatedSignal:
     model_agreement: float
     expected_value: Decimal
     expected_risk: Decimal
+    stop_distance: Decimal | None
+    take_profit_distance: Decimal | None
     expires_at: datetime | None
     data_snapshot_hash: str
     source_signal_ids: tuple[str, ...]
@@ -110,6 +114,18 @@ def _validate_signal(signal: StrategySignal) -> None:
     _unit_interval(signal.confidence, "confidence")
     _unit_interval(signal.signal_strength, "signal_strength")
     _unit_interval(signal.model_agreement, "model_agreement")
+    if (
+        not isinstance(signal.stop_distance, Decimal)
+        or not signal.stop_distance.is_finite()
+        or signal.stop_distance <= 0
+    ):
+        raise ValueError("stop_distance must be a finite positive Decimal")
+    if (
+        not isinstance(signal.take_profit_distance, Decimal)
+        or not signal.take_profit_distance.is_finite()
+        or signal.take_profit_distance <= 0
+    ):
+        raise ValueError("take_profit_distance must be a finite positive Decimal")
     if not isinstance(signal.expected_value, Decimal) or not signal.expected_value.is_finite():
         raise ValueError("expected_value must be a finite Decimal")
     if not isinstance(signal.expected_risk, Decimal) or not signal.expected_risk.is_finite():
@@ -161,6 +177,8 @@ def _flat(
         model_agreement=0.0,
         expected_value=Decimal("0"),
         expected_risk=expected_risk,
+        stop_distance=None,
+        take_profit_distance=None,
         expires_at=None,
         data_snapshot_hash=snapshot_hash,
         source_signal_ids=source_ids,
@@ -401,6 +419,7 @@ def aggregate_strategy_signals(
         (signal.expected_value * Decimal(str(score)) for signal, score in selected),
         Decimal("0"),
     ) / Decimal(str(selected_score))
+    representative = max(selected, key=lambda item: item[1])[0]
     opposing = {signal.signal_id for signal, _ in group_winners if signal.direction != direction} | set(
         within_group_conflicts
     )
@@ -429,6 +448,8 @@ def aggregate_strategy_signals(
         model_agreement=round(model_agreement, 6),
         expected_value=expected_value,
         expected_risk=expected_risk,
+        stop_distance=representative.stop_distance,
+        take_profit_distance=representative.take_profit_distance,
         expires_at=min(signal.expires_at for signal, _ in selected),
         data_snapshot_hash=snapshot_hash,
         source_signal_ids=source_ids,

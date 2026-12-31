@@ -45,6 +45,8 @@ def _signal(
         confidence=confidence,
         signal_strength=strength,
         model_agreement=model_agreement,
+        stop_distance=Decimal("0.001"),
+        take_profit_distance=Decimal("0.002"),
         expected_value=expected_value,
         expected_risk=expected_risk,
         independence_group=group or f"group-{signal_id}",

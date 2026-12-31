@@ -32,6 +32,8 @@ def _aggregate(direction: str = "long"):
         confidence=0.85,
         signal_strength=0.8,
         model_agreement=0.9,
+        stop_distance=Decimal("0.001"),
+        take_profit_distance=Decimal("0.002"),
         expected_value=Decimal("0.02"),
         expected_risk=Decimal("0.01"),
         independence_group="trend-family",
@@ -59,8 +61,6 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
         "asset_class": "forex",
         "market": "spot",
         "reference_price": Decimal("1.1050"),
-        "stop_price": Decimal("1.1000"),
-        "take_profit_price": Decimal("1.1150"),
         "model_ref": "meta_learner:v1",
         "model_version": 2,
     }
@@ -71,6 +71,8 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert isinstance(first, Signal)
     assert first.signal_id == second.signal_id
     assert first.side is OrderSide.BUY
+    assert first.stop_price == Decimal("1.1040")
+    assert first.take_profit_price == Decimal("1.1070")
     assert first.symbol == "EURUSD"
     assert first.signal_ts == AS_OF
     assert first.data_ts == AS_OF
@@ -101,11 +103,11 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
         asset_class="forex",
         market="spot",
         reference_price=Decimal("1.1050"),
-        stop_price=Decimal("1.1100"),
-        take_profit_price=Decimal("1.0950"),
     )
     assert converted is not None
     assert converted.side is OrderSide.SELL
+    assert converted.stop_price == Decimal("1.1060")
+    assert converted.take_profit_price == Decimal("1.1030")
 
     flat = aggregate_strategy_signals(
         [
@@ -122,6 +124,8 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 confidence=0.8,
                 signal_strength=0.8,
                 model_agreement=0.9,
+                stop_distance=Decimal("0.001"),
+                take_profit_distance=Decimal("0.002"),
                 expected_value=Decimal("2"),
                 expected_risk=Decimal("1"),
                 independence_group="trend",
@@ -141,6 +145,8 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 confidence=0.8,
                 signal_strength=0.8,
                 model_agreement=0.9,
+                stop_distance=Decimal("0.001"),
+                take_profit_distance=Decimal("0.002"),
                 expected_value=Decimal("2"),
                 expected_risk=Decimal("1"),
                 independence_group="reversal",
