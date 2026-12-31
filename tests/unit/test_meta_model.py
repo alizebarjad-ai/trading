@@ -124,6 +124,28 @@ def test_meta_learner_rejects_overlapping_forward_labels_at_split_boundary() -> 
         MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
+def test_meta_learner_rejects_labels_ending_exactly_at_split_boundaries() -> None:
+    rows, labels = _rows()
+    calibration_boundary = int(len(rows) * 0.6)
+    row = rows[calibration_boundary - 1]
+    rows[calibration_boundary - 1] = replace(
+        row,
+        label_end_at=rows[calibration_boundary].timestamp,
+    )
+    with pytest.raises(ValueError, match="overlap the calibration"):
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
+
+    rows, labels = _rows()
+    test_boundary = int(len(rows) * 0.8)
+    row = rows[test_boundary - 1]
+    rows[test_boundary - 1] = replace(
+        row,
+        label_end_at=rows[test_boundary].timestamp,
+    )
+    with pytest.raises(ValueError, match="overlap the test"):
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
+
+
 def test_meta_learner_checks_all_training_label_horizons_at_split_boundary() -> None:
     rows, labels = _rows()
     boundary = int(len(rows) * 0.6)
