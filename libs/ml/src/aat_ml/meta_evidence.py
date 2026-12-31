@@ -176,11 +176,15 @@ def assemble_persisted_meta_evidence(
         or regime.prediction_as_of != row["as_of"]
         or direction.trained_until != regime.trained_until
     ):
-        raise MetaEvidenceError("Direction and Regime OOF predictions do not share the same fold/time boundary")
+        raise MetaEvidenceError(
+            "Direction and Regime OOF predictions do not share the same fold/time boundary"
+        )
 
     technical = messages[0]
     if technical.model_ref != "technical_v1":
-        raise MetaEvidenceError("technical message is not from the pinned deterministic technical_v1 contract")
+        raise MetaEvidenceError(
+            "technical message is not from the pinned deterministic technical_v1 contract"
+        )
     if not technical.evidence or any(
         item.kind != "bar" or item.published_at is None or item.published_at > row["as_of"]
         for item in technical.evidence
