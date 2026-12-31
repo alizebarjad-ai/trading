@@ -332,59 +332,19 @@ def assemble_trusted_meta_training_example(
     ):
         raise TrustedMetaEvidenceError("recomputed OOF predictions do not match the persisted batch timestamps")
 
-    for (timestamp, direction_output), (regime_timestamp, regime_output) in zip(
-        direction_recomputed, regime_recomputed, strict=True
+    prediction_index = batch.prediction_timestamps.index(as_of)
+    for model_name, expected_output, persisted_prediction in (
+        ("direction", direction_recomputed[prediction_index][1], direction),
+        ("regime", regime_recomputed[prediction_index][1], regime),
     ):
-        if timestamp != regime_timestamp:
-            raise TrustedMetaEvidenceError("recomputed Direction and Regime outputs are misaligned")
-        with engine.connect() as conn:
-            target = (
-                conn.execute(
-                    text(
-                        "SELECT row_id FROM ml.meta_training_rows "
-                        "WHERE instrument_id = :instrument_id AND timeframe = :timeframe AND as_of = :as_of"
-                    ),
-                    {
-                        "instrument_id": str(row["instrument_id"]),
-                        "timeframe": str(row["timeframe"]),
-                        "as_of": timestamp,
-                    },
-                )
-                .mappings()
-                .all()
-            )
-        if len(target) != 1:
-            raise TrustedMetaEvidenceError("each OOF batch timestamp must resolve to exactly one MetaTrainingRow")
-        persisted = {
-            prediction.model_name: prediction
-            for prediction in load_oof_predictions(engine, row_id=str(target[0]["row_id"]))
-        }
-        if set(persisted) != {"direction", "regime"}:
-            raise TrustedMetaEvidenceError("OOF batch row is missing a persisted Direction or Regime prediction")
-        if (
-            persisted["direction"].model_id != batch.direction_model_id
-            or persisted["regime"].model_id != batch.regime_model_id
-            or any(
-                prediction.fold_id != batch.fold_id
-                or prediction.source_run_id != batch.source_run_id
-                or prediction.source_data_version != batch.source_data_version
-                or prediction.prediction_generated_at != batch.prediction_generated_at
-                for prediction in persisted.values()
-            )
+        actual = persisted_prediction.predictions
+        if set(actual) != set(expected_output) or any(
+            not math.isclose(actual[key], expected_output[key], rel_tol=0.0, abs_tol=1e-8)
+            for key in expected_output
         ):
-            raise TrustedMetaEvidenceError("persisted OOF row does not belong to its immutable input batch")
-        for model_name, expected_output in (
-            ("direction", direction_output),
-            ("regime", regime_output),
-        ):
-            actual = persisted[model_name].predictions
-            if set(actual) != set(expected_output) or any(
-                not math.isclose(actual[key], expected_output[key], rel_tol=0.0, abs_tol=1e-8)
-                for key in expected_output
-            ):
-                raise TrustedMetaEvidenceError(
-                    f"persisted {model_name} OOF probabilities do not match recomputed model output"
-                )
+            raise TrustedMetaEvidenceError(
+                f"persisted {model_name} OOF probabilities do not match recomputed model output"
+            )
 
     direction_probs = direction.predictions
     regime_probs = regime.predictions
