@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
+from aat_core.config.constants import AgentName, AgentStatus
+from aat_core.contracts.agent import AgentMessage, InputRefs
+from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 
 
@@ -176,3 +180,115 @@ def test_meta_learner_rejects_missing_liquidity_and_cost_features() -> None:
     )
     with pytest.raises(ValueError, match="missing required meta features: spread"):
         missing_cost.to_vector(MetaLearnerConfig().feature_names)
+
+
+
+def _agent_message(agent: AgentName, payload: dict[str, object], *, as_of: datetime | None = None) -> AgentMessage:
+    timestamp = as_of or datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    return AgentMessage(
+        message_id=uuid4(),
+        graph_run_id=uuid4(),
+        agent=agent,
+        agent_version="test",
+        as_of=timestamp,
+        status=AgentStatus.OK,
+        input_refs=InputRefs(as_of=timestamp),
+        confidence=0.8,
+        horizon="intraday",
+        payload=payload,
+        evidence=[],
+        created_at=timestamp,
+    )
+
+
+def _meta_agent_messages() -> list[AgentMessage]:
+    timestamp = datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+    graph_id = uuid4()
+    messages = [
+        _agent_message(
+            AgentName.TECHNICAL,
+            {"trend_direction": "up"},
+            as_of=timestamp,
+        ),
+        _agent_message(
+            AgentName.MARKET_REGIME,
+            {
+                "regime": "bull",
+                "regime_probabilities": {
+                    "bull": 0.6,
+                    "bear": 0.1,
+                    "sideways": 0.2,
+                    "high_volatility": 0.05,
+                    "low_volatility": 0.05,
+                },
+            },
+            as_of=timestamp,
+        ),
+        _agent_message(
+            AgentName.DIRECTION_MODEL,
+            {
+                "direction": "up",
+                "probability_up": 0.7,
+                "probability_down": 0.1,
+                "probability_flat": 0.2,
+            },
+            as_of=timestamp,
+        ),
+    ]
+    return [message.model_copy(update={"graph_run_id": graph_id}) for message in messages]
+
+
+def _market_context() -> MetaMarketContext:
+    return MetaMarketContext(
+        instrument="EUR-USD",
+        asset_class="forex",
+        timeframe="1h",
+        volatility=0.004,
+        liquidity=0.7,
+        spread=0.00008,
+        transaction_cost=0.00012,
+    )
+
+
+def test_canonical_meta_feature_assembler_matches_model_contract() -> None:
+    row = assemble_meta_feature_row(_meta_agent_messages(), market=_market_context())
+    vector = row.to_vector(MetaLearnerConfig().feature_names)
+    assert len(vector) == len(MetaLearnerConfig().feature_names)
+    assert row.base_predictions == {"technical": 1.0, "regime": 0.5, "direction": 0.6}
+    assert row.regime == "bull"
+    assert row.liquidity == 0.7
+    assert row.spread == pytest.approx(0.00008)
+    assert row.transaction_cost == pytest.approx(0.00012)
+    assert row.timestamp == datetime(2026, 12, 31, 10, 0, tzinfo=UTC)
+
+
+def test_canonical_meta_feature_assembler_rejects_mixed_graph_runs() -> None:
+    messages = _meta_agent_messages()
+    messages[-1] = messages[-1].model_copy(update={"graph_run_id": uuid4()})
+    with pytest.raises(ValueError, match="one graph_run_id"):
+        assemble_meta_feature_row(messages, market=_market_context())
+
+
+def test_canonical_meta_feature_assembler_rejects_missing_agent_or_market_cost() -> None:
+    with pytest.raises(ValueError, match="missing required agent messages"):
+        assemble_meta_feature_row(_meta_agent_messages()[:-1], market=_market_context())
+    invalid_market = MetaMarketContext(
+        instrument="EUR-USD",
+        asset_class="forex",
+        timeframe="1h",
+        volatility=0.004,
+        liquidity=0.7,
+        spread=None,  # type: ignore[arg-type]
+        transaction_cost=0.00012,
+    )
+    with pytest.raises(ValueError, match="spread must be numeric"):
+        assemble_meta_feature_row(_meta_agent_messages(), market=invalid_market)
+
+
+def test_canonical_meta_feature_assembler_rejects_non_point_in_time_messages() -> None:
+    messages = _meta_agent_messages()
+    messages[-1] = messages[-1].model_copy(
+        update={"as_of": datetime(2026, 12, 31, 10, 1, tzinfo=UTC)}
+    )
+    with pytest.raises(ValueError, match="one as_of timestamp"):
+        assemble_meta_feature_row(messages, market=_market_context())
