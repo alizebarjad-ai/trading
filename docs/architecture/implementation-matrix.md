@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `f0696e5634488d57597f34a0614a5485d8f97762`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
+**Snapshot:** main commit `e7117a063739f4028c8e241304f4baeec073a61b`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -21,7 +21,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | News / sentiment | `agents/news.py`, `sentiment.py`, `aat_news.finbert`, migration 0021 | INTEGRATED (optional local FinBERT inference, explicit sentiment confidence and coverage; deterministic fallback retained) | calibrate confidence against labeled news, improve event impact validation and source freshness/quality |
 | Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | holiday conventions, instrument-specific hours and OOS cohorts |
 | Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44/#59 | INTEGRATED (context-only agent + causal MTF confluence, swing-confirmed structure, BOS/CHoCH quality, clustered supply/demand zones, FVG/OB lifecycle and candle metrics) | calibrated feature scoring, active research batch wiring and OOS validation |
-| Meta-Learner | `aat_ml/meta_model.py`, `aat_ml/meta_features.py`, `aat_ml/meta_inference.py`, `aat_ml/meta_training_data.py`, `aat_ml.registry`; migration `0022_meta_training_rows` | PARTIALLY INTEGRATED (OOF-only chronological training, portable artifacts, inactive candidates, canonical PIT assembler, exact-scope advisory inference and immutable persisted snapshot writer with source-reference requirements) | source-specific market-context provider and actual persisted historical capture are not yet wired; outcome labeling/OOF generation, LangGraph advisory participant, drift monitoring and economic promotion gate remain; activation remains blocked |
+| Meta-Learner | `aat_ml/meta_model.py`, `aat_ml/meta_features.py`, `aat_ml/meta_inference.py`, `aat_ml/meta_training_data.py`, `aat_ml.registry`; migrations `0022_meta_training_rows`, `0023_agent_message_envelopes` | PARTIALLY INTEGRATED (OOF-only chronological training, portable artifacts, inactive candidates, canonical PIT assembler, exact-scope advisory inference and immutable persisted snapshot writer with source-reference requirements; complete AgentMessage envelope capture and exact-scope replay reader) | legacy agent_runs rows lack complete envelopes and cannot be reconstructed; new analysis runs capture them from migration 0023 onward; source-specific market-context provider and automated snapshot capture are not yet wired; outcome labeling/OOF generation, LangGraph advisory participant, drift monitoring and economic promotion gate remain; activation remains blocked |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (12 approved families including independent London momentum, New York continuation and Session reversal templates) | Session templates require an explicit `session_context` payload; no backtest-engine adapter or batch wiring is included during the user-directed pause |
@@ -192,3 +192,12 @@ The MetaLearner now has a portable artifact and an inactive, exact-version regis
 - Identical retries are idempotent. A duplicate graph snapshot with different content is rejected rather than overwritten.
 - Labels and OOF eligibility remain unset until a separate leakage-safe outcome-labeling process exists. This change does not train, activate, route decisions, run research or execute trades.
 - This is persistence infrastructure only. It does not claim that actual production agent snapshots or market observations have been captured yet.
+
+
+## MetaLearner message lineage capture — PR work in progress
+
+- Migration `0023_agent_message_envelopes` adds nullable `intel.agent_runs.message_envelope`. Legacy rows remain NULL because confidence, horizon, evidence, agent version and other original envelope fields were never persisted in the legacy schema; they are not fabricated or backfilled.
+- `aat_intel.service._persist` now writes the complete Pydantic `AgentMessage` JSON envelope alongside the legacy query columns for all new analysis runs.
+- `load_persisted_meta_agent_messages` retrieves only the required technical, market-regime and direction-model messages for an exact graph run, instrument, timeframe and decision timestamp. It requires a successful graph and successful agents, validates the original envelope, and fails closed if any required envelope is absent or mismatched.
+- Integration coverage verifies round-trip equality between emitted and persisted messages. This is forward capture; no historical rows are synthesized.
+- The snapshot writer is still an explicit API, not an automatic production capture job. Market observations, cost/liquidity provider and outcome labeling remain separate work.
