@@ -21,7 +21,7 @@ class FakeNativeBooster:
         return self.model_str
 
     def predict(self, features: np.ndarray) -> np.ndarray:
-        return np.full((len(features), 3), 1.0 / 3.0)
+        return np.full((len(features), 2), 1.0 / 2.0)
 
 
 class FakeClassifier:
