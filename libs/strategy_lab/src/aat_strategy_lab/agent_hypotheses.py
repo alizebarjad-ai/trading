@@ -10,7 +10,8 @@ import hashlib
 import json
 import math
 from datetime import UTC, datetime
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage
