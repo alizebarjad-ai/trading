@@ -11,13 +11,16 @@ import json
 import math
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import AgentName
 from aat_core.contracts.agent import AgentMessage
+import numpy as np
 from sqlalchemy import Engine, text
 
+from aat_ml.direction import predict_direction_fold
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 from aat_ml.meta_training_data import (
@@ -25,7 +28,8 @@ from aat_ml.meta_training_data import (
     load_persisted_meta_agent_messages,
     validate_meta_source_refs,
 )
-from aat_ml.oof_persistence import load_oof_predictions
+from aat_ml.oof_persistence import load_oof_prediction_batch, load_oof_predictions
+from aat_ml.regime import predict_regime_fold
 from aat_ml.registry import load_oof_fold_model
 
 
@@ -242,6 +246,18 @@ def assemble_trusted_meta_training_example(
     if direction.prediction_generated_at != regime.prediction_generated_at:
         raise TrustedMetaEvidenceError("Direction and Regime OOF predictions were not generated in one run")
 
+    batch = load_oof_prediction_batch(
+        engine,
+        fold_id=direction.fold_id,
+        source_run_id=direction.source_run_id,
+        source_data_version=direction.source_data_version,
+        direction_model_id=direction.model_id,
+        regime_model_id=regime.model_id,
+        prediction_generated_at=direction.prediction_generated_at,
+    )
+    if as_of not in batch.prediction_timestamps:
+        raise TrustedMetaEvidenceError("MetaTrainingRow timestamp is absent from its immutable OOF input batch")
+
     resolved_records: dict[str, Any] = {}
     for prediction in (direction, regime):
         record, artifact, metadata = load_oof_fold_model(engine, model_id=prediction.model_id)
@@ -277,6 +293,78 @@ def assemble_trusted_meta_training_example(
             prediction_end=prediction_end,
         )
         resolved_records[prediction.model_name] = record
+
+    direction_prepared = SimpleNamespace(
+        fold_id=batch.fold_id,
+        data_version=batch.source_data_version,
+        prediction_features=np.asarray(batch.direction_features, dtype=float),
+        prediction_timestamps=batch.prediction_timestamps,
+    )
+    regime_prepared = SimpleNamespace(
+        fold_id=batch.fold_id,
+        data_version=batch.source_data_version,
+        train_features=np.asarray(batch.regime_train_features, dtype=float),
+        filter_context_features=np.asarray(batch.regime_filter_context_features, dtype=float).reshape(
+            -1, len(REGIME_FEATURES)
+        ),
+        prediction_features=np.asarray(batch.regime_prediction_features, dtype=float),
+        prediction_timestamps=batch.prediction_timestamps,
+    )
+    direction_recomputed = predict_direction_fold(
+        load_oof_fold_model(engine, model_id=direction.model_id)[1],
+        direction_prepared,
+    )
+    regime_recomputed = predict_regime_fold(
+        load_oof_fold_model(engine, model_id=regime.model_id)[1],
+        regime_prepared,
+    )
+    if (
+        tuple(item[0] for item in direction_recomputed) != batch.prediction_timestamps
+        or tuple(item[0] for item in regime_recomputed) != batch.prediction_timestamps
+    ):
+        raise TrustedMetaEvidenceError("recomputed OOF predictions do not match the persisted batch timestamps")
+
+    for (timestamp, direction_output), (regime_timestamp, regime_output) in zip(
+        direction_recomputed, regime_recomputed, strict=True
+    ):
+        if timestamp != regime_timestamp:
+            raise TrustedMetaEvidenceError("recomputed Direction and Regime outputs are misaligned")
+        with engine.connect() as conn:
+            target = (
+                conn.execute(
+                    text(
+                        "SELECT row_id FROM ml.meta_training_rows "
+                        "WHERE instrument_id = :instrument_id AND timeframe = :timeframe AND as_of = :as_of"
+                    ),
+                    {
+                        "instrument_id": str(row["instrument_id"]),
+                        "timeframe": str(row["timeframe"]),
+                        "as_of": timestamp,
+                    },
+                )
+                .mappings()
+                .all()
+            )
+        if len(target) != 1:
+            raise TrustedMetaEvidenceError("each OOF batch timestamp must resolve to exactly one MetaTrainingRow")
+        persisted = {
+            prediction.model_name: prediction
+            for prediction in load_oof_predictions(engine, row_id=str(target[0]["row_id"]))
+        }
+        if set(persisted) != {"direction", "regime"}:
+            raise TrustedMetaEvidenceError("OOF batch row is missing a persisted Direction or Regime prediction")
+        for model_name, expected_output in (
+            ("direction", direction_output),
+            ("regime", regime_output),
+        ):
+            actual = persisted[model_name].predictions
+            if set(actual) != set(expected_output) or any(
+                not math.isclose(actual[key], expected_output[key], rel_tol=0.0, abs_tol=1e-8)
+                for key in expected_output
+            ):
+                raise TrustedMetaEvidenceError(
+                    f"persisted {model_name} OOF probabilities do not match recomputed model output"
+                )
 
     direction_probs = direction.predictions
     regime_probs = regime.predictions
