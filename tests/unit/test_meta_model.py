@@ -155,7 +155,7 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
 def test_meta_learner_artifact_round_trip_preserves_predictions() -> None:
     rows, labels = _rows()
     learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
-    learner.train(rows, labels, [True] * len(rows))
+    learner.train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
     expected = learner.predict(rows[-1])
 
     restored = MetaLearner.from_bytes(learner.to_bytes())
@@ -319,7 +319,7 @@ def test_canonical_meta_feature_assembler_rejects_non_point_in_time_messages() -
 def test_meta_inference_is_scoped_and_advisory_only() -> None:
     rows, labels = _rows()
     learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
-    learner.train(rows, labels, [True] * len(rows))
+    learner.train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
     market = _market_context()
     record = ModelRecord(
         model_id="candidate-1",
@@ -456,7 +456,7 @@ def test_meta_learner_rejects_mixed_instrument_or_timeframe_rows() -> None:
     rows, labels = _rows()
     rows[120] = replace(rows[120], instrument="GBP-USD")
     with pytest.raises(ValueError, match="share one instrument"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_non_boolean_oof_flags() -> None:
@@ -471,13 +471,13 @@ def test_meta_learner_rejects_float_labels_even_when_numerically_binary() -> Non
     rows, labels = _rows()
     labels[0] = 1.0  # type: ignore[assignment]
     with pytest.raises(ValueError, match="binary integers"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_boolean_oof_claim_without_temporal_evidence() -> None:
     rows, labels = _rows()
     with pytest.raises(ValueError, match="boolean flags alone are not proof"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_oof_model_trained_after_decision_time() -> None:
