@@ -21,7 +21,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERI
 | News / sentiment | `agents/news.py`, `sentiment.py`, `aat_news.finbert`, migration 0021 | INTEGRATED (optional local FinBERT inference, explicit sentiment confidence and coverage; deterministic fallback retained) | calibrate confidence against labeled news, improve event impact validation and source freshness/quality |
 | Session analysis | `aat_data.sessions`, `aat_intel.agents.session`, `graph/build.py`; main commit `07af925` | INTEGRATED (context-only SessionAgent; timezone/DST-aware engine and completed-day ADR) | holiday conventions, instrument-specific hours and OOS cohorts |
 | Price Action / market structure | `aat_data.price_action`, `PriceActionAgent`, `price_action_structure` generator family; PRs #39/#44/#59 | INTEGRATED (context-only agent + causal MTF confluence, swing-confirmed structure, BOS/CHoCH quality, clustered supply/demand zones, FVG/OB lifecycle and candle metrics) | calibrated feature scoring, active research batch wiring and OOS validation |
-| Meta-Learner | `aat_ml/meta_model.py`, `aat_ml.registry` | IMPLEMENTED (chronological OOF-only fitting, disjoint calibration window, untouched chronological test metrics, boundary label-overlap checks; versioned JSON artifact export/import for native LightGBM and NumPy fallback) | registry persistence/inference wiring, drift monitoring and controlled candidate promotion |
+| Meta-Learner | `aat_ml/meta_model.py`, `aat_ml.registry` | INTEGRATED (chronological OOF-only fitting, disjoint calibration window, untouched chronological test metrics; versioned JSON artifact export/import; exact-version registry persistence and reload as inactive candidate) | runtime inference consumption, drift monitoring, walk-forward/economic promotion evidence and controlled candidate promotion |
 | Volatility / return distribution models | model modules require per-model audit | DESIGNED | end-to-end training and inference proof |
 | ADX / Directional Movement | `aat_strategy_lab.blocks` + deterministic generator: Wilder-smoothed +DI/-DI/DX/ADX, warm-up state, ADX threshold, ATR stops and directional-reversal exits; family `adx_trend` | IMPLEMENTED IN CODE; CI validated; performance evaluation paused | after the user resumes backtest work, validate indicator parity and evaluate across Forexer FX, XAU-USD and Bybit crypto with costs and walk-forward gates |
 | Strategy family catalogue | `aat_strategy_lab/blocks.py`, `generator.py` | IMPLEMENTED (12 approved families including independent London momentum, New York continuation and Session reversal templates) | Session templates require an explicit `session_context` payload; no backtest-engine adapter or batch wiring is included during the user-directed pause |
@@ -168,3 +168,14 @@ The MetaLearner now exports and restores a versioned JSON artifact without Pytho
 - Unknown artifact versions, malformed JSON, unsupported model kinds and invalid numeric state fail closed.
 
 This is an artifact-format foundation only. It does not yet register or activate a Meta-Learner candidate, add a runtime Agent, connect the output to opportunity ranking, or implement drift monitoring. Those steps remain separate and must retain the user's backtest pause and live-execution disablement.
+
+
+## Meta-Learner registry integration — implementation in progress
+
+The versioned MetaLearner artifact now has explicit registry adapters:
+- `save_meta_learner_candidate` persists the artifact, its chronological training metrics and evaluation report under the instrument/timeframe scope.
+- Candidate persistence is hard-coded inactive; this API exposes no activation switch.
+- `load_meta_learner_candidate` loads an exact registry version, verifies the artifact SHA-256 and model reference, and restores the learner.
+- PostgreSQL integration coverage verifies prediction parity after registry round-trip and confirms the candidate remains absent from active-model lookup.
+
+This is candidate storage/reload, not runtime inference integration or approval for promotion. Walk-forward stability, baseline-relative performance, calibrated probability quality and positive after-cost economic evidence remain mandatory before any future activation. Backtests and research batches remain paused by user instruction.

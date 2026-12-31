@@ -15,13 +15,16 @@ import pytest
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
 from aat_ml.direction import predict_direction, train_direction_model
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
     activate_model,
     latest_evaluation,
     load_active_model,
+    load_meta_learner_candidate,
     save_evaluation,
+    save_meta_learner_candidate,
     save_model,
 )
 from aat_ml.train import train_symbol
@@ -231,3 +234,64 @@ def test_train_symbol_end_to_end(engine: Engine) -> None:
             {"tf": tf},
         ).scalar_one()
     assert active_count == 0
+
+
+def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    rows: list[MetaFeatureRow] = []
+    labels: list[int] = []
+    for index in range(250):
+        timestamp = start + timedelta(hours=index * 2)
+        label = index % 2
+        signal = 0.8 if label else 0.2
+        rows.append(
+            MetaFeatureRow(
+                base_predictions={"technical": signal, "direction": signal},
+                base_confidences={"technical": 0.8, "direction": 0.75},
+                timestamp=timestamp,
+                label_end_at=timestamp + timedelta(hours=1),
+                volatility=0.01,
+                instrument="BTC-USD",
+                asset_class="crypto",
+                timeframe="1h",
+            )
+        )
+        labels.append(label)
+
+    learner = MetaLearner(
+        MetaLearnerConfig(
+            min_samples=200,
+            min_calibration_samples=30,
+            min_test_samples=30,
+        )
+    )
+    learner.train(rows, labels, [True] * len(rows))
+    expected = learner.predict(rows[-1])
+
+    record, evaluation_id = save_meta_learner_candidate(
+        engine,
+        learner=learner,
+        instrument_id=BTC_ID,
+        timeframe="1h",
+    )
+    assert record.name == "meta_learner"
+    assert record.purpose == "meta_prediction"
+    assert record.active is False
+    assert evaluation_id
+
+    loaded = load_meta_learner_candidate(engine, model_id=record.model_id)
+    assert loaded is not None
+    loaded_record, restored = loaded
+    actual = restored.predict(rows[-1])
+    assert loaded_record.model_ref == learner.model_ref
+    assert restored.model_ref == learner.model_ref
+    assert actual.probability_success == pytest.approx(expected.probability_success, abs=1e-9)
+    assert actual.opportunity_score == pytest.approx(expected.opportunity_score, abs=1e-9)
+
+    active = load_active_model(
+        engine,
+        name="meta_learner",
+        instrument_id=BTC_ID,
+        timeframe="1h",
+    )
+    assert active is None
