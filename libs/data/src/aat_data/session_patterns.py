@@ -43,8 +43,12 @@ class SessionStrategyConfig:
             raise ValueError("adr_period must be an integer >= 2")
         if type(self.atr_period) is not int or self.atr_period < 2:
             raise ValueError("atr_period must be an integer >= 2")
-        if not (0 <= self.london_breakout_start_hour < self.london_breakout_end_hour <= 24):
-            raise ValueError("London breakout hours must be an ordered range within one day")
+        if (
+            type(self.london_breakout_start_hour) is not int
+            or type(self.london_breakout_end_hour) is not int
+            or not (0 <= self.london_breakout_start_hour < self.london_breakout_end_hour <= 24)
+        ):
+            raise ValueError("London breakout hours must be integer hours in an ordered daily range")
         if type(self.max_signals) is not int or self.max_signals < 1:
             raise ValueError("max_signals must be a positive integer")
         for name in (
