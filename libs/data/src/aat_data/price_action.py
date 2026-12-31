@@ -605,6 +605,7 @@ def _order_blocks(
     swing_cursor = 0
     visible_highs: list[dict[str, Any]] = []
     visible_lows: list[dict[str, Any]] = []
+    visible_swings: list[dict[str, Any]] = []
     for index in range(config.atr_period + 1, len(bars)):
         current = bars[index]
         current_ts = to_utc(current.ts)
@@ -614,6 +615,7 @@ def _order_blocks(
         ):
             swing = swings[swing_cursor]
             (visible_highs if swing["kind"] == "high" else visible_lows).append(swing)
+            visible_swings.append(swing)
             swing_cursor += 1
         if not visible_highs and not visible_lows:
             continue
@@ -627,18 +629,19 @@ def _order_blocks(
         previous_close = float(bars[index - 1].close)
         direction: str | None = None
         break_type: str | None = None
+        prior_trend = str(_structure(visible_swings)["trend"])
         if (
             close > open_price
             and visible_highs
             and previous_close <= float(visible_highs[-1]["price"]) < close
         ):
             direction = "demand"
-            break_type = "bullish_bos"
+            break_type = "bullish_choch" if prior_trend == "bearish" else "bullish_bos"
         elif (
             close < open_price and visible_lows and previous_close >= float(visible_lows[-1]["price"]) > close
         ):
             direction = "supply"
-            break_type = "bearish_bos"
+            break_type = "bearish_choch" if prior_trend == "bullish" else "bearish_bos"
         if direction is None:
             continue
         base_index: int | None = None
@@ -669,6 +672,7 @@ def _order_blocks(
                 "source_bar_at": to_utc(base.ts).isoformat(),
                 "confirmed_at": current_ts.isoformat(),
                 "break_type": break_type,
+                "prior_structure": prior_trend,
                 "displacement_atr": round(displacement_atr, 6),
                 "touches": touches,
                 "age_bars": len(bars) - index - 1,
