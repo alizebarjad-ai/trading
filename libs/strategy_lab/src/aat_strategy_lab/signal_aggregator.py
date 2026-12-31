@@ -72,6 +72,7 @@ class AggregatedSignal:
     expected_risk: Decimal
     expires_at: datetime | None
     data_snapshot_hash: str
+    source_signal_ids: tuple[str, ...]
     supporting_signal_ids: tuple[str, ...]
     conflicting_signal_ids: tuple[str, ...]
     rejected_signal_ids: tuple[str, ...]
@@ -115,10 +116,20 @@ def _validate_signal(signal: StrategySignal) -> None:
         raise ValueError("directional signals require positive expected_value and expected_risk")
     if not signal.allowed_regimes or any(not item.strip() for item in signal.allowed_regimes):
         raise ValueError("allowed_regimes must contain explicit regime names or '*'")
-    if len(signal.data_snapshot_hash) != 64 or any(
+    if signal.data_ts > signal.signal_ts:
+        raise ValueError("data_ts cannot be later than signal_ts")
+    if not isinstance(signal.allowed_regimes, tuple) or any(
+        not isinstance(item, str) or not item.strip() for item in signal.allowed_regimes
+    ):
+        raise ValueError("allowed_regimes must be a tuple of non-empty regime names")
+    if not isinstance(signal.data_snapshot_hash, str) or len(signal.data_snapshot_hash) != 64 or any(
         char not in "0123456789abcdef" for char in signal.data_snapshot_hash
     ):
         raise ValueError("data_snapshot_hash must be a lowercase SHA-256 digest")
+    if not isinstance(signal.reason_codes, tuple) or any(
+        not isinstance(code, str) or not code.strip() for code in signal.reason_codes
+    ):
+        raise ValueError("reason_codes must be a tuple of non-empty strings")
 
 
 def _flat(
@@ -146,6 +157,7 @@ def _flat(
         expected_risk=expected_risk,
         expires_at=None,
         data_snapshot_hash=snapshot_hash,
+        source_signal_ids=source_ids,
         supporting_signal_ids=(),
         conflicting_signal_ids=conflicting_ids,
         rejected_signal_ids=rejected_ids,
@@ -179,9 +191,9 @@ def aggregate_strategy_signals(
     before a non-FLAT decision can be returned.
     """
     _aware(context.as_of, "context.as_of")
-    if not context.regime.strip():
+    if not isinstance(context.regime, str) or not context.regime.strip():
         raise ValueError("context.regime is required")
-    if context.news_risk_status not in NEWS_RISK_MULTIPLIERS:
+    if not isinstance(context.news_risk_status, str) or context.news_risk_status not in NEWS_RISK_MULTIPLIERS:
         raise ValueError("news_risk_status must be clear, caution, restricted, blocked or unknown")
     if not isinstance(context.remaining_risk_budget, Decimal) or (
         not context.remaining_risk_budget.is_finite() or context.remaining_risk_budget < 0
@@ -229,6 +241,7 @@ def aggregate_strategy_signals(
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
+            rejected_ids=source_ids,
             strategy_ids=strategy_ids,
             reason_codes=(f"news_risk_{context.news_risk_status}",),
         )
@@ -384,6 +397,8 @@ def aggregate_strategy_signals(
         "news_filter_passed",
         "portfolio_risk_budget_passed",
     }
+    for signal, _ in selected:
+        reason_codes.update(signal.reason_codes)
     if context.news_risk_status != "clear":
         reason_codes.add(f"news_risk_{context.news_risk_status}")
     if opposing:
@@ -401,6 +416,7 @@ def aggregate_strategy_signals(
         expected_risk=expected_risk,
         expires_at=min(signal.expires_at for signal, _ in selected),
         data_snapshot_hash=snapshot_hash,
+        source_signal_ids=source_ids,
         supporting_signal_ids=tuple(sorted(signal.signal_id for signal, _ in selected)),
         conflicting_signal_ids=tuple(sorted(opposing)),
         rejected_signal_ids=tuple(sorted(rejected)),
