@@ -356,6 +356,8 @@ def save_oof_prediction_batch(
     }
     encoded = _canonical_json(payload)
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    stored_generated_at = prediction_generated_at
+    stored_digest = digest
     with engine.begin() as conn:
         inserted = conn.execute(
             text(
@@ -386,7 +388,8 @@ def save_oof_prediction_batch(
             existing = (
                 conn.execute(
                     text(
-                        "SELECT batch_id, batch_sha256 FROM ml.oof_prediction_batches "
+                        "SELECT batch_id, batch_sha256, prediction_generated_at, batch_payload "
+                        "FROM ml.oof_prediction_batches "
                         "WHERE fold_id = :fold_id AND source_run_id = :source_run_id "
                         "AND source_data_version = :data_version"
                     ),
@@ -399,9 +402,19 @@ def save_oof_prediction_batch(
                 .mappings()
                 .one()
             )
-            if existing["batch_sha256"] != digest:
+            existing_payload = existing["batch_payload"]
+            requested_content = {key: value for key, value in payload.items() if key != "prediction_generated_at"}
+            existing_content = (
+                {key: value for key, value in existing_payload.items() if key != "prediction_generated_at"}
+                if isinstance(existing_payload, dict)
+                else None
+            )
+            existing_digest = hashlib.sha256(_canonical_json(existing_payload).encode("utf-8")).hexdigest()
+            if existing_content != requested_content or existing_digest != existing["batch_sha256"]:
                 raise OOFPersistenceError("immutable OOF prediction batch already exists with different inputs")
             batch_id = str(existing["batch_id"])
+            stored_generated_at = existing["prediction_generated_at"]
+            stored_digest = str(existing["batch_sha256"])
         else:
             batch_id = str(inserted)
 
@@ -412,13 +425,13 @@ def save_oof_prediction_batch(
         source_data_version=source_data_version,
         direction_model_id=direction_model_id,
         regime_model_id=regime_model_id,
-        prediction_generated_at=prediction_generated_at,
+        prediction_generated_at=stored_generated_at,
         prediction_timestamps=prediction_timestamps,
         direction_features=direction_matrix,
         regime_train_features=regime_train_matrix,
         regime_filter_context_features=regime_context_matrix,
         regime_prediction_features=regime_prediction_matrix,
-        batch_sha256=digest,
+        batch_sha256=stored_digest,
     )
 
 
