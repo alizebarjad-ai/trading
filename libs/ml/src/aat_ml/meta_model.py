@@ -199,7 +199,9 @@ class MetaLearner:
                         or len(artifact_sha256) != 64
                         or any(char not in "0123456789abcdef" for char in artifact_sha256)
                     ):
-                        raise ValueError(f"row {index} OOF artifact hash for {name} must be lowercase SHA-256")
+                        raise ValueError(
+                            f"row {index} OOF artifact hash for {name} must be lowercase SHA-256"
+                        )
                     trained_until = evidence.trained_until[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
