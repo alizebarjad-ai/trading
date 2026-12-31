@@ -8,7 +8,7 @@ import pytest
 
 from aat_data.canonical import Bar
 from aat_ml.direction import labelled_frame
-from aat_ml.fold_data import prepare_direction_fold_data
+from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_data
 from aat_ml.oof import build_walk_forward_folds
 
 
@@ -75,3 +75,17 @@ def test_prepare_direction_fold_data_rejects_forged_label_boundary() -> None:
 
     with pytest.raises(ValueError, match="label boundary"):
         prepare_direction_fold_data(bars, forged)
+
+
+
+def test_prepare_regime_fold_data_uses_identical_oof_timestamps() -> None:
+    bars = _bars()
+    fold = _first_fold(bars)
+
+    prepared = prepare_regime_fold_data(bars, fold)
+
+    assert len(prepared.train_features) == len(fold.train_indices)
+    assert len(prepared.prediction_features) == len(fold.prediction_indices)
+    assert prepared.train_timestamps == prepare_direction_fold_data(bars, fold).train_timestamps
+    assert prepared.prediction_timestamps == prepare_direction_fold_data(bars, fold).prediction_timestamps
+    assert prepared.training_label_end < prepared.prediction_start
