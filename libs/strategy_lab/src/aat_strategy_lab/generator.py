@@ -82,6 +82,7 @@ def validate_params(template: str, params: dict[str, Any]) -> dict[str, Any]:
             merged["structure_weight"]
             + merged["liquidity_weight"]
             + merged["fvg_weight"]
+            + merged["order_block_weight"]
             + merged["candle_weight"]
         )
         if merged["score_threshold"] > max_score:
@@ -586,6 +587,40 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             bullish_sweep = l < prior_low and c > prior_low
             bearish_sweep = h > prior_high and c < prior_high
 
+        # A structure break confirms a candidate order block from the most
+        # recent opposing candle. It can only trigger on a later-bar retest.
+        if bullish_break or bearish_break:
+            direction = "bullish" if bullish_break else "bearish"
+            for candidate_index in range(len(closes) - 2, max(-1, len(closes) - 7), -1):
+                candidate_open = opens[candidate_index] if candidate_index < len(opens) else closes[candidate_index]
+                candidate_close = closes[candidate_index]
+                opposing = candidate_close < candidate_open if direction == "bullish" else candidate_close > candidate_open
+                if opposing:
+                    st["pa_bullish_order_block" if direction == "bullish" else "pa_bearish_order_block"] = {
+                        "low": lows[candidate_index],
+                        "high": highs[candidate_index],
+                        "index": i,
+                        "consumed": False,
+                    }
+                    break
+
+        bullish_order_block_retest = False
+        bearish_order_block_retest = False
+        bull_ob = st.get("pa_bullish_order_block")
+        bear_ob = st.get("pa_bearish_order_block")
+        if bull_ob is not None and i > bull_ob["index"] and not bull_ob["consumed"]:
+            if c < bull_ob["low"]:
+                st["pa_bullish_order_block"] = None
+            elif l <= bull_ob["high"] and h >= bull_ob["low"] and c > (bull_ob["low"] + bull_ob["high"]) / 2.0:
+                bullish_order_block_retest = True
+                bull_ob["consumed"] = True
+        if bear_ob is not None and i > bear_ob["index"] and not bear_ob["consumed"]:
+            if c > bear_ob["high"]:
+                st["pa_bearish_order_block"] = None
+            elif h >= bear_ob["low"] and l <= bear_ob["high"] and c < (bear_ob["low"] + bear_ob["high"]) / 2.0:
+                bearish_order_block_retest = True
+                bear_ob["consumed"] = True
+
         bullish_fvg_retest = False
         bearish_fvg_retest = False
         bull_zone = st.get("pa_bullish_fvg")
@@ -622,21 +657,23 @@ _PRICE_ACTION_STRUCTURE_ON_BAR = """
             "structure": p["structure_weight"] if bullish_break else 0.0,
             "liquidity": p["liquidity_weight"] if bullish_sweep else 0.0,
             "fvg": p["fvg_weight"] if bullish_fvg_retest else 0.0,
+            "order_block": p["order_block_weight"] if bullish_order_block_retest else 0.0,
             "candle": p["candle_weight"] if bullish_candle else 0.0,
         }
         short_components = {
             "structure": p["structure_weight"] if bearish_break else 0.0,
             "liquidity": p["liquidity_weight"] if bearish_sweep else 0.0,
             "fvg": p["fvg_weight"] if bearish_fvg_retest else 0.0,
+            "order_block": p["order_block_weight"] if bearish_order_block_retest else 0.0,
             "candle": p["candle_weight"] if bearish_candle else 0.0,
         }
         long_score = (
             long_components["structure"] + long_components["liquidity"]
-            + long_components["fvg"] + long_components["candle"]
+            + long_components["fvg"] + long_components["order_block"] + long_components["candle"]
         )
         short_score = (
             short_components["structure"] + short_components["liquidity"]
-            + short_components["fvg"] + short_components["candle"]
+            + short_components["fvg"] + short_components["order_block"] + short_components["candle"]
         )
         st["pa_long_score"] = long_score
         st["pa_short_score"] = short_score
