@@ -203,9 +203,13 @@ class MetaLearner:
                     ):
                         raise ValueError(f"row {index} OOF timestamps for {name} must be timezone-aware")
                     if trained_until >= timestamp:
-                        raise ValueError(f"row {index} base model {name} was trained on future or same-time data")
+                        raise ValueError(
+                            f"row {index} base model {name} was trained on future or same-time data"
+                        )
                     if generated_at > timestamp:
-                        raise ValueError(f"row {index} base prediction {name} was generated after decision time")
+                        raise ValueError(
+                            f"row {index} base prediction {name} was generated after decision time"
+                        )
 
         scopes = {(row.instrument, row.asset_class, row.timeframe) for row in rows}
         if len(scopes) > 1:
