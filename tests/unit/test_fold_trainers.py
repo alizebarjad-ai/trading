@@ -7,8 +7,7 @@ import numpy as np
 import pytest
 from aat_data.canonical import Bar
 from aat_ml import direction
-from aat_ml.direction import predict_direction_fold, train_direction_fold_model
-from aat_ml.direction import labelled_frame
+from aat_ml.direction import labelled_frame, predict_direction_fold, train_direction_fold_model
 from aat_ml.fold_data import prepare_direction_fold_data
 from aat_ml.oof import build_walk_forward_folds
 from aat_ml.regime import _causal_hmm_filter
