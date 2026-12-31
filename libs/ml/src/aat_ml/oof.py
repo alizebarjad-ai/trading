@@ -43,6 +43,7 @@ def build_walk_forward_folds(
     *,
     n_splits: int = 5,
     min_train_size: int = 100,
+    initial_train_size: int | None = None,
     embargo_rows: int = 0,
 ) -> WalkForwardFoldPlan:
     """Build expanding-window OOF folds with label-horizon purging.
@@ -65,9 +66,13 @@ def build_walk_forward_folds(
         raise ValueError("min_train_size must be an integer >= 2")
     if type(embargo_rows) is not int or embargo_rows < 0:
         raise ValueError("embargo_rows must be a non-negative integer")
+    if initial_train_size is None:
+        initial_train_size = min_train_size
+    if type(initial_train_size) is not int or initial_train_size < min_train_size:
+        raise ValueError("initial_train_size must be an integer >= min_train_size")
 
     count = len(timestamps)
-    if count <= min_train_size:
+    if count <= initial_train_size:
         raise ValueError("not enough observations after the minimum training window")
 
     previous: datetime | None = None
@@ -132,7 +137,7 @@ def build_walk_forward_folds(
 
     return WalkForwardFoldPlan(
         folds=tuple(folds),
-        warmup_indices=tuple(range(min_train_size)),
+        warmup_indices=tuple(range(initial_train_size)),
         row_count=count,
         embargo_rows=embargo_rows,
     )
