@@ -102,6 +102,7 @@ def test_price_reference_must_match_instrument_venue_and_exact_observation_time(
         "instrument_id": "instrument-eurusd",
         "venue": "forexer",
         "unit": "instrument_price",
+        "data_version": "bars-sha256",
         "value": "1.05",
         "observed_at": observed_at,
         "received_at": observed_at,
@@ -113,6 +114,7 @@ def test_price_reference_must_match_instrument_venue_and_exact_observation_time(
         expected_observation_at=observed_at,
         instrument_id="instrument-eurusd",
         venue="forexer",
+        source_data_version="bars-sha256",
     )
     with pytest.raises(MetaLabelError, match="instrument or venue"):
         _validate_price_ref(
@@ -122,6 +124,7 @@ def test_price_reference_must_match_instrument_venue_and_exact_observation_time(
             expected_observation_at=observed_at,
             instrument_id="instrument-eurusd",
             venue="forexer",
+            source_data_version="bars-sha256",
         )
     with pytest.raises(MetaLabelError, match="stale"):
         _validate_price_ref(
@@ -131,6 +134,7 @@ def test_price_reference_must_match_instrument_venue_and_exact_observation_time(
             expected_observation_at=observed_at,
             instrument_id="instrument-eurusd",
             venue="forexer",
+            source_data_version="bars-sha256",
         )
 
 
@@ -142,6 +146,7 @@ def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> N
         "instrument_id": "instrument-eurusd",
         "venue": "forexer",
         "unit": "fractional_return",
+        "data_version": "bars-sha256",
         "value": "0.001",
         "observed_at": as_of - timedelta(minutes=1),
         "received_at": as_of,
@@ -152,6 +157,7 @@ def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> N
         venue="forexer",
         expected_value=Decimal("0.001"),
         as_of=as_of,
+        source_data_version="bars-sha256",
     )
     with pytest.raises(MetaLabelError, match="not known at decision time"):
         _validate_cost_ref(
@@ -160,4 +166,29 @@ def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> N
             venue="forexer",
             expected_value=Decimal("0.001"),
             as_of=as_of,
+        )
+
+
+def test_outcome_reference_must_match_source_data_version() -> None:
+    observed_at = datetime(2026, 12, 1, 10, 1, tzinfo=UTC)
+    ref = {
+        "source": "broker",
+        "observation_id": "quote-2",
+        "instrument_id": "instrument-eurusd",
+        "venue": "forexer",
+        "unit": "instrument_price",
+        "data_version": "another-bars-version",
+        "value": "1.05",
+        "observed_at": observed_at,
+        "received_at": observed_at,
+    }
+    with pytest.raises(MetaLabelError, match="data_version"):
+        _validate_price_ref(
+            {"entry": ref},
+            key="entry",
+            expected_value=Decimal("1.05"),
+            expected_observation_at=observed_at,
+            instrument_id="instrument-eurusd",
+            venue="forexer",
+            source_data_version="bars-sha256",
         )
