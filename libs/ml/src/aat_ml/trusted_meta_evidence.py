@@ -12,6 +12,7 @@ import math
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from aat_core.contracts.agent import AgentMessage
 from sqlalchemy import Engine, text
@@ -45,8 +46,20 @@ class TrustedMetaTrainingExample:
     source_data_version: str
 
 
+def _json_value(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    return value
+
+
 def _canonical_json(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return json.dumps(_json_value(value), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _sha256_json(value: Any) -> str:
@@ -228,10 +241,17 @@ def assemble_trusted_meta_training_example(
         if record.instrument_id != str(row["instrument_id"]) or record.timeframe != row["timeframe"]:
             raise TrustedMetaEvidenceError("OOF registry model scope does not match MetaTrainingRow")
         try:
+            prediction_start = datetime.fromisoformat(metadata["prediction_start"])
             prediction_end = datetime.fromisoformat(metadata["prediction_end"])
         except (KeyError, ValueError) as exc:
             raise TrustedMetaEvidenceError("OOF model has an invalid prediction window") from exc
-        if not metadata["prediction_start"] <= as_of.isoformat() <= metadata["prediction_end"]:
+        if (
+            prediction_start.tzinfo is None
+            or prediction_start.utcoffset() is None
+            or prediction_end.tzinfo is None
+            or prediction_end.utcoffset() is None
+            or not prediction_start <= as_of <= prediction_end
+        ):
             raise TrustedMetaEvidenceError("OOF prediction timestamp falls outside its persisted fold window")
         _validate_source_graph_run(
             engine,
