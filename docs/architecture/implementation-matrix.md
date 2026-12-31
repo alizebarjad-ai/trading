@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `e7117a063739f4028c8e241304f4baeec073a61b`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
+**Snapshot:** main commit `5f656c89209a7af9a30bcae7d22dfbc6e58000d3`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
