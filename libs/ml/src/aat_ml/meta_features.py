@@ -105,6 +105,8 @@ def assemble_meta_feature_row(
 
     technical = by_agent[AgentName.TECHNICAL]
     trend = technical.payload.get("trend_direction")
+    if not isinstance(trend, str):
+        raise ValueError("technical trend_direction is missing or invalid")
     trend_score = {"up": 1.0, "down": -1.0, "sideways": 0.0}.get(trend)
     if trend_score is None:
         raise ValueError("technical trend_direction is missing or invalid")
