@@ -427,9 +427,9 @@ def test_event_impact_learning_stores_stats_and_gateway_reads_them(engine: Engin
             conn.execute(
                 text(
                     "INSERT INTO intel.news_analysis (news_id, importance, instruments, topics, event_class, "
-                    "sentiment, impact_horizon, contradictions, model_ref) "
+                    "sentiment, impact_horizon, contradictions, model_ref, created_at) "
                     "VALUES (:id, 0.8, ARRAY['AAPL'], ARRAY['earnings'], 'earnings', 0.5, 'days', "
-                    "'{}'::uuid[], 'test') ON CONFLICT (news_id) DO NOTHING"
+                    "'{}'::uuid[], 'test', :pub) ON CONFLICT (news_id) DO NOTHING"
                 ),
                 {"id": news_id},
             )
