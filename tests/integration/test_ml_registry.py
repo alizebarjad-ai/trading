@@ -18,14 +18,30 @@ from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef, InputRefs
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
-from aat_ml.direction import labelled_frame, predict_direction, train_direction_model
+from aat_ml.direction import (
+    labelled_frame,
+    predict_direction,
+    predict_direction_fold,
+    train_direction_fold_model,
+    train_direction_model,
+)
 from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.oof import WalkForwardFold, build_walk_forward_folds
-from aat_ml.oof_persistence import load_oof_predictions, save_oof_prediction
+from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_data
+from aat_ml.oof_persistence import (
+    load_oof_predictions,
+    save_oof_prediction,
+    save_oof_prediction_batch,
+)
 from aat_ml.oof_runner import run_technical_oof
-from aat_ml.regime import predict_regime, train_regime_hmm
+from aat_ml.regime import (
+    predict_regime,
+    predict_regime_fold,
+    train_regime_fold_model,
+    train_regime_hmm,
+)
 from aat_ml.registry import (
     ModelStore,
     activate_model,
@@ -727,20 +743,23 @@ def test_technical_oof_runner_persists_both_models_and_is_idempotent(engine: Eng
 
 
 def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(engine: Engine) -> None:
-    as_of = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
-    prediction_generated_at = as_of + timedelta(days=2)
+    bars = _bars(600)
+    frame = labelled_frame(bars)
+    timestamps = frame["ts"].to_list()
+    label_end_at = [*timestamps[1:], bars[-1].ts]
+    plan = build_walk_forward_folds(
+        timestamps,
+        label_end_at,
+        n_splits=2,
+        min_train_size=100,
+        initial_train_size=200,
+        embargo_rows=2,
+    )
+    fold = plan.folds[0]
+    as_of = fold.prediction_start
+    prediction_generated_at = fold.prediction_end + timedelta(days=2)
     source_run_id = uuid4()
     graph_run_id = uuid4()
-    fold = WalkForwardFold(
-        fold_id="wf-" + "d" * 20,
-        train_indices=tuple(range(100)),
-        prediction_indices=tuple(range(100, 120)),
-        training_data_start=as_of - timedelta(days=40),
-        training_data_end=as_of - timedelta(days=5),
-        training_label_end=as_of - timedelta(days=4),
-        prediction_start=as_of,
-        prediction_end=as_of + timedelta(days=19),
-    )
     market = MetaMarketContext(
         instrument="BTC-USD",
         instrument_id=BTC_ID,
@@ -886,16 +905,22 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
             source_refs=source_refs,
         )
         row_id = snapshot.row_id
+        direction_data = prepare_direction_fold_data(bars, fold)
+        regime_data = prepare_regime_fold_data(bars, fold)
+        direction_trained = train_direction_fold_model(bars, fold)
+        regime_trained = train_regime_fold_model(bars, fold)
+        assert direction_trained.data_version == regime_trained.data_version
+
         direction_record = save_oof_fold_model(
             engine,
             fold=fold,
             source_run_id=str(source_run_id),
             model_name="direction",
-            model_ref="direction:trusted-fixture:v1",
-            artifact=b"trusted-direction-artifact",
+            model_ref=direction_trained.model_ref,
+            artifact=direction_trained.model_bytes,
             instrument_id=BTC_ID,
             timeframe="1h",
-            params={"data_version": "trusted-fixture-data-v1"},
+            params=direction_trained.params,
         )
         direction_model_id = direction_record.model_id
         regime_record = save_oof_fold_model(
@@ -903,19 +928,39 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
             fold=fold,
             source_run_id=str(source_run_id),
             model_name="regime",
-            model_ref="regime:trusted-fixture:v1",
-            artifact=b"trusted-regime-artifact",
+            model_ref=regime_trained.model_ref,
+            artifact=regime_trained.model_bytes,
             instrument_id=BTC_ID,
             timeframe="1h",
-            params={"data_version": "trusted-fixture-data-v1"},
+            params=regime_trained.params,
         )
         regime_model_id = regime_record.model_id
+        save_oof_prediction_batch(
+            engine,
+            fold=fold,
+            source_run_id=str(source_run_id),
+            source_data_version=direction_trained.data_version,
+            direction_model_id=direction_record.model_id,
+            regime_model_id=regime_record.model_id,
+            prediction_generated_at=prediction_generated_at,
+            prediction_timestamps=direction_data.prediction_timestamps,
+            direction_features=direction_data.prediction_features.tolist(),
+            regime_train_features=regime_data.train_features.tolist(),
+            regime_filter_context_features=regime_data.filter_context_features.tolist(),
+            regime_prediction_features=regime_data.prediction_features.tolist(),
+        )
+        direction_outputs = predict_direction_fold(direction_trained.model_bytes, direction_data)
+        regime_outputs = predict_regime_fold(regime_trained.model_bytes, regime_data)
+        assert direction_outputs[0][0] == as_of
+        assert regime_outputs[0][0] == as_of
+        direction_probs = direction_outputs[0][1]
+        regime_probs = regime_outputs[0][1]
         save_oof_prediction(
             engine,
             row_id=row_id,
             model_id=direction_record.model_id,
             model_name="direction",
-            predictions={"down": 0.1, "flat": 0.1, "up": 0.8},
+            predictions=direction_probs,
             prediction_generated_at=prediction_generated_at,
         )
         save_oof_prediction(
@@ -923,13 +968,7 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
             row_id=row_id,
             model_id=regime_record.model_id,
             model_name="regime",
-            predictions={
-                "bull": 0.2,
-                "bear": 0.6,
-                "sideways": 0.1,
-                "high_volatility": 0.05,
-                "low_volatility": 0.05,
-            },
+            predictions=regime_probs,
             prediction_generated_at=prediction_generated_at,
         )
 
@@ -937,11 +976,15 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
         assert example.row_id == row_id
         assert example.fold_id == fold.fold_id
         assert example.source_run_id == str(source_run_id)
-        assert example.source_data_version == "trusted-fixture-data-v1"
-        assert example.feature_row.base_predictions == pytest.approx(
-            {"technical": 1.0, "direction": 0.7, "regime": -0.4}
+        assert example.source_data_version == direction_trained.data_version
+        assert example.feature_row.base_predictions["technical"] == 1.0
+        assert example.feature_row.base_predictions["direction"] == pytest.approx(
+            direction_probs["up"] - direction_probs["down"]
         )
-        assert example.feature_row.regime == "bear"
+        assert example.feature_row.base_predictions["regime"] == pytest.approx(
+            regime_probs["bull"] - regime_probs["bear"]
+        )
+        assert example.feature_row.regime == max(regime_probs, key=lambda name: regime_probs[name])
         assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
         assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
         assert set(example.oof_evidence.trained_until) == {"direction", "regime"}
@@ -957,6 +1000,7 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
             if row_id is not None:
                 conn.execute(text("DELETE FROM ml.oof_predictions WHERE row_id = :id"), {"id": row_id})
                 conn.execute(text("DELETE FROM ml.meta_training_rows WHERE row_id = :id"), {"id": row_id})
+            conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
             if direction_model_id is not None:
                 conn.execute(text("DELETE FROM ml.models WHERE model_id = :id"), {"id": direction_model_id})
             if regime_model_id is not None:
