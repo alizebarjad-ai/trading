@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from aat_core.config.constants import AgentName
 from aat_core.contracts.agent import AgentMessage
 from sqlalchemy import Engine, text
 
@@ -201,7 +202,7 @@ def assemble_trusted_meta_training_example(
         raise TrustedMetaEvidenceError("stored feature row does not match its persisted AgentMessage inputs")
 
     by_agent = {message.agent.value: message for message in messages}
-    technical = by_agent.get("technical")
+    technical = by_agent.get(AgentName.TECHNICAL.value)
     if technical is None:
         raise TrustedMetaEvidenceError("technical agent message is missing")
     if technical.created_at.tzinfo is None or technical.created_at.utcoffset() is None:
