@@ -312,13 +312,13 @@ def assemble_trusted_meta_training_example(
             "MetaTrainingRow timestamp or fold window does not match its immutable OOF batch"
         )
 
-    direction_prepared = SimpleNamespace(
+    direction_prepared: Any = SimpleNamespace(
         fold_id=batch.fold_id,
         data_version=batch.source_data_version,
         prediction_features=np.asarray(batch.direction_features, dtype=float),
         prediction_timestamps=batch.prediction_timestamps,
     )
-    regime_prepared = SimpleNamespace(
+    regime_prepared: Any = SimpleNamespace(
         fold_id=batch.fold_id,
         data_version=batch.source_data_version,
         train_features=np.asarray(batch.regime_train_features, dtype=float),
