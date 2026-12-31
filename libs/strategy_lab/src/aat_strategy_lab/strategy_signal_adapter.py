@@ -81,9 +81,17 @@ def build_strategy_signal(
         raise ValueError("expires_at must be later than signal_ts")
     if not isinstance(context.allowed_regimes, tuple) or not context.allowed_regimes:
         raise ValueError("allowed_regimes must be a non-empty tuple")
-    if not isinstance(context.expected_value, Decimal) or not context.expected_value.is_finite() or context.expected_value <= 0:
+    if (
+        not isinstance(context.expected_value, Decimal)
+        or not context.expected_value.is_finite()
+        or context.expected_value <= 0
+    ):
         raise ValueError("expected_value must be a positive finite Decimal")
-    if not isinstance(context.expected_risk, Decimal) or not context.expected_risk.is_finite() or context.expected_risk <= 0:
+    if (
+        not isinstance(context.expected_risk, Decimal)
+        or not context.expected_risk.is_finite()
+        or context.expected_risk <= 0
+    ):
         raise ValueError("expected_risk must be a positive finite Decimal")
 
     stop_distance = _distance(strategy_output.get("stop_distance"), "stop_distance")
