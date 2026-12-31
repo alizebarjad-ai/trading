@@ -114,8 +114,6 @@ def _validate_signal(signal: StrategySignal) -> None:
         raise ValueError("expected_risk must be a finite Decimal")
     if signal.direction != "flat" and (signal.expected_value <= 0 or signal.expected_risk <= 0):
         raise ValueError("directional signals require positive expected_value and expected_risk")
-    if not signal.allowed_regimes or any(not item.strip() for item in signal.allowed_regimes):
-        raise ValueError("allowed_regimes must contain explicit regime names or '*'")
     if signal.data_ts > signal.signal_ts:
         raise ValueError("data_ts cannot be later than signal_ts")
     if not isinstance(signal.allowed_regimes, tuple) or any(
@@ -310,7 +308,7 @@ def aggregate_strategy_signals(
         long_score, short_score = long_item[1], short_item[1]
         strongest = max(long_score, short_score)
         difference = abs(long_score - short_score)
-        if strongest <= 0.0 or difference / strongest < context.group_conflict_margin:
+        if strongest <= 0.0 or difference / strongest <= context.group_conflict_margin:
             within_group_conflicts.extend((long_item[0].signal_id, short_item[0].signal_id))
             continue
         winner, loser = (long_item, short_item) if long_score > short_score else (short_item, long_item)
@@ -346,7 +344,7 @@ def aggregate_strategy_signals(
             reason_codes=("zero_aggregate_evidence",),
         )
     directional_margin = abs(long_score - short_score) / total_score
-    if directional_margin < context.min_directional_margin:
+    if long_score == short_score or directional_margin < context.min_directional_margin:
         return _flat(
             context=context,
             instrument=instrument,
