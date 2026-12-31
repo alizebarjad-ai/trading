@@ -195,6 +195,45 @@ def test_price_action_structure_uses_confirmed_breaks_and_configurable_scores() 
     assert full_signals[12]["score_components"]["structure"] == pytest.approx(1.5)
 
 
+def test_price_action_structure_confirms_order_block_retest() -> None:
+    spec = spec_from_family("pa_order_block", "price_action_structure", "forex")
+    params = {
+        **spec.params,
+        "atr_period": 7,
+        "score_threshold": 0.75,
+        "structure_weight": 0.5,
+        "liquidity_weight": 0.0,
+        "fvg_weight": 0.0,
+        "order_block_weight": 0.75,
+        "candle_weight": 0.0,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(spec), params)
+    closes = [10.0, 12.0, 13.0, 11.0, 9.0, 10.0, 11.0, 10.5, 14.0, 11.8]
+    opens = [closes[0], *closes[:-1]]
+    highs = [max(open_price, close) + 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    lows = [min(open_price, close) - 0.3 for open_price, close in zip(opens, closes, strict=True)]
+    state: dict[str, Any] = {}
+    signal = None
+    for index in range(len(closes)):
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "opens": opens[: index + 1],
+                "closes": closes[: index + 1],
+                "highs": highs[: index + 1],
+                "lows": lows[: index + 1],
+                "state": state,
+                "in_position": index == 8,
+            }
+        )
+    assert state["pa_bullish_order_block"] is not None
+    assert state["pa_bullish_order_block"]["consumed"] is True
+    assert signal is not None
+    assert signal["direction"] == "long"
+    assert signal["rationale_code"] == "price_action_structure_long"
+    assert signal["score_components"]["order_block"] == pytest.approx(0.75)
+
+
 def test_adx_matches_independent_batch_wilder_reference() -> None:
     period = 7
     spec = spec_from_family("adx_reference", "adx_trend", "forex")
