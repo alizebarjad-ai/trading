@@ -7,8 +7,8 @@ from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from aat_ml import meta_training_dataset
 import pytest
+from aat_ml import meta_training_dataset
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 
