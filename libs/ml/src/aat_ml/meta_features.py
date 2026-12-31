@@ -81,10 +81,13 @@ def assemble_meta_feature_row(
     spread = _finite_number(market.spread, "spread") if market.spread is not None else None
     transaction_cost = (
         _finite_number(market.transaction_cost, "transaction_cost")
-        if market.transaction_cost is not None else None
+        if market.transaction_cost is not None
+        else None
     )
-    if volatility < 0 or (spread is not None and spread < 0) or (
-        transaction_cost is not None and transaction_cost < 0
+    if (
+        volatility < 0
+        or (spread is not None and spread < 0)
+        or (transaction_cost is not None and transaction_cost < 0)
     ):
         raise ValueError("volatility, spread and transaction_cost must be non-negative")
     if liquidity is not None and not 0.0 <= liquidity <= 1.0:
