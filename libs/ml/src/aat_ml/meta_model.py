@@ -120,8 +120,10 @@ class MetaLearner:
         return self._model_ref
 
     def validate_oof(self, rows: list[MetaFeatureRow], oof_flags: list[bool]) -> None:
-        if len(oof_flags) != len(rows):
-            raise ValueError("oof_flags length must match rows length")
+        if not isinstance(oof_flags, list) or len(oof_flags) != len(rows):
+            raise ValueError("oof_flags must be a list matching rows length")
+        if any(type(flag) is not bool for flag in oof_flags):
+            raise ValueError("every oof_flag must be a boolean")
         non_oof = sum(1 for flag in oof_flags if not flag)
         if self.config.require_oof and non_oof:
             raise ValueError(
@@ -146,6 +148,10 @@ class MetaLearner:
                 raise ValueError("meta rows must be strictly ordered by timestamp")
             previous_ts = timestamp
 
+        scopes = {(row.instrument, row.asset_class, row.timeframe) for row in rows}
+        if len(scopes) > 1:
+            raise ValueError("meta training rows must share one instrument, asset_class and timeframe")
+
     def train(
         self,
         rows: list[MetaFeatureRow],
@@ -161,7 +167,7 @@ class MetaLearner:
             )
         if len(labels) != len(rows):
             raise ValueError("labels length must match rows length")
-        if any(isinstance(label, bool) or label not in (0, 1) for label in labels):
+        if any(type(label) is not int or label not in (0, 1) for label in labels):
             raise ValueError("meta labels must be binary integers 0 or 1")
         if not 0 < self.config.calibration_fraction < 0.5:
             raise ValueError("calibration_fraction must be between 0 and 0.5")
