@@ -182,7 +182,8 @@ def validate_meta_source_refs(
         "transaction_cost": market.transaction_cost,
     }
     for key, expected_unit in _ALL_SOURCE_UNITS.items():
-        if values[key] is None:
+        expected_value = values[key]
+        if expected_value is None:
             if key in source_refs:
                 raise MetaTrainingDataError(
                     f"{key} source reference is present but its market observation is unavailable"
@@ -222,7 +223,7 @@ def validate_meta_source_refs(
         value = ref["value"]
         if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(float(value)):
             raise MetaTrainingDataError(f"{key}.value must be a finite number")
-        if not math.isclose(float(value), float(values[key]), rel_tol=1e-9, abs_tol=1e-12):
+        if not math.isclose(float(value), float(expected_value), rel_tol=1e-9, abs_tol=1e-12):
             raise MetaTrainingDataError(f"{key} source value does not match market context")
 
 
