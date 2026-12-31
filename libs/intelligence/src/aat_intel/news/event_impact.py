@@ -34,14 +34,14 @@ def _resolve(engine: Engine, symbol: str) -> str | None:
     return str(value) if value is not None else None
 
 
-def _bars(engine: Engine, instrument_id: str) -> list[tuple[datetime, float]]:
+def _bars(engine: Engine, instrument_id: str, *, as_of: datetime) -> list[tuple[datetime, float]]:
     with engine.connect() as conn:
         rows = conn.execute(
             text(
                 "SELECT ts, close FROM market_data.bars WHERE instrument_id = :i AND timeframe = :tf "
-                "ORDER BY ts"
+                "AND ts <= :as_of ORDER BY ts"
             ),
-            {"i": instrument_id, "tf": TIMEFRAME},
+            {"i": instrument_id, "tf": TIMEFRAME, "as_of": as_of},
         ).all()
     return [(r[0].astimezone(UTC), float(r[1])) for r in rows]
 
@@ -69,10 +69,13 @@ def compute_event_impact(
         events = (
             conn.execute(
                 text(
-                    "SELECT a.news_id, n.published_at, a.event_class, a.sentiment, a.instruments "
+                    "SELECT a.news_id, n.published_at, n.received_at, a.created_at, "
+                    "a.event_class, a.sentiment, a.instruments "
                     "FROM intel.news_analysis a JOIN intel.news_items n ON n.news_id = a.news_id "
-                    "WHERE cardinality(a.instruments) > 0 ORDER BY n.published_at"
-                )
+                    "WHERE cardinality(a.instruments) > 0 AND n.published_at <= :as_of "
+                    "AND n.received_at <= :as_of AND a.created_at <= :as_of ORDER BY n.published_at"
+                ),
+                {"as_of": now_utc},
             )
             .mappings()
             .all()
@@ -86,7 +89,7 @@ def compute_event_impact(
             if symbol not in resolved:
                 resolved[symbol] = _resolve(engine, str(symbol))
                 if resolved[symbol] is not None:
-                    bars_by_symbol[str(symbol)] = _bars(engine, str(resolved[symbol]))
+                    bars_by_symbol[str(symbol)] = _bars(engine, str(resolved[symbol]), as_of=now_utc)
             inst_id = resolved[symbol]
             if inst_id is None or not bars_by_symbol.get(str(symbol)):
                 continue
@@ -126,10 +129,7 @@ def compute_event_impact(
                     "(event_class, instrument_id, horizon, sample_size, mean_return, stdev_return, "
                     "hit_rate, computed_at) "
                     "VALUES (:ec, :i, :h, :n, :mean, :sd, :hit, :at) "
-                    "ON CONFLICT (event_class, instrument_id, horizon) DO UPDATE SET "
-                    "sample_size = EXCLUDED.sample_size, mean_return = EXCLUDED.mean_return, "
-                    "stdev_return = EXCLUDED.stdev_return, hit_rate = EXCLUDED.hit_rate, "
-                    "computed_at = EXCLUDED.computed_at"
+                    "ON CONFLICT (event_class, instrument_id, horizon, computed_at) DO NOTHING"
                 ),
                 {
                     "ec": event_class,
