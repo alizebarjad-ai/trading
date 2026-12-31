@@ -15,7 +15,7 @@ import pytest
 from aat_core.db.session import make_engine
 from aat_data.canonical import Bar
 from aat_ml.direction import predict_direction, train_direction_model
-from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.regime import predict_regime, train_regime_hmm
 from aat_ml.registry import (
     ModelStore,
@@ -269,7 +269,23 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
             min_test_samples=30,
         )
     )
-    learner.train(rows, labels, [True] * len(rows))
+    # This fixture supplies explicit synthetic lineage for the registry roundtrip.
+    # It exercises the evidence contract; it is not a production OOF-generation pipeline.
+    oof_evidence = [
+        OOFRowEvidence(
+            fold_id=f"integration-fold-{index // 25}",
+            source_run_id=f"integration-run-{index}",
+            model_refs={name: f"fixture:{name}:v1" for name in row.base_predictions},
+            trained_until={
+                name: start + timedelta(hours=index * 2) - timedelta(days=30) for name in row.base_predictions
+            },
+            prediction_generated_at={
+                name: start + timedelta(hours=index * 2) for name in row.base_predictions
+            },
+        )
+        for index, row in enumerate(rows)
+    ]
+    learner.train(rows, labels, [True] * len(rows), oof_evidence=oof_evidence)
     expected = learner.predict(rows[-1])
 
     record, evaluation_id = save_meta_learner_candidate(

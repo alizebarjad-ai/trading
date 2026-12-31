@@ -11,7 +11,7 @@ from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, InputRefs
 from aat_ml.meta_features import MetaMarketContext, assemble_meta_feature_row
 from aat_ml.meta_inference import predict_meta_advisory
-from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig
+from aat_ml.meta_model import MetaFeatureRow, MetaLearner, MetaLearnerConfig, OOFRowEvidence
 from aat_ml.meta_training_data import MetaTrainingDataError, validate_meta_source_refs
 from aat_ml.registry import ModelRecord
 
@@ -41,10 +41,27 @@ def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
     return rows, labels
 
 
+def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
+    evidence: list[OOFRowEvidence] = []
+    for index, row in enumerate(rows):
+        assert row.timestamp is not None
+        trained_until = row.timestamp - timedelta(days=30)
+        evidence.append(
+            OOFRowEvidence(
+                fold_id=f"fold-{index // 25}",
+                source_run_id=f"oof-run-{index}",
+                model_refs={name: f"model:{name}:v1" for name in row.base_predictions},
+                trained_until={name: trained_until for name in row.base_predictions},
+                prediction_generated_at={name: row.timestamp for name in row.base_predictions},
+            )
+        )
+    return evidence
+
+
 def test_meta_learner_uses_chronological_calibration_and_untouched_test() -> None:
     rows, labels = _rows()
     learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
-    metrics = learner.train(rows, labels, [True] * len(rows))
+    metrics = learner.train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
     assert learner.is_trained
     assert metrics["n_train"] + metrics["n_calibration"] + metrics["n_test"] == len(rows)
     assert metrics["n_calibration"] >= 30
@@ -82,7 +99,7 @@ def test_meta_learner_rejects_unordered_or_naive_timestamps() -> None:
         label_end_at=rows[19].timestamp + timedelta(hours=1),
     )
     with pytest.raises(ValueError, match="strictly ordered"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_overlapping_forward_labels_at_split_boundary() -> None:
@@ -97,7 +114,7 @@ def test_meta_learner_rejects_overlapping_forward_labels_at_split_boundary() -> 
         volatility=row.volatility,
     )
     with pytest.raises(ValueError, match="overlap the calibration"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_checks_all_training_label_horizons_at_split_boundary() -> None:
@@ -112,7 +129,7 @@ def test_meta_learner_checks_all_training_label_horizons_at_split_boundary() -> 
         volatility=row.volatility,
     )
     with pytest.raises(ValueError, match="overlap the calibration"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> None:
@@ -130,15 +147,15 @@ def test_meta_learner_rejects_non_finite_features_and_non_binary_labels() -> Non
         regime="bull",
     )
     with pytest.raises(ValueError, match="finite"):
-        MetaLearner().train(bad, labels, [True] * len(bad))
+        MetaLearner().train(bad, labels, [True] * len(bad), oof_evidence=_oof_evidence(bad))
     with pytest.raises(ValueError, match="binary"):
-        MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows))
+        MetaLearner().train(rows, [2, *labels[1:]], [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_artifact_round_trip_preserves_predictions() -> None:
     rows, labels = _rows()
     learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
-    learner.train(rows, labels, [True] * len(rows))
+    learner.train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
     expected = learner.predict(rows[-1])
 
     restored = MetaLearner.from_bytes(learner.to_bytes())
@@ -302,7 +319,7 @@ def test_canonical_meta_feature_assembler_rejects_non_point_in_time_messages() -
 def test_meta_inference_is_scoped_and_advisory_only() -> None:
     rows, labels = _rows()
     learner = MetaLearner(MetaLearnerConfig(min_samples=200, min_calibration_samples=30, min_test_samples=30))
-    learner.train(rows, labels, [True] * len(rows))
+    learner.train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
     market = _market_context()
     record = ModelRecord(
         model_id="candidate-1",
@@ -439,7 +456,7 @@ def test_meta_learner_rejects_mixed_instrument_or_timeframe_rows() -> None:
     rows, labels = _rows()
     rows[120] = replace(rows[120], instrument="GBP-USD")
     with pytest.raises(ValueError, match="share one instrument"):
-        MetaLearner().train(rows, labels, [True] * len(rows))
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
 
 
 def test_meta_learner_rejects_non_boolean_oof_flags() -> None:
@@ -454,4 +471,32 @@ def test_meta_learner_rejects_float_labels_even_when_numerically_binary() -> Non
     rows, labels = _rows()
     labels[0] = 1.0  # type: ignore[assignment]
     with pytest.raises(ValueError, match="binary integers"):
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=_oof_evidence(rows))
+
+
+def test_meta_learner_rejects_boolean_oof_claim_without_temporal_evidence() -> None:
+    rows, labels = _rows()
+    with pytest.raises(ValueError, match="boolean flags alone are not proof"):
         MetaLearner().train(rows, labels, [True] * len(rows))
+
+
+def test_meta_learner_rejects_oof_model_trained_after_decision_time() -> None:
+    rows, labels = _rows()
+    evidence = _oof_evidence(rows)
+    first = evidence[0]
+    future = rows[0].timestamp + timedelta(seconds=1)
+    evidence[0] = replace(
+        first,
+        trained_until={name: future for name in first.model_refs},
+    )
+    with pytest.raises(ValueError, match="future or same-time"):
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
+
+
+def test_meta_learner_rejects_oof_evidence_missing_a_base_model() -> None:
+    rows, labels = _rows()
+    evidence = _oof_evidence(rows)
+    first = evidence[0]
+    evidence[0] = replace(first, model_refs={"technical": "model:technical:v1"})
+    with pytest.raises(ValueError, match="cover every base prediction"):
+        MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
