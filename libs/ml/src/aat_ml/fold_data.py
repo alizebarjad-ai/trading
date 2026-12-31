@@ -122,9 +122,7 @@ def prepare_direction_fold_data(
         raise ValueError("fold prediction indices must be unique and strictly increasing")
     if fold.train_indices != tuple(range(fold.train_indices[0], fold.train_indices[-1] + 1)):
         raise ValueError("expanding-window training indices must be contiguous")
-    if fold.prediction_indices != tuple(
-        range(fold.prediction_indices[0], fold.prediction_indices[-1] + 1)
-    ):
+    if fold.prediction_indices != tuple(range(fold.prediction_indices[0], fold.prediction_indices[-1] + 1)):
         raise ValueError("OOF prediction indices must be contiguous")
     if fold.train_indices[0] != 0:
         raise ValueError("expanding-window training indices must start at the first labelled row")
