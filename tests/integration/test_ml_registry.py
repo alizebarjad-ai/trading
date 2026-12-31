@@ -372,6 +372,7 @@ def test_meta_learner_candidate_registry_roundtrip_stays_inactive(engine: Engine
             trained_until={
                 name: start + timedelta(hours=index * 2) - timedelta(days=30) for name in row.base_predictions
             },
+            prediction_as_of={name: start + timedelta(hours=index * 2) for name in row.base_predictions},
             prediction_generated_at={
                 name: start + timedelta(hours=index * 2) for name in row.base_predictions
             },
