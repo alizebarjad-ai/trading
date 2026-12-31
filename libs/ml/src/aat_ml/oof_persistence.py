@@ -309,9 +309,8 @@ def save_oof_prediction_batch(
     regime_prediction_matrix = _validated_feature_matrix(
         regime_prediction_features, field="regime_prediction_features", columns=len(REGIME_FEATURES)
     )
-    if (
-        len(direction_matrix) != len(prediction_timestamps)
-        or len(regime_prediction_matrix) != len(prediction_timestamps)
+    if len(direction_matrix) != len(prediction_timestamps) or len(regime_prediction_matrix) != len(
+        prediction_timestamps
     ):
         raise OOFPersistenceError("batch prediction feature rows do not match prediction timestamps")
 
@@ -403,7 +402,9 @@ def save_oof_prediction_batch(
                 .one()
             )
             existing_payload = existing["batch_payload"]
-            requested_content = {key: value for key, value in payload.items() if key != "prediction_generated_at"}
+            requested_content = {
+                key: value for key, value in payload.items() if key != "prediction_generated_at"
+            }
             existing_content = (
                 {key: value for key, value in existing_payload.items() if key != "prediction_generated_at"}
                 if isinstance(existing_payload, dict)
@@ -411,7 +412,9 @@ def save_oof_prediction_batch(
             )
             existing_digest = hashlib.sha256(_canonical_json(existing_payload).encode("utf-8")).hexdigest()
             if existing_content != requested_content or existing_digest != existing["batch_sha256"]:
-                raise OOFPersistenceError("immutable OOF prediction batch already exists with different inputs")
+                raise OOFPersistenceError(
+                    "immutable OOF prediction batch already exists with different inputs"
+                )
             batch_id = str(existing["batch_id"])
             stored_generated_at = existing["prediction_generated_at"]
             stored_digest = str(existing["batch_sha256"])
@@ -471,9 +474,10 @@ def load_oof_prediction_batch(
     if row is None:
         raise OOFPersistenceError("persisted OOF prediction input batch is missing")
     payload = row["batch_payload"]
-    if not isinstance(payload, dict) or hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest() != row[
-        "batch_sha256"
-    ]:
+    if (
+        not isinstance(payload, dict)
+        or hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest() != row["batch_sha256"]
+    ):
         raise OOFPersistenceError("persisted OOF prediction batch payload hash mismatch")
     expected = {
         "fold_id": fold_id,
