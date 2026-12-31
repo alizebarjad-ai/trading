@@ -33,6 +33,7 @@ class MetaMarketContext:
     """
 
     instrument: str
+    instrument_id: str
     asset_class: str
     timeframe: str
     volatility: float
@@ -67,8 +68,13 @@ def assemble_meta_feature_row(
     Regime prediction is P(bull) - P(bear); regime confidence is the maximum
     probability across the five supported regime classes.
     """
-    if not market.instrument.strip() or not market.asset_class.strip() or not market.timeframe.strip():
-        raise ValueError("instrument, asset_class and timeframe must be non-empty")
+    if (
+        not market.instrument.strip()
+        or not market.instrument_id.strip()
+        or not market.asset_class.strip()
+        or not market.timeframe.strip()
+    ):
+        raise ValueError("instrument, instrument_id, asset_class and timeframe must be non-empty")
 
     volatility = _finite_number(market.volatility, "volatility")
     liquidity = _finite_number(market.liquidity, "liquidity")
