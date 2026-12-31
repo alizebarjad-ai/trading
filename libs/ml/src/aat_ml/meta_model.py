@@ -396,6 +396,9 @@ class MetaLearner:
                 "calibration_end": calibration_last_ts.isoformat(),
                 "test_start": test_first.timestamp.isoformat() if test_first.timestamp else None,
             },
+            "training_data_start": rows[0].timestamp.isoformat() if rows[0].timestamp else None,
+            "training_data_end": train_last_ts.isoformat(),
+            "training_label_end": train_label_end.isoformat(),
             "oof_rows": sum(1 for flag in oof_flags if flag),
             "oof_required": self.config.require_oof,
         }
