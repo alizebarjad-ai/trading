@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `4b061932c38a173ae097b83df692c259cff52b7c`, inspected 2026-12-31. Includes merged PRs #34–#44, #63–#66, and Session & ADR integration.  
+**Snapshot:** main commit `8fa2906b277e082275aa60e9347b9ca2bebc978b`, inspected 2026-12-31. Includes merged PRs #34–#44 and #63–#76, plus Session & ADR integration.  
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -215,3 +215,21 @@ This is validation of provenance supplied by an existing data provider, not a pr
 The spread table now has nullable `source` and `version` fields. The read-only Forexer MT5 recorder writes `forexer_mt5_ticks` / version 1, and DataGateway exposes those fields with the spread observation. Existing rows are intentionally left NULL; their origin cannot be safely reconstructed from the old schema. This change only changes schema and future persistence metadata. It does not run the recorder, backfill history, or extract data.
 
 This closes one provenance gap for future Forexer spread observations, but it does not create a complete Market Context Provider. Liquidity still requires a genuine source observation with a defined unit and point-in-time lineage; tick volume or bar volume must not be relabeled as order-book liquidity. Commission and contract-cost conversion still need source/effective-window validation.
+
+
+## Drift monitoring hardening — merged PR #76 — 2026-12-31
+
+The deterministic drift utilities in `aat_strategy_lab.drift_detection` now
+fail closed when evidence is missing or undersized. Empty/undersized reference
+or current windows are marked `insufficient_data` with an inconclusive
+`drift_detected=null`, not reported as healthy/no drift. Non-numeric and
+non-finite observations are rejected; PSI configuration is validated; the
+two-sample KS distance uses an O(n log n) implementation; and reports retain
+missing feature windows explicitly.
+
+Unit tests cover empty and undersized samples, invalid values, constant
+distributions, shifted distributions and missing feature windows. This is a
+generic drift-monitoring primitive, not yet a production MetaLearner monitor:
+there is no automatic feature-window collection, model-performance feed,
+alerting or retraining proposal orchestration. No data was extracted, no
+model was trained or activated, and no backtest or deployment was run.
