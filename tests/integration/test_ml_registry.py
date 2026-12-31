@@ -24,8 +24,8 @@ from aat_ml.registry import (
     load_active_model,
     load_meta_learner_candidate,
     save_evaluation,
-    save_model,
     save_meta_learner_candidate,
+    save_model,
 )
 from aat_ml.train import train_symbol
 from alembic import command
