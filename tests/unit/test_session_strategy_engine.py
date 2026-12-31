@@ -10,7 +10,10 @@ from aat_strategy_lab.session_strategy_engine import (
 )
 
 
-def _history(as_of: datetime, overrides: dict[datetime, tuple[float, float, float, float]] | None = None) -> list[Bar]:
+def _history(
+    as_of: datetime,
+    overrides: dict[datetime, tuple[float, float, float, float]] | None = None,
+) -> list[Bar]:
     overrides = overrides or {}
     start = datetime(2025, 12, 20, tzinfo=UTC)
     rows: list[Bar] = []
