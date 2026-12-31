@@ -202,11 +202,11 @@ def assemble_persisted_meta_evidence(
     # Rebuild the meta row from the fold predictions, not the in-sample/current
     # Direction and Regime messages stored in the analysis snapshot.
     regime_payload = {
-        "regime": max(regime.predictions, key=regime.predictions.get),
+        "regime": max(regime.predictions, key=lambda name: regime.predictions[name]),
         "regime_probabilities": regime.predictions,
         "model_ref": regime.model_ref,
     }
-    direction_name = max(direction.predictions, key=direction.predictions.get)
+    direction_name = max(direction.predictions, key=lambda name: direction.predictions[name])
     direction_payload = {
         "direction": direction_name,
         "probability_up": direction.predictions["up"],
