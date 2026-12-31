@@ -4,9 +4,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import pytest
-
 from aat_ml.meta_labels import MetaLabelError, MetaOutcomePolicy, build_meta_outcome_label
+
+import pytest
 
 
 def test_long_label_uses_net_return_after_costs() -> None:
