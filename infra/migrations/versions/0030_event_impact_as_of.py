@@ -35,7 +35,7 @@ def downgrade() -> None:
           AND a.computed_at < b.computed_at
         """
     )
-     op.execute(
+    op.execute(
         """
         ALTER TABLE intel.event_impact_stats
         DROP CONSTRAINT event_impact_stats_pkey,
