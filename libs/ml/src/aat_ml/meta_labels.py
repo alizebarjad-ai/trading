@@ -170,6 +170,8 @@ def persist_meta_training_label(
         raise MetaLabelError("row_id must be a UUID") from exc
     if not source_data_version.strip():
         raise MetaLabelError("source_data_version must not be empty")
+    if not isinstance(outcome_refs, dict):
+        raise MetaLabelError("outcome_refs must be an object")
     entry = _finite_decimal(entry_price, "entry_price")
     exit_value = _finite_decimal(exit_price, "exit_price")
     with engine.connect() as conn:
@@ -210,8 +212,6 @@ def persist_meta_training_label(
             raise MetaLabelError("transaction cost reference was not known at decision time")
         if _finite_decimal(cost_ref.get("value"), "cost.value") != outcome.cost_return:
             raise MetaLabelError("transaction cost reference does not match cost_return")
-    if not isinstance(outcome_refs, dict):
-        raise MetaLabelError("outcome_refs must be an object")
     params = {
         "row_id": canonical_row_id,
         "policy_name": policy.name,
