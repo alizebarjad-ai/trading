@@ -184,13 +184,19 @@ def validate_meta_source_refs(
         ref = source_refs.get(key)
         if not isinstance(ref, dict):
             raise MetaTrainingDataError(f"{key} source reference must be an object")
-        required = ("source", "observation_id", "venue", "instrument_id", "unit", "value",
-                    "observed_at", "received_at")
+        required = (
+            "source",
+            "observation_id",
+            "venue",
+            "instrument_id",
+            "unit",
+            "value",
+            "observed_at",
+            "received_at",
+        )
         missing = [field for field in required if field not in ref or ref[field] is None]
         if missing:
-            raise MetaTrainingDataError(
-                f"{key} source reference is missing: " + ", ".join(missing)
-            )
+            raise MetaTrainingDataError(f"{key} source reference is missing: " + ", ".join(missing))
         for field in ("source", "observation_id", "venue", "instrument_id", "unit"):
             if not isinstance(ref[field], str) or not ref[field].strip():
                 raise MetaTrainingDataError(f"{key}.{field} must be a non-empty string")
