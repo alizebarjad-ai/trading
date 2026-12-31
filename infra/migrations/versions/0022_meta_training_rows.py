@@ -16,7 +16,7 @@ STATEMENTS = [
     """
     CREATE TABLE ml.meta_training_rows (
       row_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-      graph_run_id UUID NOT NULL,
+      graph_run_id UUID NOT NULL REFERENCES intel.graph_runs(graph_run_id),
       instrument_id UUID NOT NULL REFERENCES market_data.instruments(instrument_id),
       instrument TEXT NOT NULL,
       asset_class TEXT NOT NULL,
