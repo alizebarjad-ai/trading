@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aat_data.canonical import Bar, to_utc
 
@@ -28,6 +29,9 @@ class PriceActionConfig:
     max_zones: int = 10
     zone_lookback: int = 120
     zone_merge_tolerance_atr: float = 0.25
+    session_timezone: str = "UTC"
+    asia_start_hour: int = 0
+    asia_end_hour: int = 8
 
     def __post_init__(self) -> None:
         if self.swing_left < 1 or self.swing_right < 1:
@@ -38,6 +42,12 @@ class PriceActionConfig:
             raise ValueError("zone merge tolerance must be finite and non-negative")
         if not math.isfinite(self.equal_level_tolerance_bps) or self.equal_level_tolerance_bps < 0:
             raise ValueError("equal-level tolerance must be finite and non-negative")
+        if not 0 <= self.asia_start_hour < self.asia_end_hour <= 24:
+            raise ValueError("Asia session hours must satisfy 0 <= start < end <= 24")
+        try:
+            ZoneInfo(self.session_timezone)
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("session_timezone must be a valid IANA timezone") from exc
         if not math.isfinite(self.displacement_atr_multiple) or self.displacement_atr_multiple <= 0:
             raise ValueError("displacement multiple must be finite and positive")
 
@@ -632,6 +642,93 @@ def _order_blocks(
     return candidates[-config.max_zones :]
 
 
+def _key_liquidity_levels(
+    bars: Sequence[Bar], config: PriceActionConfig
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Build prior completed day/week and completed Asia-session levels.
+
+    Calendar boundaries are explicit and timezone-aware. Asia levels are only
+    published after the configured session has ended.
+    """
+    if not bars:
+        return {}, []
+    zone = ZoneInfo(config.session_timezone)
+    local_bars = [(bar, to_utc(bar.ts).astimezone(zone)) for bar in bars]
+    current_local = local_bars[-1][1]
+    current_date = current_local.date()
+    current_week = current_local.isocalendar()[:2]
+    by_day: dict[Any, list[Bar]] = {}
+    by_week: dict[tuple[int, int], list[Bar]] = {}
+    asia_by_day: dict[Any, list[Bar]] = {}
+    for bar, local_ts in local_bars:
+        by_day.setdefault(local_ts.date(), []).append(bar)
+        iso = local_ts.isocalendar()
+        by_week.setdefault((iso.year, iso.week), []).append(bar)
+        if config.asia_start_hour < local_ts.hour + local_ts.minute / 60 <= config.asia_end_hour:
+            asia_by_day.setdefault(local_ts.date(), []).append(bar)
+
+    def range_payload(selected: list[Bar] | None, period: str) -> dict[str, Any] | None:
+        if not selected:
+            return None
+        high_bar = max(selected, key=lambda item: float(item.high))
+        low_bar = min(selected, key=lambda item: float(item.low))
+        return {
+            "period": period,
+            "high": float(high_bar.high),
+            "low": float(low_bar.low),
+            "high_at": to_utc(high_bar.ts).isoformat(),
+            "low_at": to_utc(low_bar.ts).isoformat(),
+        }
+
+    prior_days = [day for day in by_day if day < current_date]
+    prior_weeks = [week for week in by_week if week < current_week]
+    previous_day = range_payload(by_day[max(prior_days)] if prior_days else None, str(max(prior_days)) if prior_days else "")
+    previous_week = range_payload(by_week[max(prior_weeks)] if prior_weeks else None, f"{max(prior_weeks)[0]}-W{max(prior_weeks)[1]:02d}" if prior_weeks else "")
+
+    asia_dates = [
+        day
+        for day, session_bars in asia_by_day.items()
+        if day < current_date or (day == current_date and current_local.hour >= config.asia_end_hour)
+    ]
+    asia_date = max(asia_dates) if asia_dates else None
+    asia = range_payload(asia_by_day.get(asia_date) if asia_date is not None else None, str(asia_date) if asia_date else "")
+    levels = {
+        "timezone": config.session_timezone,
+        "previous_day": previous_day,
+        "previous_week": previous_week,
+        "asia_session": {
+            **asia,
+            "session_date": str(asia_date),
+            "start_hour": config.asia_start_hour,
+            "end_hour": config.asia_end_hour,
+            "completed": True,
+        } if asia is not None else None,
+    }
+
+    current = bars[-1]
+    high, low, close = float(current.high), float(current.low), float(current.close)
+    sweeps: list[dict[str, Any]] = []
+    for group_name, group in levels.items():
+        if not isinstance(group, dict) or "high" not in group or "low" not in group:
+            continue
+        for side, level, direction in (
+            ("high", float(group["high"]), "buy_side_liquidity_sweep"),
+            ("low", float(group["low"]), "sell_side_liquidity_sweep"),
+        ):
+            swept = high > level and close < level if side == "high" else low < level and close > level
+            if swept:
+                sweeps.append(
+                    {
+                        "type": direction,
+                        "level": level,
+                        "level_source": group_name,
+                        "at": to_utc(current.ts).isoformat(),
+                        "reclaimed": True,
+                    }
+                )
+    return levels, sweeps
+
+
 def analyze_price_action(
     bars: Sequence[Bar], *, as_of: datetime, config: PriceActionConfig | None = None
 ) -> dict[str, Any]:
@@ -649,6 +746,8 @@ def analyze_price_action(
     order_blocks = _order_blocks(visible, cfg, swings)
     supply_demand_zones = _supply_demand_zones(visible, swings, cfg, cfg.atr_period, atr)
     candle_patterns, candle_metrics = _candle_patterns(visible, atr)
+    liquidity_levels, key_level_sweeps = _key_liquidity_levels(visible, cfg)
+    liquidity_sweeps = _liquidity_sweeps(visible, cfg.liquidity_lookback, atr) + key_level_sweeps
     return {
         "schema_version": PRICE_ACTION_SCHEMA_VERSION,
         "as_of": to_utc(as_of).isoformat(),
@@ -657,7 +756,8 @@ def analyze_price_action(
         "last_bar_at": to_utc(visible[-1].ts).isoformat(),
         "structure": structure,
         "latest_break": latest_break,
-        "liquidity_sweeps": _liquidity_sweeps(visible, cfg.liquidity_lookback, atr),
+        "liquidity_sweeps": liquidity_sweeps,
+        "liquidity_levels": liquidity_levels,
         "equal_levels": _equal_levels(swings, cfg.equal_level_tolerance_bps),
         "fair_value_gaps": _fair_value_gaps(visible, cfg.max_zones, atr),
         "order_block": order_block,
