@@ -118,38 +118,90 @@ def build_meta_outcome_label(
     return MetaOutcomeLabel(gross, cost, net, label, True, exit_at)
 
 
+def _reference_timestamp(ref: dict[str, Any], key: str, field: str) -> datetime:
+    value = ref.get(field)
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise MetaLabelError(f"{key}.{field} must be an ISO-8601 timestamp") from exc
+    if not isinstance(value, datetime):
+        raise MetaLabelError(f"{key}.{field} must be a datetime")
+    _aware(value, f"{key}.{field}")
+    return value
+
+
+def _validate_reference_scope(
+    ref: dict[str, Any],
+    *,
+    key: str,
+    instrument_id: str,
+    venue: str,
+    expected_unit: str,
+) -> None:
+    required = ("source", "observation_id", "instrument_id", "venue", "unit")
+    if any(not isinstance(ref.get(field), str) or not ref[field].strip() for field in required):
+        raise MetaLabelError(f"{key} outcome reference scope is incomplete")
+    if ref["instrument_id"] != instrument_id or ref["venue"].strip().lower() != venue.strip().lower():
+        raise MetaLabelError(f"{key} outcome reference instrument or venue does not match the training row")
+    if ref["unit"] != expected_unit:
+        raise MetaLabelError(f"{key} outcome reference unit must be {expected_unit}")
+
+
 def _validate_price_ref(
     refs: dict[str, Any],
     *,
     key: str,
     expected_value: Decimal,
-    observed_not_after: datetime,
+    expected_observation_at: datetime,
+    instrument_id: str,
+    venue: str,
 ) -> None:
     ref = refs.get(key)
     if not isinstance(ref, dict):
         raise MetaLabelError(f"{key} outcome reference must be an object")
-    required = ("source", "observation_id", "unit", "value", "observed_at", "received_at")
-    if any(not ref.get(field) for field in required):
-        raise MetaLabelError(f"{key} outcome reference is incomplete")
-    if not all(
-        isinstance(ref[field], str) and ref[field].strip() for field in ("source", "observation_id", "unit")
-    ):
-        raise MetaLabelError(f"{key} source, observation_id and unit must be non-empty strings")
-    observed_at = ref["observed_at"]
-    received_at = ref["received_at"]
-    if isinstance(observed_at, str):
-        observed_at = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
-    if isinstance(received_at, str):
-        received_at = datetime.fromisoformat(received_at.replace("Z", "+00:00"))
-    if not isinstance(observed_at, datetime) or not isinstance(received_at, datetime):
-        raise MetaLabelError(f"{key} reference timestamps must be datetimes")
-    _aware(observed_at, f"{key}.observed_at")
-    _aware(received_at, f"{key}.received_at")
-    if observed_at > received_at or received_at > observed_not_after:
-        raise MetaLabelError(f"{key} outcome reference was not available at its observation time")
+    _validate_reference_scope(
+        ref,
+        key=key,
+        instrument_id=instrument_id,
+        venue=venue,
+        expected_unit="instrument_price",
+    )
+    if "value" not in ref or ref["value"] is None:
+        raise MetaLabelError(f"{key} outcome reference value is missing")
+    observed_at = _reference_timestamp(ref, key, "observed_at")
+    received_at = _reference_timestamp(ref, key, "received_at")
+    _aware(expected_observation_at, f"{key}.expected_observation_at")
+    if observed_at != expected_observation_at or observed_at > received_at or received_at > expected_observation_at:
+        raise MetaLabelError(f"{key} price reference is stale or was not available at its observation time")
     ref_value = _finite_decimal(ref["value"], f"{key}.value")
     if ref_value != expected_value:
         raise MetaLabelError(f"{key} reference value does not match the observed price")
+
+
+def _validate_cost_ref(
+    ref: dict[str, Any],
+    *,
+    instrument_id: str,
+    venue: str,
+    expected_value: Decimal,
+    as_of: datetime,
+) -> None:
+    _validate_reference_scope(
+        ref,
+        key="cost",
+        instrument_id=instrument_id,
+        venue=venue,
+        expected_unit="fractional_return",
+    )
+    if "value" not in ref or ref["value"] is None:
+        raise MetaLabelError("cost reference must include its numeric value")
+    observed_at = _reference_timestamp(ref, "cost", "observed_at")
+    received_at = _reference_timestamp(ref, "cost", "received_at")
+    if observed_at > received_at or received_at > as_of:
+        raise MetaLabelError("transaction cost reference was not known at decision time")
+    if _finite_decimal(ref["value"], "cost.value") != expected_value:
+        raise MetaLabelError("transaction cost reference does not match cost_return")
 
 
 def persist_meta_training_label(
@@ -178,13 +230,26 @@ def persist_meta_training_label(
     entry = _finite_decimal(entry_price, "entry_price")
     exit_value = _finite_decimal(exit_price, "exit_price")
     with engine.connect() as conn:
-        row = conn.execute(
-            text("SELECT as_of FROM ml.meta_training_rows WHERE row_id = :row_id"),
-            {"row_id": canonical_row_id},
-        ).first()
+        row = (
+            conn.execute(
+                text(
+                    """
+                    SELECT r.as_of, r.instrument_id, lower(i.venue) AS venue
+                    FROM ml.meta_training_rows AS r
+                    JOIN market_data.instruments AS i ON i.instrument_id = r.instrument_id
+                    WHERE r.row_id = :row_id
+                    """
+                ),
+                {"row_id": canonical_row_id},
+            )
+            .mappings()
+            .first()
+        )
     if row is None:
-        raise MetaLabelError("unknown MetaLearner training row")
-    as_of = row[0]
+        raise MetaLabelError("unknown MetaLearner training row or unresolved instrument venue")
+    as_of = row["as_of"]
+    instrument_id = str(row["instrument_id"])
+    venue = str(row["venue"])
     outcome = build_meta_outcome_label(
         policy=policy,
         as_of=as_of,
@@ -195,29 +260,36 @@ def persist_meta_training_label(
         side=side,
         cost_return=cost_return,
     )
-    _validate_price_ref(outcome_refs, key="entry", expected_value=entry, observed_not_after=entry_at)
-    _validate_price_ref(outcome_refs, key="exit", expected_value=exit_value, observed_not_after=exit_at)
+    _validate_price_ref(
+        outcome_refs,
+        key="entry",
+        expected_value=entry,
+        expected_observation_at=entry_at,
+        instrument_id=instrument_id,
+        venue=venue,
+    )
+    _validate_price_ref(
+        outcome_refs,
+        key="exit",
+        expected_value=exit_value,
+        expected_observation_at=exit_at,
+        instrument_id=instrument_id,
+        venue=venue,
+    )
     if cost_return is not None:
         cost_ref = outcome_refs.get("cost")
-        if not isinstance(cost_ref, dict) or not cost_ref.get("source") or not cost_ref.get("observation_id"):
+        if not isinstance(cost_ref, dict):
             raise MetaLabelError("fee-adjusted label requires a provenance reference for transaction costs")
-        cost_observed = cost_ref.get("observed_at")
-        cost_received = cost_ref.get("received_at")
-        if isinstance(cost_observed, str):
-            cost_observed = datetime.fromisoformat(cost_observed.replace("Z", "+00:00"))
-        if isinstance(cost_received, str):
-            cost_received = datetime.fromisoformat(cost_received.replace("Z", "+00:00"))
-        if not isinstance(cost_observed, datetime) or not isinstance(cost_received, datetime):
-            raise MetaLabelError("cost reference requires observed_at and received_at timestamps")
-        _aware(cost_observed, "cost.observed_at")
-        _aware(cost_received, "cost.received_at")
-        if cost_observed > cost_received or cost_received > as_of:
-            raise MetaLabelError("transaction cost reference was not known at decision time")
-        cost_value = cost_ref.get("value")
-        if cost_value is None:
-            raise MetaLabelError("cost reference must include its numeric value")
-        if _finite_decimal(cost_value, "cost.value") != outcome.cost_return:
-            raise MetaLabelError("transaction cost reference does not match cost_return")
+        assert outcome.cost_return is not None
+        _validate_cost_ref(
+            cost_ref,
+            instrument_id=instrument_id,
+            venue=venue,
+            expected_value=outcome.cost_return,
+            as_of=as_of,
+        )
+    elif "cost" in outcome_refs:
+        raise MetaLabelError("cost reference cannot be supplied when transaction costs are unknown")
     params = {
         "row_id": canonical_row_id,
         "policy_name": policy.name,
