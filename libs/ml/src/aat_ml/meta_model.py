@@ -64,6 +64,7 @@ class OOFRowEvidence:
     fold_id: str
     source_run_id: str
     model_refs: dict[str, str]
+    model_artifact_sha256: dict[str, str]
     trained_until: dict[str, datetime]
     prediction_generated_at: dict[str, datetime]
 
@@ -183,6 +184,7 @@ class MetaLearner:
                 prediction_names = set(row.base_predictions)
                 if (
                     set(evidence.model_refs) != prediction_names
+                    or set(evidence.model_artifact_sha256) != prediction_names
                     or set(evidence.trained_until) != prediction_names
                     or set(evidence.prediction_generated_at) != prediction_names
                 ):
@@ -191,6 +193,13 @@ class MetaLearner:
                     model_ref = evidence.model_refs[name]
                     if not isinstance(model_ref, str) or not model_ref.strip():
                         raise ValueError(f"row {index} OOF model_ref for {name} is empty")
+                    artifact_sha256 = evidence.model_artifact_sha256[name]
+                    if (
+                        not isinstance(artifact_sha256, str)
+                        or len(artifact_sha256) != 64
+                        or any(char not in "0123456789abcdef" for char in artifact_sha256)
+                    ):
+                        raise ValueError(f"row {index} OOF artifact hash for {name} must be lowercase SHA-256")
                     trained_until = evidence.trained_until[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
