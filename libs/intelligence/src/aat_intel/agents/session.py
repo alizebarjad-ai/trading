@@ -5,7 +5,7 @@ from __future__ import annotations
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef
 from aat_data.sessions import SessionConfig, analyze_sessions
-from aat_strategy_lab.session_strategy_engine import analyze_session_strategies
+from aat_data.session_patterns import analyze_session_strategies
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
 
