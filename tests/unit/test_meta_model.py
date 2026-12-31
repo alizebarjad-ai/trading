@@ -500,6 +500,34 @@ def test_meta_learner_rejects_oof_model_trained_after_decision_time() -> None:
         MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
 
 
+
+def test_meta_learner_accepts_retrospective_oof_generation_with_historical_as_of() -> None:
+    rows, _ = _rows(2)
+    evidence = _oof_evidence(rows)
+    first = evidence[0]
+    generated_later = rows[0].timestamp + timedelta(days=365)
+    evidence[0] = replace(
+        first,
+        prediction_generated_at={name: generated_later for name in first.model_refs},
+    )
+
+    MetaLearner().validate_oof(rows, [True] * len(rows), evidence)
+
+
+def test_meta_learner_rejects_oof_prediction_for_a_different_decision_timestamp() -> None:
+    rows, _ = _rows(2)
+    evidence = _oof_evidence(rows)
+    first = evidence[0]
+    wrong_as_of = rows[0].timestamp - timedelta(seconds=1)
+    evidence[0] = replace(
+        first,
+        prediction_as_of={name: wrong_as_of for name in first.model_refs},
+    )
+
+    with pytest.raises(ValueError, match="not generated for the decision timestamp"):
+        MetaLearner().validate_oof(rows, [True] * len(rows), evidence)
+
+
 def test_meta_learner_rejects_missing_or_malformed_oof_artifact_hash() -> None:
     rows, labels = _rows()
     evidence = _oof_evidence(rows)
