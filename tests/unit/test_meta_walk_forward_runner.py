@@ -4,10 +4,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from aat_ml import meta_walk_forward_runner as runner
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 from aat_ml.meta_training_dataset import TrustedMetaTrainingDataset
 from aat_ml.meta_walk_forward import MetaWalkForwardFold, MetaWalkForwardPlan
-from aat_ml import meta_walk_forward_runner as runner
 
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
