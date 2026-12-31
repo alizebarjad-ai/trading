@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef
+from aat_data.session_patterns import analyze_session_strategies
 from aat_data.sessions import SessionConfig, analyze_sessions
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "1.1.0"
 MIN_BARS = 24
 LOOKBACK_BARS = 520
 
@@ -50,6 +51,24 @@ class SessionAgent:
                 reason=f"session analysis unavailable: {exc}",
                 horizon="intraday",
             )
+        strategy_candidates: dict[str, object] = {
+            "available": False,
+            "reason": "session pattern evaluation is intraday-only",
+            "signals": [],
+        }
+        if ctx.timeframe != "1d":
+            try:
+                candidate_payload = analyze_session_strategies(bars, as_of=ctx.as_of)
+                strategy_candidates = {
+                    "available": True,
+                    **candidate_payload,
+                }
+            except (TypeError, ValueError) as exc:
+                strategy_candidates = {
+                    "available": False,
+                    "reason": f"session pattern evaluation unavailable: {exc}",
+                    "signals": [],
+                }
         adr_samples = int(payload["adr_samples"])
         session_count = len(payload["active_sessions"])
         confidence = min(0.95, 0.4 + min(adr_samples, 14) * 0.025 + min(session_count, 3) * 0.05)
@@ -71,10 +90,11 @@ class SessionAgent:
             horizon="intraday" if ctx.timeframe != "1d" else "days",
             payload={
                 **payload,
+                "strategy_candidates": strategy_candidates,
                 "directional_vote_input": False,
                 "confidence_semantics": "feature_completeness_only",
             },
             evidence=evidence,
             rationale=f"active_sessions={','.join(payload['active_sessions']) or 'none'}; adr_samples={adr_samples}",
-            model_ref="session_engine:1.0.0",
+            model_ref="session_engine:1.1.0",
         )

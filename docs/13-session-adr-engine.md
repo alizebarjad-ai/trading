@@ -2,7 +2,7 @@
 
 ## Purpose and boundary
 
-The Session & ADR Engine produces time-zone-aware session context from canonical closed bars. It is an analytical feature source for the Session Agent, not a directional strategy, trade signal, risk decision, or execution authority.
+The Session & ADR Engine produces time-zone-aware session context and non-authoritative setup candidates from canonical closed bars. It is an analytical feature source for the Session Agent, not a risk decision or execution authority.
 
 ## Market windows
 
@@ -39,6 +39,19 @@ The Forex trading day rolls at 17:00 America/New_York. The engine assigns each c
 
 SessionAgent is an independent LangGraph node. Its payload is attached to the chief summary as market context, but is explicitly excluded from the directional vote. Confidence describes feature coverage only, not the probability of a profitable trade.
 
+## Independent session pattern features
+
+The data layer now exposes a separate, deterministic pattern evaluator for:
+
+- Asia range breakout after the Tokyo range is complete, filtered by the actual completed-day ADR.
+- Liquidity sweep and close reclaim against completed Asia or prior-day levels.
+- London momentum expansion while ADR capacity remains.
+- New York continuation or reversal against the London range observed strictly before the signal bar.
+
+The evaluator uses the same IANA-timezone session definitions and 17:00 New York Forex-day rollover as the session context engine. It returns research candidates with reference levels, ATR-based stop/target distances, ADR consumption and explicit provenance. It does not produce directional probabilities, order intents, risk approvals or execution authority.
+
+SessionAgent exposes these candidates in a separate payload field. They remain excluded from the directional vote. The engine is not wired into the deferred backtest adapter and no strategy performance claim is made.
+
 ## Deliberate limitations
 
-This phase does not create Asia breakout, London momentum, New York continuation or reversal signals. It does not modify the backtest engine or run any backtests. Instrument-specific session conventions, holiday calendars, futures sessions and volume-profile analysis remain future extensions.
+Instrument-specific parameter profiles, holiday calendars, futures sessions, volume-profile analysis and the later backtest-adapter integration remain future work. No backtest or paper-trading run is part of this phase.
