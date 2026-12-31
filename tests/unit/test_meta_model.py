@@ -41,7 +41,6 @@ def _rows(n: int = 250) -> tuple[list[MetaFeatureRow], list[int]]:
     return rows, labels
 
 
-
 def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
     evidence: list[OOFRowEvidence] = []
     for index, row in enumerate(rows):
@@ -57,6 +56,7 @@ def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
             )
         )
     return evidence
+
 
 def test_meta_learner_uses_chronological_calibration_and_untouched_test() -> None:
     rows, labels = _rows()
