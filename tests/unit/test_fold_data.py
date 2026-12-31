@@ -11,11 +11,11 @@ from aat_ml.fold_data import prepare_direction_fold_data, prepare_regime_fold_da
 from aat_ml.oof import build_walk_forward_folds
 
 
-def _bars(*, offset_days: int = 0) -> list[Bar]:
+def _bars(*, offset_days: int = 0, count: int = 100) -> list[Bar]:
     start = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=offset_days)
     rows: list[Bar] = []
     price = 100.0
-    for index in range(100):
+    for index in range(count):
         price *= 1.0 + (0.0015 if index % 3 else -0.001)
         close = Decimal(str(round(price, 6)))
         rows.append(
@@ -41,6 +41,7 @@ def _first_fold(bars: list[Bar]):
         n_splits=2,
         min_train_size=5,
         initial_train_size=10,
+        embargo_rows=2,
     )
     return plan.folds[0]
 
