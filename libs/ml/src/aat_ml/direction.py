@@ -425,7 +425,7 @@ def train_direction_fold_model(
         "classes_present": present,
         "oof_fold": metadata,
     }
-    model_ref = f"lgbm:multiclass:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}
+    model_ref = f"lgbm:multiclass:oof-fold:v1:{prepared.fold_id}:{prepared.data_version}"
     params: dict[str, Any] = {
         "model": "lightgbm.LGBMClassifier" if len(present) > 1 else "constant",
         "objective": "multiclass",
