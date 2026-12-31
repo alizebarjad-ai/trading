@@ -81,9 +81,12 @@ def test_news_and_macro_alone_never_create_directional_hypotheses() -> None:
         _message(AgentName.MACRO, {"regime_bias": "risk_on"}),
         _message(AgentName.NEWS, {"events": [{"sentiment": 1.0}]}),
     ]
-    assert generate_agent_hypotheses(
-        messages, instrument="BTC-USD", asset_class="crypto", timeframe="1h", decision_as_of=AS_OF
-    ) == []
+    assert (
+        generate_agent_hypotheses(
+            messages, instrument="BTC-USD", asset_class="crypto", timeframe="1h", decision_as_of=AS_OF
+        )
+        == []
+    )
 
 
 def test_price_action_requires_independent_directional_corroboration() -> None:
