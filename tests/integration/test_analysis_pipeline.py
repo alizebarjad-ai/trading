@@ -26,6 +26,7 @@ from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
 from aat_intel.service import analyze, resolve_instrument
+from aat_ml.meta_training_data import load_persisted_meta_agent_messages
 from aat_ml.registry import activate_model
 from aat_ml.train import train_symbol
 from alembic import command
@@ -240,7 +241,7 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
         ).one()
         agent_rows = conn.execute(
             text(
-                "SELECT agent, status, latency_ms FROM intel.agent_runs "
+                "SELECT agent, status, latency_ms, message_envelope FROM intel.agent_runs "
                 "WHERE graph_run_id = :id ORDER BY agent"
             ),
             {"id": report.graph_run_id},
@@ -269,6 +270,27 @@ def test_run_is_persisted_and_checkpointed_in_postgres(engine: Engine, seeded: d
     ]
     # Latency is recorded for every agent run.
     assert all(r.latency_ms is not None and r.latency_ms >= 0 for r in agent_rows)
+    assert all(r.message_envelope is not None for r in agent_rows)
+    technical_envelope = next(r.message_envelope for r in agent_rows if r.agent == AgentName.TECHNICAL.value)
+    assert technical_envelope["confidence"] == report.messages[AgentName.TECHNICAL.value].confidence
+    assert technical_envelope["horizon"] == report.messages[AgentName.TECHNICAL.value].horizon
+    assert "evidence" in technical_envelope and "agent_version" in technical_envelope
+    restored = load_persisted_meta_agent_messages(
+        engine,
+        graph_run_id=report.graph_run_id,
+        instrument_id=seeded["EUR-USD"],
+        timeframe=TF,
+        as_of=report.as_of,
+    )
+    assert [message.agent.value for message in restored] == [
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
+    ]
+    assert all(
+        message.model_dump(mode="json") == report.messages[message.agent.value].model_dump(mode="json")
+        for message in restored
+    )
     assert report.latencies[AgentName.TECHNICAL.value] >= 0
     # one checkpoint per super-step: freshness gate, fan-out, chief -> at least 3
     assert checkpoints >= 3

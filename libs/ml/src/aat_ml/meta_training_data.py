@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage
 from sqlalchemy import Engine, text
 
@@ -52,6 +53,94 @@ def _json_value(value: Any) -> Any:
 
 def _canonical_json(value: Any) -> str:
     return json.dumps(_json_value(value), sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def load_persisted_meta_agent_messages(
+    engine: Engine,
+    *,
+    graph_run_id: str,
+    instrument_id: str,
+    timeframe: str,
+    as_of: datetime,
+) -> list[AgentMessage]:
+    """Load complete, successful, point-in-time base-agent envelopes for one graph run.
+
+    Legacy intel.agent_runs rows have no complete envelope and are deliberately
+    excluded. The query requires an exact graph/instrument/timeframe/timestamp
+    match and never reconstructs missing fields from partial columns.
+    """
+    required = (
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
+    )
+    try:
+        UUID(graph_run_id)
+        UUID(instrument_id)
+    except ValueError as exc:
+        raise MetaTrainingDataError("graph_run_id and instrument_id must be UUIDs") from exc
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise MetaTrainingDataError("as_of must be timezone-aware")
+
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    """
+                    SELECT a.agent, a.message_envelope
+                    FROM intel.agent_runs AS a
+                    JOIN intel.graph_runs AS g ON g.graph_run_id = a.graph_run_id
+                    WHERE a.graph_run_id = :graph_run_id
+                      AND g.instrument_id = :instrument_id
+                      AND g.timeframe = :timeframe
+                      AND g.as_of = :as_of
+                      AND g.status = 'ok'
+                      AND a.as_of = :as_of
+                      AND a.status = 'ok'
+                      AND a.agent IN (:technical, :regime, :direction)
+                    ORDER BY a.agent
+                    """
+                ),
+                {
+                    "graph_run_id": graph_run_id,
+                    "instrument_id": instrument_id,
+                    "timeframe": timeframe,
+                    "as_of": as_of,
+                    "technical": required[0],
+                    "regime": required[1],
+                    "direction": required[2],
+                },
+            )
+            .mappings()
+            .all()
+        )
+
+    by_agent: dict[str, AgentMessage] = {}
+    for row in rows:
+        agent_name = str(row["agent"])
+        envelope = row["message_envelope"]
+        if envelope is None:
+            continue
+        if agent_name in by_agent:
+            raise MetaTrainingDataError(f"duplicate persisted message for {agent_name}")
+        try:
+            message = AgentMessage.model_validate(envelope)
+        except Exception as exc:
+            raise MetaTrainingDataError(f"invalid persisted AgentMessage envelope for {agent_name}") from exc
+        if message.agent.value != agent_name:
+            raise MetaTrainingDataError("persisted AgentMessage agent does not match its database row")
+        if message.graph_run_id != UUID(graph_run_id) or message.as_of != as_of:
+            raise MetaTrainingDataError("persisted AgentMessage does not match requested graph snapshot")
+        if message.status is not AgentStatus.OK:
+            raise MetaTrainingDataError("persisted base-agent message is not successful")
+        by_agent[agent_name] = message
+
+    missing = [name for name in required if name not in by_agent]
+    if missing:
+        raise MetaTrainingDataError(
+            "complete point-in-time AgentMessage envelopes unavailable for: " + ", ".join(missing)
+        )
+    return [by_agent[name] for name in required]
 
 
 def persist_meta_training_snapshot(
