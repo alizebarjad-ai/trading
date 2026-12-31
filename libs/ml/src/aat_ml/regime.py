@@ -121,7 +121,7 @@ def train_regime_hmm(bars: list[Bar], *, n_states: int = N_STATES, seed: int = S
         "means_vol": {str(s): round(float(means_vol[s]), 8) for s in range(n_states)},
     }
     return TrainedRegime(
-        model_bytes=artifact,
+        model_bytes=pickle.dumps(artifact),
         model_ref=model_ref,
         params=params,
         n_obs=len(df),
@@ -319,7 +319,7 @@ def train_regime_fold_model(
         "data_version": prepared.data_version,
     }
     return TrainedRegimeFold(
-        model_bytes=pickle.dumps(artifact),
+        model_bytes=artifact,
         model_ref=model_ref,
         params=params,
         fold_id=prepared.fold_id,
