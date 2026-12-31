@@ -4,6 +4,7 @@ The assembler is deliberately pure: it consumes persisted AgentMessage contracts
 and explicit market-cost observations. It never fetches data, invokes agents,
 trains models, or places orders.
 """
+
 from __future__ import annotations
 
 import math
