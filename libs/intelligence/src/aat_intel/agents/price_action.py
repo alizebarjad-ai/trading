@@ -27,6 +27,8 @@ class PriceActionAgent:
                 reason="no data source",
                 horizon="intraday",
             )
+        gateway = ctx.gateway
+        assert gateway is not None
         bars = load_bars(ctx)
         if len(bars) < MIN_BARS:
             return degraded_message(
@@ -59,7 +61,7 @@ class PriceActionAgent:
             }
             if timeframe is None:
                 return unavailable
-            timeframe_bars = load_bars_for(ctx.gateway, str(ctx.instrument_id), timeframe, ctx.as_of)
+            timeframe_bars = load_bars_for(gateway, str(ctx.instrument_id), timeframe, ctx.as_of)
             if len(timeframe_bars) < MIN_BARS:
                 unavailable["reason"] = f"insufficient closed bars: {len(timeframe_bars)} (need {MIN_BARS})"
                 return unavailable
