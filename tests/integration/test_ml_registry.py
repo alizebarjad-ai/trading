@@ -81,12 +81,12 @@ def engine() -> Iterator[Engine]:
     eng = make_engine(TEST_DB_URL)
     with eng.begin() as conn:
         conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
-        conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
         conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
         conn.execute(text("DELETE FROM ml.evaluations"))
         conn.execute(text("DELETE FROM ml.models"))
     yield eng
     with eng.begin() as conn:
+        conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
         conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
         conn.execute(text("DELETE FROM ml.evaluations"))
         conn.execute(text("DELETE FROM ml.models"))
@@ -1090,6 +1090,7 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
     finally:
         with engine.begin() as conn:
             if row_id is not None:
+                conn.execute(text("TRUNCATE TABLE ml.meta_training_labels"))
                 conn.execute(text("DELETE FROM ml.oof_predictions WHERE row_id = :id"), {"id": row_id})
                 conn.execute(text("DELETE FROM ml.meta_training_rows WHERE row_id = :id"), {"id": row_id})
             conn.execute(text("TRUNCATE TABLE ml.oof_prediction_batches"))
