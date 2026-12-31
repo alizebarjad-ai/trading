@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from aat_ml import meta_training_dataset
 from aat_ml.meta_labels import MetaOutcomePolicy
 from aat_ml.meta_model import MetaFeatureRow, OOFRowEvidence
 
@@ -81,7 +80,9 @@ def _record(**overrides: object) -> dict[str, object]:
 
 
 def test_persisted_label_is_recomputed_and_source_refs_are_revalidated() -> None:
-    outcome = meta_training_dataset._validate_persisted_label(
+    from aat_ml.meta_training_dataset import _validate_persisted_label
+
+    outcome = _validate_persisted_label(
         _record(),
         policy=POLICY,
         as_of=AS_OF,
@@ -107,8 +108,10 @@ def test_persisted_label_rejects_policy_outcome_or_provenance_tampering(
     overrides: dict[str, object],
     match: str,
 ) -> None:
-    with pytest.raises(meta_training_dataset.MetaTrainingDatasetError, match=match):
-        meta_training_dataset._validate_persisted_label(
+    from aat_ml.meta_training_dataset import MetaTrainingDatasetError, _validate_persisted_label
+
+    with pytest.raises(MetaTrainingDatasetError, match=match):
+        _validate_persisted_label(
             _record(**overrides),
             policy=POLICY,
             as_of=AS_OF,
@@ -165,7 +168,9 @@ def test_dataset_loader_returns_only_trusted_ordered_examples(monkeypatch: pytes
         ),
     )
 
-    dataset = meta_training_dataset.load_trusted_meta_training_dataset(
+    from aat_ml.meta_training_dataset import load_trusted_meta_training_dataset
+
+    dataset = load_trusted_meta_training_dataset(
         engine,
         policy=POLICY,
         instrument_id="instrument-1",
