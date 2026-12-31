@@ -48,10 +48,11 @@ def test_walk_forward_purges_labels_that_reach_prediction_boundary() -> None:
         labels_end,
         n_splits=2,
         min_train_size=10,
+        initial_train_size=12,
     )
 
     first = plan.folds[0]
-    assert 8 not in first.train_indices
+    assert 10 not in first.train_indices
     assert first.training_label_end < first.prediction_start
 
 
@@ -64,11 +65,12 @@ def test_walk_forward_embargo_removes_rows_before_each_prediction_window() -> No
         labels_end,
         n_splits=2,
         min_train_size=10,
+        initial_train_size=12,
         embargo_rows=2,
     )
 
-    assert max(plan.folds[0].train_indices) <= 7
-    assert max(plan.folds[1].train_indices) <= 27
+    assert max(plan.folds[0].train_indices) <= 9
+    assert max(plan.folds[1].train_indices) <= 23
 
 
 @pytest.mark.parametrize(
