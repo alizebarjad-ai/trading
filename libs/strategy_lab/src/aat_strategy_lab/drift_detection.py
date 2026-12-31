@@ -39,10 +39,7 @@ def population_stability_index(
         raise ValueError("n_bins must be an integer >= 2")
     sorted_ref = sorted(ref)
     edges = sorted(
-        {
-            sorted_ref[min(int(len(sorted_ref) * i / n_bins), len(sorted_ref) - 1)]
-            for i in range(1, n_bins)
-        }
+        {sorted_ref[min(int(len(sorted_ref) * i / n_bins), len(sorted_ref) - 1)] for i in range(1, n_bins)}
     )
 
     def _bin_counts(data: list[float]) -> list[float]:
@@ -54,8 +51,7 @@ def population_stability_index(
     ref_pct, cur_pct = _bin_counts(ref), _bin_counts(cur)
     epsilon = 1e-6
     psi = sum(
-        (max(cp, epsilon) - max(rp, epsilon))
-        * math.log(max(cp, epsilon) / max(rp, epsilon))
+        (max(cp, epsilon) - max(rp, epsilon)) * math.log(max(cp, epsilon) / max(rp, epsilon))
         for rp, cp in zip(ref_pct, cur_pct, strict=True)
     )
     return round(psi, 6)
