@@ -168,8 +168,33 @@ def save_oof_fold_model(
     """
     if not isinstance(fold, WalkForwardFold):
         raise ValueError("fold must be a WalkForwardFold")
-    if not fold.fold_id or not fold.fold_id.startswith("wf-"):
+    if (
+        not isinstance(fold.fold_id, str)
+        or len(fold.fold_id) != 23
+        or not fold.fold_id.startswith("wf-")
+        or any(char not in "0123456789abcdef" for char in fold.fold_id[3:])
+    ):
         raise ValueError("fold_id is not a canonical walk-forward fold identifier")
+    boundaries = (
+        fold.training_data_start,
+        fold.training_data_end,
+        fold.training_label_end,
+        fold.prediction_start,
+        fold.prediction_end,
+    )
+    if any(value.tzinfo is None or value.utcoffset() is None for value in boundaries):
+        raise ValueError("OOF fold boundaries must be timezone-aware")
+    if not (
+        fold.training_data_start <= fold.training_data_end
+        <= fold.training_label_end < fold.prediction_start <= fold.prediction_end
+    ):
+        raise ValueError("OOF fold temporal boundaries are not strictly ordered")
+    if (
+        not fold.train_indices
+        or not fold.prediction_indices
+        or max(fold.train_indices) >= min(fold.prediction_indices)
+    ):
+        raise ValueError("OOF fold train and prediction indices overlap or are empty")
     if not isinstance(model_name, str) or not model_name.strip():
         raise ValueError("model_name is required")
     if not isinstance(model_ref, str) or not model_ref.strip():
@@ -275,7 +300,10 @@ def load_oof_fold_model(
     if exists is None:
         raise ValueError("OOF fold source graph run is no longer available")
     if (
-        metadata["training_data_start"] != record.training_data_start.isoformat()
+        record.training_data_start is None
+        or record.training_data_end is None
+        or record.training_label_end is None
+        or metadata["training_data_start"] != record.training_data_start.isoformat()
         or metadata["training_data_end"] != record.training_data_end.isoformat()
         or metadata["training_label_end"] != record.training_label_end.isoformat()
     ):
