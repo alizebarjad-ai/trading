@@ -402,7 +402,8 @@ def analyze_session_strategies(
                         config=cfg,
                         adr_consumed=consumed,
                         rationale=(
-                            "New York close extended above the prior London range in its established direction"
+                            "New York close extended above the prior London range "
+                            "in its established direction"
                         ),
                     )
                 )
