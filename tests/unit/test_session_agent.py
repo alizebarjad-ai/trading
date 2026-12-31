@@ -60,7 +60,9 @@ def test_session_agent_emits_context_without_directional_authority() -> None:
     message = SessionAgent()(_context())
     assert message.agent is AgentName.SESSION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "session_engine:1.0.0"
+    assert message.model_ref == "session_engine:1.1.0"
+    assert message.payload["strategy_candidates"]["available"] is True
+    assert message.payload["strategy_candidates"]["provenance"]["execution_authority"] is False
     assert message.payload["directional_vote_input"] is False
     assert message.payload["confidence_semantics"] == "feature_completeness_only"
     assert message.payload["provenance"]["future_bars_excluded"] is True
