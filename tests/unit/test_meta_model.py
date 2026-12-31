@@ -532,7 +532,7 @@ def test_meta_learner_rejects_missing_or_malformed_oof_artifact_hash() -> None:
     rows, labels = _rows()
     evidence = _oof_evidence(rows)
     first = evidence[0]
-    evidence[0] = replace(first, model_artifact_sha256={"technical": "not-a-sha256"})
+    evidence[0] = replace(first, agent_message_sha256={})
     with pytest.raises(ValueError, match="cover every base prediction"):
         MetaLearner().train(rows, labels, [True] * len(rows), oof_evidence=evidence)
 
@@ -542,7 +542,7 @@ def test_meta_learner_rejects_missing_or_malformed_oof_artifact_hash() -> None:
         first,
         model_artifact_sha256={
             **first.model_artifact_sha256,
-            "technical": "z" * 64,
+            "direction": "z" * 64,
         },
     )
     with pytest.raises(ValueError, match="lowercase SHA-256"):
