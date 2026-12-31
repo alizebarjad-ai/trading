@@ -13,12 +13,24 @@ from aat_ml.oof import build_walk_forward_folds
 from aat_ml.regime import _causal_hmm_filter
 
 
+class FakeNativeBooster:
+    def __init__(self, model_str: str = "fake-native-model") -> None:
+        self.model_str = model_str
+
+    def model_to_string(self) -> str:
+        return self.model_str
+
+    def predict(self, features: np.ndarray) -> np.ndarray:
+        return np.full((len(features), 3), 1.0 / 3.0)
+
+
 class FakeClassifier:
     captured_features: np.ndarray | None = None
     captured_labels: np.ndarray | None = None
 
     def __init__(self, **kwargs: object) -> None:
         self.classes_ = np.array([], dtype=int)
+        self.booster_ = FakeNativeBooster()
 
     def fit(self, features: np.ndarray, labels: np.ndarray) -> FakeClassifier:
         type(self).captured_features = features.copy()
@@ -69,6 +81,7 @@ def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch:
     FakeClassifier.captured_features = None
     FakeClassifier.captured_labels = None
     monkeypatch.setattr(direction, "LGBMClassifier", FakeClassifier)
+    monkeypatch.setattr(direction, "Booster", FakeNativeBooster)
     bars = _bars()
     fold = _large_fold(bars)
     prepared = prepare_direction_fold_data(bars, fold)
@@ -84,6 +97,9 @@ def test_direction_fold_trainer_fits_only_the_planned_training_rows(monkeypatch:
     assert [timestamp for timestamp, _ in predictions] == list(prepared.prediction_timestamps)
     assert trained.fold_id == fold.fold_id
     assert trained.data_version == prepared.data_version
+    assert trained.model_bytes.startswith(b"{")
+    assert b"aat-direction-fold" in trained.model_bytes
+    assert b"calibrators" not in trained.model_bytes
 
 
 def test_causal_hmm_filter_is_invariant_to_unseen_future_observations() -> None:
