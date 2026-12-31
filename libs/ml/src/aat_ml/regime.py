@@ -126,7 +126,7 @@ def train_regime_hmm(bars: list[Bar], *, n_states: int = N_STATES, seed: int = S
         n_obs=len(df),
         training_data_start=training_data_start,
         training_data_end=training_data_end,
-     )
+    )
 
 
 @dataclass(frozen=True)
