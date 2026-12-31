@@ -1,4 +1,5 @@
 """Tests for fee-adjusted, point-in-time MetaLearner outcome labels."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
