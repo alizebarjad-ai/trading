@@ -146,9 +146,6 @@ class TrainedRegimeFold:
     prediction_start: datetime
     prediction_end: datetime
 
-
-
-
 class _PortableScaler:
     def __init__(self, mean: np.ndarray, scale: np.ndarray) -> None:
         self.mean_ = mean
@@ -161,7 +158,9 @@ class _PortableScaler:
 class _PortableGaussianHMM:
     """Minimal Gaussian-diagonal HMM view needed by the causal forward filter."""
 
-    def __init__(self, startprob: np.ndarray, transmat: np.ndarray, means: np.ndarray, variances: np.ndarray) -> None:
+    def __init__(
+        self, startprob: np.ndarray, transmat: np.ndarray, means: np.ndarray, variances: np.ndarray
+    ) -> None:
         self.startprob_ = startprob
         self.transmat_ = transmat
         self.means_ = means
@@ -233,6 +232,7 @@ def _load_regime_fold_artifact(artifact: bytes) -> dict[str, Any]:
         or means.shape != (n_states, n_features)
         or variances.shape != (n_states, n_features)
         or set(state_to_regime) != set(range(n_states))
+        or set(state_to_regime.values()) != set(REGIME_ORDER)
         or not all(np.isfinite(array).all() for array in (mean, scale, startprob, transmat, means, variances))
         or np.any(scale <= 0)
         or np.any(variances <= 0)
