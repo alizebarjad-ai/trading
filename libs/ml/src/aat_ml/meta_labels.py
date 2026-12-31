@@ -130,7 +130,9 @@ def _validate_price_ref(
     required = ("source", "observation_id", "unit", "value", "observed_at", "received_at")
     if any(not ref.get(field) for field in required):
         raise MetaLabelError(f"{key} outcome reference is incomplete")
-    if not all(isinstance(ref[field], str) and ref[field].strip() for field in ("source", "observation_id", "unit")):
+    if not all(
+        isinstance(ref[field], str) and ref[field].strip() for field in ("source", "observation_id", "unit")
+    ):
         raise MetaLabelError(f"{key} source, observation_id and unit must be non-empty strings")
     observed_at = ref["observed_at"]
     received_at = ref["received_at"]
@@ -256,18 +258,22 @@ def persist_meta_training_label(
         ).scalar_one_or_none()
         if inserted is not None:
             return str(inserted)
-        existing = conn.execute(
-            text(
-                """
-                SELECT policy_sha256, entry_at, exit_at, entry_price, exit_price, side,
-                       gross_return, cost_return, net_return, success_threshold, cost_complete,
-                       label, outcome_refs, source_data_version
-                FROM ml.meta_training_labels
-                WHERE row_id = :row_id AND policy_name = :policy_name AND policy_version = :policy_version
-                """
-            ),
-            params,
-        ).mappings().one()
+        existing = (
+            conn.execute(
+                text(
+                    """
+                    SELECT policy_sha256, entry_at, exit_at, entry_price, exit_price, side,
+                           gross_return, cost_return, net_return, success_threshold, cost_complete,
+                           label, outcome_refs, source_data_version
+                    FROM ml.meta_training_labels
+                    WHERE row_id = :row_id AND policy_name = :policy_name AND policy_version = :policy_version
+                    """
+                ),
+                params,
+            )
+            .mappings()
+            .one()
+        )
         comparable = (
             existing["policy_sha256"] == policy.sha256
             and existing["entry_at"] == entry_at
@@ -285,7 +291,9 @@ def persist_meta_training_label(
             and existing["source_data_version"] == source_data_version
         )
         if not comparable:
-            raise MetaLabelError("label already exists with different outcome content; immutable label was not changed")
+            raise MetaLabelError(
+                "label already exists with different outcome content; immutable label was not changed"
+            )
         label_id = conn.execute(
             text(
                 """
