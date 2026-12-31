@@ -51,7 +51,9 @@ def _oof_evidence(rows: list[MetaFeatureRow]) -> list[OOFRowEvidence]:
                 fold_id=f"fold-{index // 25}",
                 source_run_id=f"oof-run-{index}",
                 model_refs={name: f"model:{name}:v1" for name in row.base_predictions},
-                model_artifact_sha256={name: "a" * 64 for name in row.base_predictions if name != "technical"},
+                model_artifact_sha256={
+                    name: "a" * 64 for name in row.base_predictions if name != "technical"
+                },
                 agent_message_sha256={"technical": "b" * 64},
                 trained_until={name: trained_until for name in row.base_predictions},
                 prediction_as_of={name: row.timestamp for name in row.base_predictions},
