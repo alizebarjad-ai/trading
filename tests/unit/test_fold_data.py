@@ -89,3 +89,20 @@ def test_prepare_regime_fold_data_uses_identical_oof_timestamps() -> None:
     assert prepared.train_timestamps == prepare_direction_fold_data(bars, fold).train_timestamps
     assert prepared.prediction_timestamps == prepare_direction_fold_data(bars, fold).prediction_timestamps
     assert prepared.training_label_end < prepared.prediction_start
+
+
+def test_prepare_fold_data_rejects_internal_training_or_prediction_gaps() -> None:
+    bars = _bars()
+    fold = _first_fold(bars)
+
+    with pytest.raises(ValueError, match="training indices must be contiguous"):
+        prepare_direction_fold_data(
+            bars,
+            replace(fold, train_indices=(*fold.train_indices[:-2], fold.train_indices[-1])),
+        )
+
+    with pytest.raises(ValueError, match="prediction indices must be contiguous"):
+        prepare_direction_fold_data(
+            bars,
+            replace(fold, prediction_indices=(*fold.prediction_indices[:-2], fold.prediction_indices[-1])),
+        )

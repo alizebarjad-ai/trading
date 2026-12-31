@@ -120,6 +120,12 @@ def prepare_direction_fold_data(
         raise ValueError("fold training indices must be unique and strictly increasing")
     if tuple(sorted(set(fold.prediction_indices))) != fold.prediction_indices:
         raise ValueError("fold prediction indices must be unique and strictly increasing")
+    if fold.train_indices != tuple(range(fold.train_indices[0], fold.train_indices[-1] + 1)):
+        raise ValueError("expanding-window training indices must be contiguous")
+    if fold.prediction_indices != tuple(range(fold.prediction_indices[0], fold.prediction_indices[-1] + 1)):
+        raise ValueError("OOF prediction indices must be contiguous")
+    if fold.train_indices[0] != 0:
+        raise ValueError("expanding-window training indices must start at the first labelled row")
     if set(fold.train_indices).intersection(fold.prediction_indices):
         raise ValueError("fold training and prediction indices overlap")
     if max(fold.train_indices) >= min(fold.prediction_indices):
