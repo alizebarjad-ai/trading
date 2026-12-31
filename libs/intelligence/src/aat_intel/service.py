@@ -19,9 +19,9 @@ from aat_core.contracts.agent import AgentMessage, CorrelationPayload
 from aat_core.contracts.common import utc_now
 from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
-from aat_ml.registry import ModelStore
 from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_training_data import persist_meta_training_snapshot
+from aat_ml.registry import ModelStore
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
