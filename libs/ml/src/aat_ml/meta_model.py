@@ -221,11 +221,14 @@ class MetaLearner:
                     prediction_as_of = evidence.prediction_as_of[name]
                     generated_at = evidence.prediction_generated_at[name]
                     if (
-                        (is_model_artifact and (
-                            not isinstance(trained_until, datetime)
-                            or trained_until.tzinfo is None
-                            or trained_until.utcoffset() is None
-                        ))
+                        (
+                            is_model_artifact
+                            and (
+                                not isinstance(trained_until, datetime)
+                                or trained_until.tzinfo is None
+                                or trained_until.utcoffset() is None
+                            )
+                        )
                         or not isinstance(prediction_as_of, datetime)
                         or prediction_as_of.tzinfo is None
                         or prediction_as_of.utcoffset() is None
