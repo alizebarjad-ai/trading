@@ -22,13 +22,6 @@ def upgrade() -> None:
           PRIMARY KEY (event_class, instrument_id, horizon, computed_at)
         """
     )
-    op.execute(
-        """
-        CREATE INDEX ix_event_impact_stats_as_of
-        ON intel.event_impact_stats
-          (event_class, instrument_id, horizon, computed_at DESC)
-        """
-    )
 
 
 def downgrade() -> None:
@@ -42,8 +35,7 @@ def downgrade() -> None:
           AND a.computed_at < b.computed_at
         """
     )
-    op.execute("DROP INDEX IF EXISTS ix_event_impact_stats_as_of")
-    op.execute(
+     op.execute(
         """
         ALTER TABLE intel.event_impact_stats
         DROP CONSTRAINT event_impact_stats_pkey,
