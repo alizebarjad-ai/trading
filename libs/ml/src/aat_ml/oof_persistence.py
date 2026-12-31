@@ -172,9 +172,9 @@ def save_oof_prediction(
             )
             expected_existing = {
                 "prediction_sha256": prediction_hash,
-                "model_id": model_id,
+                "model_id": str(model_id),
                 "fold_id": fold_id,
-                "source_run_id": source_run_id,
+                "source_run_id": str(source_run_id),
                 "model_ref": record.model_ref,
                 "model_artifact_sha256": actual_hash,
                 "source_data_version": data_version,
