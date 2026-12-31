@@ -946,6 +946,13 @@ def test_trusted_meta_evidence_resolves_persisted_messages_and_oof_artifacts(eng
         assert set(example.oof_evidence.model_refs) == {"direction", "regime"}
         assert set(example.oof_evidence.agent_message_sha256) == {"technical"}
         assert set(example.oof_evidence.trained_until) == {"direction", "regime"}
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE ml.meta_training_rows SET snapshot_sha256 = :digest WHERE row_id = :row_id"),
+                {"digest": "0" * 64, "row_id": row_id},
+            )
+        with pytest.raises(ValueError, match="snapshot SHA-256"):
+            assemble_trusted_meta_training_example(engine, row_id=row_id)
     finally:
         with engine.begin() as conn:
             if row_id is not None:
