@@ -385,7 +385,12 @@ def analyze_session_strategies(
 
     # 4. New York continuation/reversal uses the London range observed strictly
     # before the current closed bar. The overlapping session is represented as NY.
-    if "new_york" in active and adr is not None and consumed is not None and consumed <= cfg.max_adr_consumed + 1e-12:
+    if (
+        "new_york" in active
+        and adr is not None
+        and consumed is not None
+        and consumed <= cfg.max_adr_consumed + 1e-12
+    ):
         london_bars = _session_bars(
             visible,
             trading_day=trading_day,
