@@ -95,6 +95,9 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         params=hmm.params,
         instrument_id=BTC_ID,
         timeframe="1d",
+        training_data_start=hmm.training_data_start,
+        training_data_end=hmm.training_data_end,
+        training_label_end=hmm.training_data_end,
     )
     second = save_model(
         engine,
@@ -107,6 +110,9 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         timeframe="1d",
     )
     assert first.version == 1 and second.version == 2
+    assert first.training_data_start == hmm.training_data_start
+    assert first.training_data_end == hmm.training_data_end
+    assert first.training_label_end == hmm.training_data_end
     activate_model(
         engine,
         model_id=second.model_id,
@@ -158,7 +164,13 @@ def test_save_load_versions_and_evaluation_roundtrip(engine: Engine) -> None:
         params=direction.params,
         instrument_id=BTC_ID,
         timeframe="1d",
+        training_data_start=direction.training_data_start,
+        training_data_end=direction.training_data_end,
+        training_label_end=direction.training_label_end,
     )
+    assert rec.training_data_start == direction.training_data_start
+    assert rec.training_data_end == direction.training_data_end
+    assert rec.training_label_end == direction.training_label_end
     ev_id = save_evaluation(
         engine,
         model_id=rec.model_id,
