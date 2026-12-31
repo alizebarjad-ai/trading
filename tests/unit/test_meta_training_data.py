@@ -14,6 +14,7 @@ from aat_ml.meta_training_data import (
     _canonical_json,
     persist_meta_training_snapshot,
 )
+from aat_ml.meta_features import assemble_meta_feature_row
 
 
 def _message(agent: AgentName) -> AgentMessage:
@@ -56,3 +57,18 @@ def test_canonical_json_is_stable_and_rejects_non_finite_values() -> None:
     assert _canonical_json({"b": 2, "a": 1}) == _canonical_json({"a": 1, "b": 2})
     with pytest.raises(ValueError):
         _canonical_json({"invalid": float("nan")})
+
+
+def test_market_context_accepts_unavailable_liquidity_and_cost_observations() -> None:
+    market = MetaMarketContext(
+        instrument="EURUSD",
+        instrument_id=str(uuid4()),
+        asset_class="forex",
+        timeframe="1h",
+        volatility=0.01,
+        liquidity=None,
+        spread=None,
+        transaction_cost=None,
+    )
+    with pytest.raises(ValueError, match="missing required agent messages"):
+        assemble_meta_feature_row([], market=market)
