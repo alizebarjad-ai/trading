@@ -648,8 +648,7 @@ def _seed_fx_rate_bars(
             {"id": ingest_run_id, "at": NOW, "count": len(rows)},
         )
         for instrument_id, symbol, venue, base_ccy, quote_ccy, close, ts in rows:
-            if venue == "forexer":
-                conn.execute(
+            conn.execute(
                     text(
                         "INSERT INTO market_data.instruments "
                         "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
@@ -743,5 +742,19 @@ def test_fx_conversion_rejects_stale_forexer_rate(engine: Engine) -> None:
 
 
 def test_fx_conversion_does_not_fall_back_to_yahoo_only_pair(engine: Engine) -> None:
+    _seed_fx_rate_bars(
+        engine,
+        rows=[
+            (
+                "0194a0b1-0000-7000-8000-000000000399",
+                "NOK-SEK",
+                "yahoo",
+                "NOK",
+                "SEK",
+                "0.95",
+                BAR_TS,
+            )
+        ],
+    )
     with engine.connect() as conn, pytest.raises(ContextUnavailable, match="no fresh forexer FX rate"):
-        _fx_rate_quote_to_base(conn, "JPY", "USD", NOW, "1h")
+        _fx_rate_quote_to_base(conn, "SEK", "NOK", NOW, "1h")
