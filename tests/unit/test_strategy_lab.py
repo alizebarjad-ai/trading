@@ -38,8 +38,8 @@ from aat_strategy_lab.market_context_factory import (
 )
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
-from aat_strategy_lab.research import _resolve_research_cost_model, check_no_lookahead
 from aat_strategy_lab.registry import StrategyMarketProfile, discover_strategy_families
+from aat_strategy_lab.research import _resolve_research_cost_model, check_no_lookahead
 from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy, scan_source
 from aat_strategy_lab.walkforward import run_walk_forward
 
@@ -156,6 +156,8 @@ def test_strategy_registry_discovers_only_profile_and_context_compatible_familie
     assert all(not item.required_contexts for item in without_session)
     assert len(with_session) == 12
     assert len({item.template for item in with_session}) == len(with_session)
+    assert all(item.instrument_id == profile.instrument_id for item in with_session)
+    assert all(item.symbol == "BTC-USD" and item.venue == "bybit" for item in with_session)
     session_families = {item.family for item in with_session if item.required_contexts}
     assert session_families == {
         "asia_range_breakout",
@@ -165,6 +167,26 @@ def test_strategy_registry_discovers_only_profile_and_context_compatible_familie
         "session_reversal",
     }
     assert all(item.parameter_schema["additionalProperties"] is False for item in with_session)
+    assert manifest_for(spec_from_family("session_test", "session_adr", "crypto"))["required_contexts"] == ["session_context"]
+
+
+def test_strategy_market_profile_rejects_noncanonical_identity_and_timeframe() -> None:
+    with pytest.raises(ValueError, match="canonical UUID"):
+        StrategyMarketProfile(
+            instrument_id="BTC-USD",
+            symbol="BTC-USD",
+            venue="bybit",
+            asset_class="crypto",
+            timeframe="1h",
+        )
+    with pytest.raises(ValueError, match="canonical timeframe"):
+        StrategyMarketProfile(
+            instrument_id="00000000-0000-0000-0000-000000000001",
+            symbol="BTC-USD",
+            venue="bybit",
+            asset_class="crypto",
+            timeframe="30m",
+        )
 
 
 def test_strategy_registry_excludes_session_families_on_daily_and_equity_profiles() -> None:
