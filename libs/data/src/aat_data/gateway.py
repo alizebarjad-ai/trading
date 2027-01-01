@@ -127,6 +127,49 @@ class LiquidityObservation:
 
 
 @dataclass(frozen=True)
+class DerivativeObservation:
+    """One source-attributed derivatives observation visible at a point in time."""
+
+    observation_id: str
+    instrument_id: str
+    venue: str
+    source: str
+    kind: str
+    observed_at: datetime
+    received_at: datetime
+    value: Decimal | None
+    unit: str
+    side: str | None
+    price: Decimal | None
+    quantity: Decimal | None
+    source_event_id: str | None
+    source_version: int
+    metadata: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class OrderBookSnapshot:
+    """Immutable point-in-time order-book snapshot with explicit depth metrics."""
+
+    snapshot_id: str
+    instrument_id: str
+    venue: str
+    source: str
+    observed_at: datetime
+    received_at: datetime
+    update_id: int | None
+    cross_sequence: int | None
+    bids: list[list[str]]
+    asks: list[list[str]]
+    bid_depth_quote: Decimal
+    ask_depth_quote: Decimal
+    imbalance: Decimal
+    spread_bps: Decimal | None
+    source_version: int
+    metadata: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class InstrumentSpecification:
     """Versioned broker contract specification visible at a point in time."""
 
@@ -741,3 +784,130 @@ class DataGateway:
         end: datetime | None = None,
     ) -> list[Spread]:
         return self.get_spreads(instrument_id=instrument_id, as_of=as_of, start=start, end=end)
+
+
+    def get_derivative_observations(
+        self,
+        *,
+        instrument_id: str,
+        venue: str,
+        as_of: datetime,
+        kind: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int = 1000,
+    ) -> list[DerivativeObservation]:
+        """Return point-in-time derivatives observations; both market and receipt time are bounded."""
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        as_of_utc = to_utc(as_of)
+        clauses = [
+            "instrument_id = :instrument",
+            "lower(venue) = :venue",
+            "observed_at <= :as_of",
+            "received_at <= :as_of",
+        ]
+        params: dict[str, Any] = {
+            "instrument": instrument_id,
+            "venue": venue.strip().lower(),
+            "as_of": as_of_utc,
+            "limit": limit,
+        }
+        if kind is not None:
+            clauses.append("kind = :kind")
+            params["kind"] = kind
+        if start is not None:
+            clauses.append("observed_at >= :start")
+            params["start"] = to_utc(start)
+        if end is not None:
+            clauses.append("observed_at <= :end")
+            params["end"] = to_utc(end)
+        sql = (
+            "SELECT observation_id, instrument_id, venue, source, kind, observed_at, received_at, "
+            "value, unit, side, price, quantity, source_event_id, source_version, metadata "
+            "FROM market_data.derivatives_observations "
+            f"WHERE {' AND '.join(clauses)} "
+            "ORDER BY observed_at DESC, received_at DESC LIMIT :limit"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [
+            DerivativeObservation(
+                observation_id=str(row["observation_id"]),
+                instrument_id=str(row["instrument_id"]),
+                venue=str(row["venue"]),
+                source=str(row["source"]),
+                kind=str(row["kind"]),
+                observed_at=to_utc(row["observed_at"]),
+                received_at=to_utc(row["received_at"]),
+                value=Decimal(str(row["value"])) if row["value"] is not None else None,
+                unit=str(row["unit"]),
+                side=row["side"],
+                price=Decimal(str(row["price"])) if row["price"] is not None else None,
+                quantity=Decimal(str(row["quantity"])) if row["quantity"] is not None else None,
+                source_event_id=row["source_event_id"],
+                source_version=int(row["source_version"]),
+                metadata=dict(row["metadata"] or {}),
+            )
+            for row in rows
+        ]
+
+    def get_order_book_snapshot(
+        self,
+        *,
+        instrument_id: str,
+        venue: str,
+        as_of: datetime,
+        max_age_seconds: int | None = None,
+    ) -> OrderBookSnapshot | None:
+        """Latest visible order-book snapshot; optionally reject snapshots older than max_age_seconds."""
+        if max_age_seconds is not None and max_age_seconds < 0:
+            raise ValueError("max_age_seconds must be non-negative")
+        as_of_utc = to_utc(as_of)
+        with self._engine.connect() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT snapshot_id, instrument_id, venue, source, observed_at, received_at, "
+                        "update_id, cross_sequence, bids, asks, bid_depth_quote, ask_depth_quote, "
+                        "imbalance, spread_bps, source_version, metadata "
+                        "FROM market_data.order_book_snapshots "
+                        "WHERE instrument_id = :instrument AND lower(venue) = :venue "
+                        "AND observed_at <= :as_of AND received_at <= :as_of "
+                        "ORDER BY observed_at DESC, received_at DESC LIMIT 1"
+                    ),
+                    {
+                        "instrument": instrument_id,
+                        "venue": venue.strip().lower(),
+                        "as_of": as_of_utc,
+                    },
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        observed_at = to_utc(row["observed_at"])
+        if (
+            max_age_seconds is not None
+            and (as_of_utc - observed_at).total_seconds() > max_age_seconds
+        ):
+            return None
+        return OrderBookSnapshot(
+            snapshot_id=str(row["snapshot_id"]),
+            instrument_id=str(row["instrument_id"]),
+            venue=str(row["venue"]),
+            source=str(row["source"]),
+            observed_at=observed_at,
+            received_at=to_utc(row["received_at"]),
+            update_id=int(row["update_id"]) if row["update_id"] is not None else None,
+            cross_sequence=int(row["cross_sequence"]) if row["cross_sequence"] is not None else None,
+            bids=[[str(level[0]), str(level[1])] for level in row["bids"]],
+            asks=[[str(level[0]), str(level[1])] for level in row["asks"]],
+            bid_depth_quote=Decimal(str(row["bid_depth_quote"])),
+            ask_depth_quote=Decimal(str(row["ask_depth_quote"])),
+            imbalance=Decimal(str(row["imbalance"])),
+            spread_bps=Decimal(str(row["spread_bps"])) if row["spread_bps"] is not None else None,
+            source_version=int(row["source_version"]),
+            metadata=dict(row["metadata"] or {}),
+        )
