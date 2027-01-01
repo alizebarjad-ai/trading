@@ -365,6 +365,7 @@ def _latest_verified_contract_spec(
         raise LookupError(f"no verified point-in-time contract specification for {instrument_id}")
     return dict(row)
 
+
 def _latest_exposure_bar(
     conn: Connection,
     *,
