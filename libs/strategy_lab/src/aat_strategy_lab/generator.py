@@ -1180,7 +1180,9 @@ def manifest_for(spec: StrategySpec) -> dict[str, Any]:
         "asset_class": spec.asset_class,
         "template": spec.template,
         "required_contexts": ["session_context"] if spec.family in SESSION_CONTEXT_FAMILIES else [],
-        "timeframe_policy": "intraday_only" if spec.family in SESSION_CONTEXT_FAMILIES else "canonical_timeframes",
+        "timeframe_policy": "intraday_only"
+        if spec.family in SESSION_CONTEXT_FAMILIES
+        else "canonical_timeframes",
         "params": merged,
         "rationale": spec.rationale,
         "entrypoint": "strategy.py:TradingStrategy",
