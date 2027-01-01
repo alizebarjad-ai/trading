@@ -161,8 +161,7 @@ def test_liquidation_subscription_and_parser_preserve_event_identity() -> None:
     assert rows[0].price == Decimal("99.5")
     assert rows[0].source_event_id
     assert (
-        parse_liquidation_message(message, quantity_unit="BTC")[0].source_event_id
-        == rows[0].source_event_id
+        parse_liquidation_message(message, quantity_unit="BTC")[0].source_event_id == rows[0].source_event_id
     )
 
 
