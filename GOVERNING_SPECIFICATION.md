@@ -1,3 +1,18 @@
+> **CURRENT GOVERNING SPECIFICATION — VERSION 1.1**
+>
+> The authoritative and latest AAT development instructions are now maintained in [GOVERNING_SPECIFICATION_v1.1.md](GOVERNING_SPECIFICATION_v1.1.md).
+>
+> - Status: **CURRENT / AUTHORITATIVE**
+> - Version: **1.1**
+> - Effective date: **2027-01-01**
+> - Baseline main commit: `4306ba51b3f896554bc014b3e8989848622852c9`
+>
+> Version 1.1 supersedes version 1.0 for all future development, implementation, testing, phase ordering and acceptance gates. Version 1.0 is retained below as historical source material and must not be used as the current execution plan where it conflicts with version 1.1.
+>
+> **Important current user constraints:** no new market-data extraction until all non-backtest coding is complete; use existing locally stored Forexer and other market data without requiring Neon capacity; Bloomberg, Reuters/LSEG and other professional news sources are in scope subject to actual access and licensing; backtests/research remain deferred until the non-backtest phases pass their exit gates; no unnecessary Vercel deployments; ordinary engineering work proceeds continuously without repeated approval requests; Live trading always requires explicit human authorization.
+>
+> ---
+>
 پیشنهاد من این است که این توسعه را به‌صورت یک ارتقای معماری و نه صرفاً اضافه‌کردن چند استراتژی و اندیکاتور انجام بدهی. اگر موتور جدید بدون تفکیک مسئولیت‌ها وارد سیستم شود، خیلی زود چند مدل و چند عامل هوش مصنوعی با سیگنال‌های متناقض خواهیم داشت که معلوم نیست کدام‌یک باید تصمیم نهایی را بگیرد؛ چیزی که در سیستم معاملاتی خودکار اصلاً مطلوب نیست.
 
 متن زیر را به‌عنوان **سند اجرایی توسعه سیستم معاملات هوشمند** آماده کرده‌ام. ساختار فعلی سیستم، LightGBM، HMM، عامل‌های تحلیلی، موتور مدیریت ریسک و محدودیت‌های اعتبارسنجی حفظ می‌شوند. توسعه‌های جدید باید به‌صورت ماژولار به آن‌ها متصل شوند.
