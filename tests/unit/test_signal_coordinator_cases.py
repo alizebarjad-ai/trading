@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from decimal import Decimal
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from aat_core.config.constants import IntentType, Mode, OrderSide
 from aat_risk.kernel import evaluate_decision
