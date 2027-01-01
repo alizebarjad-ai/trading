@@ -75,6 +75,7 @@ def engine() -> Iterator[Engine]:
 def _clean(eng: Engine) -> None:
     with eng.begin() as conn:
         conn.execute(text("DELETE FROM intel.news_analysis"))
+        conn.execute(text("UPDATE intel.news_items SET superseded_by_news_id = NULL"))
         conn.execute(text("DELETE FROM intel.news_items"))
         conn.execute(text("DELETE FROM intel.event_impact_stats"))
         conn.execute(text("DELETE FROM ops.llm_usage"))
