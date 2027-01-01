@@ -264,3 +264,12 @@ model was trained or activated, and no backtest or deployment was run.
 |---|---|---|---|
 | Analysis instrument resolution | `libs/intelligence/src/aat_intel/service.py::resolve_instrument`; `aat_intel.cli` | INTEGRATED (PR #120) | Bare symbols resolve only when unique; duplicates require explicit Venue. CLI defaults must identify intended Forexer/Bybit Venue and never fall back to Yahoo silently. |
 | Correlation identity and persistence | `libs/intelligence/src/aat_intel/agents/correlation.py`; `CorrelationPayload`; `_persist_correlation` | INTEGRATED (PR #120) | Matrix keys retain Venue, symbol and canonical instrument_id; feature rows persist against the exact instrument_id that produced the bars. Duplicate symbols across venues remain separate. |
+
+
+## Portfolio currency exposure and point-in-time cross-market context — PR #144
+
+| Capability | Main-branch code target | Status | Boundary / remaining evidence |
+|---|---|---|---|
+| FX currency exposure map | `libs/portfolio/src/aat_portfolio/exposure.py::build_currency_exposure_map` | CODE CONTRACT IMPLEMENTED; synthetic tests added | Signed base/quote legs use explicit contract size and mark provenance. FX conversion requires an exact source-backed PIT rate per currency; stale/missing rates are withheld. Portfolio package currently has no persisted open-position reader, so no live portfolio feed is claimed. |
+| Cross-market correlation and lead/lag | `libs/data/src/aat_data/cross_market.py`, `libs/intelligence/src/aat_intel/agents/correlation.py` | PIT boundary exposed | Correlation agent supplies the last common closed-bar timestamp as `as_of`; insufficient lead/lag history is explicitly unavailable. Venue/instrument identity remains preserved. |
+| FX relative currency strength | `fx_currency_strength` in `aat_data.cross_market` (PR #129) | INTEGRATED | Historical relative momentum only; per-Venue isolation and pair-coverage gate remain. It is not a position exposure measure or trade signal. |
