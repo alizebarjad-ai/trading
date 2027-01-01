@@ -7,6 +7,7 @@ dependencies = [
   "aat-core",
   "aat-data",
   "aat-risk",
+  "aat-strategy-runtime",
   "numpy>=1.26",
   "optuna>=3.6",
   "pyyaml>=6.0",
@@ -18,6 +19,7 @@ dependencies = [
 aat-core = { workspace = true }
 aat-data = { workspace = true }
 aat-risk = { workspace = true }
+aat-strategy-runtime = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
