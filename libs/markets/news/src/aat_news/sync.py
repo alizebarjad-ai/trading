@@ -16,7 +16,7 @@ import hashlib
 import itertools
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -45,6 +45,7 @@ from aat_news.rss import (
     normalize,
     parse_rss,
 )
+from aat_news.providers import NewsProvider
 
 DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,XAU-USD"
 DEFAULT_LIMIT = 10
@@ -348,6 +349,7 @@ def sync_news(
     llm: Any | None = None,
     finbert: Any | None = None,
     throttle_s: float = 1.0,
+    providers: list[NewsProvider] | None = None,
 ) -> NewsSyncResult:
     """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
     now_utc = to_utc(now or datetime.now(UTC))
@@ -399,6 +401,34 @@ def sync_news(
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))
+
+    # Licensed providers are opt-in and injected by the caller. Their responses
+    # are stored as normalized headlines only; raw licensed payloads are not
+    # copied into market_data.raw_payloads.
+    for provider in providers or []:
+        configured_queries = getattr(provider, "queries", None)
+        for symbol in syms:
+            if isinstance(configured_queries, Mapping) and symbol not in configured_queries:
+                continue
+            try:
+                items = provider.fetch_for_instrument(
+                    symbol,
+                    start=None,
+                    end=now_utc,
+                    limit=limit,
+                )
+            except Exception as exc:
+                errors.append(
+                    f"{provider.name}:{symbol}: {type(exc).__name__}: {exc}"
+                )
+                continue
+            feeds += 1
+            fetched += len(items)
+            ins, ex, nr = _insert_items(engine, items, now=now_utc, raw=None)
+            inserted += ins
+            exact += ex
+            near += nr
+
     analyzed = analyze_pending(engine, llm=llm, finbert=finbert)
     return NewsSyncResult(
         feeds=feeds,
