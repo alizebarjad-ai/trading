@@ -466,12 +466,11 @@ def portfolio_currency_exposure(
     max_age_bars: int = 2,
     conversion_venue: str = "forexer",
 ) -> dict[str, Any]:
-    """Read open FX positions and Forexer conversion bars, then build a PIT exposure map.
+    """Read open FX positions and stored conversion bars into a PIT exposure map.
 
     This is a read-only query over existing trading.positions and market_data.bars.
-    Non-FX positions are excluded; only explicit Forexer currency conversions are
-    accepted. A stale position mark fails closed, while a stale/missing conversion
-    remains visible as unconverted exposure.
+    Non-FX positions are excluded; conversions use only the selected venue. A stale
+    position mark fails closed, while stale/missing conversions remain unconverted.
     """
     if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must be timezone-aware")
@@ -559,6 +558,7 @@ def portfolio_currency_exposure(
                     portfolio_currency=portfolio.base_currency.upper(),
                     timeframe=timeframe,
                     as_of=cutoff,
+                    venue=conversion_venue,
                 )
             )
             is not None
