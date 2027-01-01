@@ -295,6 +295,12 @@ class BloombergBLPAPIClient:
             event_type = event.eventType()
             if event_type == self._blpapi.Event.TIMEOUT:
                 raise NewsProviderError("Bloomberg BLPAPI request timed out")
+            response_events = {
+                getattr(self._blpapi.Event, "PARTIAL_RESPONSE", None),
+                self._blpapi.Event.RESPONSE,
+            }
+            if event_type not in response_events:
+                continue
             for message in event:
                 records.extend(self._response_parser(message))
             if event_type == self._blpapi.Event.RESPONSE:
