@@ -459,3 +459,14 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Session-dependent families are exposed only for intraday Forex/Gold/Crypto profiles when an explicit `session_context` is available; they are excluded for Equity and daily profiles. Missing context is never inferred.
 - PR #141 merged to `main` as `d2417bb25845eeedc3226a2980477aed3ada8f4e`. PR CI run `53192105757` and post-merge `main` CI run `53192268187` passed all three groups (`checks`, `integration`, `dashboard`). The PR checks passed 716 unit/contract/property/golden tests.
 - No backtest, research batch, training, market-data extraction, database migration, broker request, order or Vercel deployment was performed. Strategy evaluation remains paused.
+
+
+## Gold fundamental evidence contracts — implementation
+
+- Added provider-neutral, point-in-time contracts for persisted `gold_etf_flow` and `gold_supply_demand` releases. Each accepted observation requires metric, period bounds, numeric value, explicit unit, provider, source observation ID, methodology, and the release publication/receipt timestamps.
+- Revision selection is deterministic per metric and period. The normalized context preserves provider, source URL, observation/revision identity, methodology and timestamps; incompatible units are never aggregated.
+- MacroAgent attaches this evidence only to XAU-USD context and includes the exact source releases in AgentMessage evidence/input lineage. CFTC positioning and the existing real-yield/USD/volatility drivers remain separate.
+- ETF flows and supply/demand remain context-only. They do not create a trade signal, probability, expected value or directional score.
+- Provider connectivity is not claimed. No ETF or physical-market data was fetched, no credentials were configured, and no external source is considered available until an actual provider adapter and entitled account are configured.
+- Synthetic unit tests cover valid ETF/supply observations, point-in-time revision selection, required provenance and rejection of invalid records.
+- No database migration or user database write, market-data extraction, backtest, training, broker request, order or Vercel deployment was performed.
