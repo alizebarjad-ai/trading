@@ -168,11 +168,13 @@ def _chief_message(
     # visible in the report without downgrading an otherwise valid spot-market vote.
     derivatives = results.get(AgentName.DERIVATIVES.value)
     optional_degraded = sorted(
-        name for name, msg in results.items()
+        name
+        for name, msg in results.items()
         if name == AgentName.DERIVATIVES.value and msg.status is not AgentStatus.OK
     )
     degraded = sorted(
-        name for name, msg in results.items()
+        name
+        for name, msg in results.items()
         if msg.status is not AgentStatus.OK and name != AgentName.DERIVATIVES.value
     )
     failed = sorted(name for name, msg in results.items() if msg.status is AgentStatus.FAILED)
