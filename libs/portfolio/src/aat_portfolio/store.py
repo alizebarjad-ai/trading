@@ -341,6 +341,30 @@ def get_portfolio(engine: Engine, *, portfolio_id: UUID, bindings: tuple[RoleBin
     return portfolio
 
 
+def _latest_verified_contract_spec(
+    conn: Connection,
+    *,
+    instrument_id: str,
+    as_of: datetime,
+) -> dict[str, Any]:
+    row = (
+        conn.execute(
+            text(
+                "SELECT spec_id, source, contract_size, effective_from, observed_at, received_at "
+                "FROM market_data.instrument_specs WHERE instrument_id = :iid AND verified IS TRUE "
+                "AND effective_from <= :as_of AND (effective_to IS NULL OR effective_to > :as_of) "
+                "AND observed_at <= :as_of AND received_at <= :as_of "
+                "ORDER BY effective_from DESC, observed_at DESC, received_at DESC LIMIT 1"
+            ),
+            {"iid": instrument_id, "as_of": as_of},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        raise LookupError(f"no verified point-in-time contract specification for {instrument_id}")
+    return dict(row)
+
 def _latest_exposure_bar(
     conn: Connection,
     *,
@@ -465,7 +489,7 @@ def portfolio_currency_exposure(
             conn.execute(
                 text(
                     "SELECT p.position_id, p.portfolio_id, p.instrument_id, p.side, p.quantity, "
-                    "i.symbol, i.venue, i.asset_class, i.base_ccy, i.quote_ccy, i.contract_size "
+                    "i.symbol, i.venue, i.asset_class, i.base_ccy, i.quote_ccy "
                     "FROM trading.positions p "
                     "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
                     "WHERE p.portfolio_id = :pid AND p.state <> 'CLOSED' AND i.asset_class = 'forex' "
@@ -480,6 +504,7 @@ def portfolio_currency_exposure(
         currencies: set[str] = set()
         for row in rows:
             instrument_id = str(row["instrument_id"])
+            spec = _latest_verified_contract_spec(conn, instrument_id=instrument_id, as_of=cutoff)
             mark = _latest_exposure_bar(conn, instrument_id=instrument_id, timeframe=timeframe, as_of=cutoff)
             if mark is None:
                 raise LookupError(f"no point-in-time {timeframe} mark for open position {row['position_id']}")
@@ -501,7 +526,12 @@ def portfolio_currency_exposure(
                     symbol=str(row["symbol"]),
                     side="buy" if side == "long" else "sell",
                     quantity=Decimal(str(row["quantity"])),
-                    contract_size=Decimal(str(row["contract_size"])),
+                    contract_size=Decimal(str(spec["contract_size"])),
+                    contract_spec_source=str(spec["source"]),
+                    contract_spec_observation_id=str(spec["spec_id"]),
+                    contract_spec_effective_from=_as_utc(spec["effective_from"]),
+                    contract_spec_observed_at=_as_utc(spec["observed_at"]),
+                    contract_spec_received_at=_as_utc(spec["received_at"]),
                     base_currency=base,
                     quote_currency=quote,
                     mark_price=Decimal(str(mark["close"])),
