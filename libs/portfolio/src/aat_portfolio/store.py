@@ -397,17 +397,18 @@ def _conversion_observation(
     portfolio_currency: str,
     timeframe: str,
     as_of: datetime,
+    venue: str,
 ) -> FXConversion | None:
     """Resolve one exact Forexer pair; no cross-venue or multi-leg triangulation."""
     direct = (
         conn.execute(
             text(
                 "SELECT instrument_id FROM market_data.instruments "
-                "WHERE venue = 'forexer' AND asset_class = 'forex' "
+                "WHERE venue = :venue AND asset_class = 'forex' "
                 "AND base_ccy = :base AND quote_ccy = :quote "
                 "ORDER BY instrument_id LIMIT 2"
             ),
-            {"base": currency, "quote": portfolio_currency},
+            {"base": currency, "quote": portfolio_currency, "venue": venue},
         )
         .scalars()
         .all()
@@ -422,7 +423,7 @@ def _conversion_observation(
                     "AND base_ccy = :base AND quote_ccy = :quote "
                     "ORDER BY instrument_id LIMIT 2"
                 ),
-                {"base": portfolio_currency, "quote": currency},
+                {"base": portfolio_currency, "quote": currency, "venue": venue},
             )
             .scalars()
             .all()
@@ -448,7 +449,7 @@ def _conversion_observation(
         rate_to_portfolio=rate,
         source=str(row["source"]),
         observation_id=f"{instrument_id}:{timeframe}:{observed.isoformat()}:{row['ingest_run_id']}",
-        venue="forexer",
+        venue=venue,
         instrument_id=instrument_id,
         observed_at=observed,
         received_at=received,
@@ -463,6 +464,7 @@ def portfolio_currency_exposure(
     as_of: datetime,
     timeframe: str = "1h",
     max_age_bars: int = 2,
+    conversion_venue: str = "forexer",
 ) -> dict[str, Any]:
     """Read open FX positions and Forexer conversion bars, then build a PIT exposure map.
 
@@ -477,6 +479,8 @@ def portfolio_currency_exposure(
         raise ValueError(f"unsupported exposure timeframe: {timeframe!r}")
     if max_age_bars < 1:
         raise ValueError("max_age_bars must be positive")
+    if not conversion_venue.strip():
+        raise ValueError("conversion_venue is required")
     cutoff = _as_utc(as_of)
     max_age = timedelta(seconds=TIMEFRAME_SECONDS[timeframe] * max_age_bars)
 
