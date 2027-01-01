@@ -90,6 +90,10 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         }
     assert rev == "0032_derivatives_market_observations"
     assert {
+        "market_data.derivatives_observations",
+        "market_data.order_book_snapshots",
+    } <= tables
+    assert {
         "market_data.instrument_specs",
         "market_data.instrument_costs",
         "market_data.liquidity_observations",
