@@ -328,7 +328,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 ## Execution safety audit — 2027-01-01
 
 - Source review confirmed that `flatten_position` returned a prior rejected/canceled flatten order forever because the idempotency key did not distinguish a new attempt. A definitive venue rejection therefore prevented a later operator retry. PR #119 merged the fix and regression tests; terminal no-fill rejection/cancellation is retryable, while unresolved/active orders remain non-resubmittable.
-- Source review confirmed that the exit/reduce/flatten path rejected R018 when spread/book data was missing, stale, invalid or above the entry threshold. This contradicted the risk-reduction principle. R018 must be entry-only; exit spread is retained as non-blocking audit telemetry. PR #119 merged the fix and regression tests; terminal no-fill rejection/cancellation is retryable, while unresolved/active orders remain non-resubmittable.
+- Source review confirmed that the exit/reduce/flatten path rejected R018 when spread/book data was missing, stale, invalid or above the entry threshold. This contradicted the risk-reduction principle. R018 must be entry-only; exit spread is retained as non-blocking audit telemetry. PR #119 merged the R018 fix and regression tests; spread telemetry remains auditable but cannot block risk-reducing exits.
 - Unknown, submitting, acknowledged or partially-filled flatten orders must never be resubmitted until authoritative reconciliation or confirmed cancellation/rejection. Only terminal no-fill rejection/cancellation permits a new attempt.
 
 

@@ -70,13 +70,14 @@ class MetaAdvisoryReport:
     status: str
     output: dict[str, Any] | None = None
     reason: str | None = None
+    execution_allowed: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "status": self.status,
             "output": self.output,
             "reason": self.reason,
-            "execution_allowed": False,
+            "execution_allowed": self.execution_allowed,
             "decision_authority": "advisory_only",
         }
 
@@ -594,7 +595,9 @@ def analyze(
                                     ):
                                         meta_advisory = MetaAdvisoryReport(
                                             status="unavailable_scope_mismatch",
-                                            reason="active MetaLearner is not scoped to this exact instrument/timeframe",
+                                            reason=(
+                                                "active MetaLearner is not scoped to this exact instrument/timeframe"
+                                            ),
                                         )
                                     else:
                                         record, learner = load_meta_learner_candidate(
