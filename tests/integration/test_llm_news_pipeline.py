@@ -336,6 +336,10 @@ def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Eng
     assert item[7] == "headline"
     assert item[8]["provider"] == "bloomberg"
     assert item[8]["provider_observations"][0]["provider_item_id"] == "bloomberg-item-1"
+    gateway_item = DataGateway(engine).get_news(as_of=NOW, symbol="AAPL")[0]
+    assert gateway_item.provider_item_id == "bloomberg-item-1"
+    assert gateway_item.provider_version == "2026-12-26T11:58:00Z"
+    assert gateway_item.provider_metadata["provider"] == "bloomberg"
     assert raw_count == 0
 
 
@@ -366,6 +370,9 @@ def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engi
                     body="",
                     published_at=end - timedelta(minutes=2),
                     trust_score=0.9,
+                    provider_item_id="bloomberg-same-story",
+                    provider_version="2026-12-26T11:58:00Z",
+                    provider_metadata={"provider": "bloomberg"},
                 )
             ]
 
