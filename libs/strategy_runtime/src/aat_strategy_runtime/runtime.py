@@ -226,15 +226,24 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
         section = levels.get(session)
         return isinstance(section, dict) and isinstance(section.get(key), int | float)
 
-    if family in {"asia_range_breakout", "session_adr"}:
+    if family == "asia_range_breakout":
         return (
             has_level("asia", "high")
             and has_level("asia", "low")
             and isinstance(context.get("adr"), int | float)
             and float(context["adr"]) > 0
-            and isinstance(context.get("adr_consumed_fraction"), int | float)
             and "london" in active
             and "new_york" not in active
+        )
+    if family == "session_adr":
+        return (
+            isinstance(context.get("adr"), int | float)
+            and float(context["adr"]) > 0
+            and isinstance(context.get("adr_consumed_fraction"), int | float)
+            and (
+                ("london" in active and "new_york" not in active and has_level("asia", "high") and has_level("asia", "low"))
+                or ("new_york" in active and has_level("london", "high") and has_level("london", "low"))
+            )
         )
     if family == "london_momentum":
         return (
