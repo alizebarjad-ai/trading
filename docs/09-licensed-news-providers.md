@@ -31,7 +31,7 @@ Example local environment configuration (illustrative query only):
 
 ```dotenv
 AAT_LSEG_NEWS_ENABLED=1
-AAT_LSEG_NEWS_QUERIES_JSON={"EUR-USD":"R:EUR= AND Language:LEN","GBP-USD":"R:GBP= AND Language:LEN"}
+AAT_LSEG_NEWS_QUERIES_JSON={"EUR-USD":"<account-approved EUR RIC or News Monitor expression>","GBP-USD":"<account-approved GBP RIC or News Monitor expression>"}
 AAT_LSEG_NEWS_TRUST_SCORE=0.90
 ```
 
