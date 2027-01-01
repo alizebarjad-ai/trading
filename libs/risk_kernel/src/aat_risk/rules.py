@@ -208,7 +208,7 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
             "risk_reducing_exit": True,
         }
         pass_check("R018", exit_spread_inputs, "R018_EXIT_BYPASS")
-        
+
         qty = intent.requested_quantity
         if qty is None:
             matching = [p for p in ctx.open_positions if p.strategy_id == intent.strategy_id]
