@@ -209,7 +209,7 @@ def _sequence_worker(
 def run_strategy_sequence(
     source: str,
     params: dict[str, Any],
-    bars: list[dict[str, float]],
+    bars: list[dict[str, Any]],
     *,
     session_context: dict[str, Any] | None = None,
     timeout_s: float = 3.0,
