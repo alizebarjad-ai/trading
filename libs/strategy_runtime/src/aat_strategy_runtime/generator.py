@@ -486,7 +486,11 @@ _ASIA_RANGE_ON_BAR = """
 
     def on_position(self, ctx):
         p = self.p
+        ts = ctx["timestamps"]
+        hour = int(ts[-1] // 3600) % 24
         if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if hour >= 16:
             return {"action": "exit", "reason": "time"}
         return None
 """
@@ -928,7 +932,11 @@ _SESSION_ADR_ON_BAR = """
 
     def on_position(self, ctx):
         p = self.p
+        ts = ctx["timestamps"]
+        hour = int(ts[-1] // 3600) % 24
         if ctx["bars_held"] >= p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        if hour >= 17:
             return {"action": "exit", "reason": "time"}
         return None
 """
