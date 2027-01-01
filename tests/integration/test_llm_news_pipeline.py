@@ -393,7 +393,9 @@ def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engi
     assert result.duplicates_exact == 1
     with engine.connect() as conn:
         row = conn.execute(
-            text("SELECT source, source_url, trust_score, provider_item_id, provider_version, provider_metadata FROM intel.news_items")
+            text(
+                "SELECT source, source_url, trust_score, provider_item_id, provider_version, provider_metadata FROM intel.news_items"
+            )
         ).one()
     assert row[0] == "bloomberg"
     assert row[1] == "bloomberg://same-story"
