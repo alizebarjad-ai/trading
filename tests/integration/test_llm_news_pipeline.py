@@ -295,6 +295,10 @@ def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Eng
                     body="",
                     published_at=end - timedelta(minutes=2),
                     trust_score=0.9,
+                    provider_item_id="bloomberg-item-1",
+                    provider_version="2026-12-26T11:58:00Z",
+                    language="en",
+                    provider_metadata={"provider": "bloomberg"},
                 )
             ]
 
@@ -314,7 +318,8 @@ def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Eng
     with engine.connect() as conn:
         item = conn.execute(
             text(
-                "SELECT source, source_url, body, trust_score FROM intel.news_items "
+                "SELECT source, source_url, body, trust_score, provider_item_id, provider_version, "
+                "language, content_type, provider_metadata FROM intel.news_items "
                 "WHERE source = 'bloomberg'"
             )
         ).one()
@@ -325,6 +330,12 @@ def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Eng
     assert item[1] == "bloomberg://fixture-story-1"
     assert item[2] == ""
     assert float(item[3]) == 0.9
+    assert item[4] == "bloomberg-item-1"
+    assert item[5] == "2026-12-26T11:58:00Z"
+    assert item[6] == "en"
+    assert item[7] == "headline"
+    assert item[8]["provider"] == "bloomberg"
+    assert item[8]["provider_observations"][0]["provider_item_id"] == "bloomberg-item-1"
     assert raw_count == 0
 
 
