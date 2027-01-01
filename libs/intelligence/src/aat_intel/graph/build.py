@@ -283,11 +283,7 @@ def _chief_message(
             "importance_weighted_sentiment": round(news_score, 4),
         }
         payload["news"]["sentiment_tone"] = (
-            "positive"
-            if news_score >= 0.25
-            else "negative"
-            if news_score <= -0.25
-            else "mixed_or_neutral"
+            "positive" if news_score >= 0.25 else "negative" if news_score <= -0.25 else "mixed_or_neutral"
         )
         payload["news"]["is_directional_signal"] = False
         if contradictions:
