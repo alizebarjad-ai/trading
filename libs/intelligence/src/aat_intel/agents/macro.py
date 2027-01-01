@@ -34,6 +34,7 @@ from aat_core.contracts.agent import (
 from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
+from aat_intel.agents.gold_fundamentals import build_gold_fundamental_context
 
 AGENT_VERSION = "1.2.0"
 MODEL_REF = "macro_fred_asset_context:v3"
@@ -558,6 +559,14 @@ class MacroAgent:
             if ctx.symbol == "XAU-USD"
             else []
         )
+        gold_releases = (
+            [
+                *ctx.gateway.get_releases(kind="gold_etf_flow", as_of=ctx.as_of, instrument_id=None),
+                *ctx.gateway.get_releases(kind="gold_supply_demand", as_of=ctx.as_of, instrument_id=None),
+            ]
+            if ctx.symbol == "XAU-USD"
+            else []
+        )
         result = compute_macro(
             releases,
             symbol=ctx.symbol,
@@ -572,6 +581,10 @@ class MacroAgent:
                 horizon="weeks",
             )
         payload, confidence, rationale, used = result
+        if ctx.symbol == "XAU-USD":
+            gold_context, gold_used = build_gold_fundamental_context(gold_releases)
+            payload["gold_fundamentals"] = gold_context
+            used = [*used, *gold_used]
         # Collapse calendar revisions using only snapshots visible at as_of.
         calendar = ctx.gateway.get_releases(kind="macro_calendar", as_of=ctx.as_of, instrument_id=None)
         upcoming, calendar_used = _upcoming_calendar_events(calendar, as_of=ctx.as_of)
@@ -589,6 +602,8 @@ class MacroAgent:
                     if rel.kind == "macro_calendar"
                     else "market_positioning"
                     if rel.kind == "cftc_gold_cot"
+                    else "gold_fundamental"
+                    if rel.kind in {"gold_etf_flow", "gold_supply_demand"}
                     else "macro_release"
                 ),
                 ref=rel.release_id,
