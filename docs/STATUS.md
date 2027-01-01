@@ -413,6 +413,6 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 
 ## FX currency-strength context — implementation under review
 
-- The correlation context is being extended with venue-separated FX relative-momentum and pair-relative momentum contributions using only aligned stored Forexer/Yahoo bars and explicit base/quote metadata.
+- The correlation context is being extended with venue-separated FX relative-momentum contributions using only aligned stored Forexer/Yahoo bars and explicit base/quote metadata.
 - Currency scores require at least two observed pairs; single-pair currencies remain explicitly unavailable. The output is contextual evidence, not a directional signal.
 - No provider request, market-data extraction, database write, migration, backtest or deployment is part of this change.

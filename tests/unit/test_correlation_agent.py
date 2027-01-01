@@ -347,9 +347,7 @@ def test_fx_currency_strength_is_venue_scoped_and_withholds_thin_currencies() ->
             return [
                 bar
                 for bar in data[instrument_id]
-                if bar.ts <= as_of
-                and (start is None or bar.ts >= start)
-                and (end is None or bar.ts <= end)
+                if bar.ts <= as_of and (start is None or bar.ts >= start) and (end is None or bar.ts <= end)
             ]
 
     message = CorrelationAgent()(_ctx(FXGateway()))
