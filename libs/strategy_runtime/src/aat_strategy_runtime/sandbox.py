@@ -1,4 +1,4 @@
-"""AST scan and restricted execution sandbox for generated strategies (docs/07 §2-3)."""
+"""AST-scanned, process-isolated execution for deterministic strategy templates."""
 
 from __future__ import annotations
 
@@ -10,32 +10,10 @@ from typing import Any
 ALLOWED_IMPORTS = frozenset({"math"})
 FORBIDDEN_NAMES = frozenset(
     {
-        "open",
-        "eval",
-        "exec",
-        "compile",
-        "__import__",
-        "input",
-        "breakpoint",
-        "globals",
-        "locals",
-        "vars",
-        "getattr",
-        "setattr",
-        "delattr",
-        "type",
-        "object",
-        "os",
-        "sys",
-        "subprocess",
-        "socket",
-        "pathlib",
-        "requests",
-        "httpx",
-        "urllib",
-        "shutil",
-        "importlib",
-        "pickle",
+        "open", "eval", "exec", "compile", "__import__", "input", "breakpoint",
+        "globals", "locals", "vars", "getattr", "setattr", "delattr", "type",
+        "object", "os", "sys", "subprocess", "socket", "pathlib", "requests",
+        "httpx", "urllib", "shutil", "importlib", "pickle",
     }
 )
 FORBIDDEN_ATTRS = frozenset(
@@ -54,41 +32,18 @@ def _safe_import(name: str, *args: Any, **kwargs: Any) -> Any:
 
 
 SAFE_BUILTINS: dict[str, Any] = {
-    "abs": abs,
-    "all": all,
-    "any": any,
-    "bool": bool,
-    "dict": dict,
-    "divmod": divmod,
-    "enumerate": enumerate,
-    "float": float,
-    "int": int,
-    "isinstance": isinstance,
-    "len": len,
-    "list": list,
-    "max": max,
-    "min": min,
-    "pow": pow,
-    "range": range,
-    "round": round,
-    "set": set,
-    "sorted": sorted,
-    "str": str,
-    "sum": sum,
-    "tuple": tuple,
-    "zip": zip,
-    "True": True,
-    "False": False,
-    "None": None,
-    "ValueError": ValueError,
-    "Exception": Exception,
-    "__import__": _safe_import,
-    "__build_class__": __build_class__,
+    "abs": abs, "all": all, "any": any, "bool": bool, "dict": dict,
+    "divmod": divmod, "enumerate": enumerate, "float": float, "int": int,
+    "isinstance": isinstance, "len": len, "list": list, "max": max, "min": min,
+    "pow": pow, "range": range, "round": round, "set": set, "sorted": sorted,
+    "str": str, "sum": sum, "tuple": tuple, "zip": zip, "True": True,
+    "False": False, "None": None, "ValueError": ValueError, "Exception": Exception,
+    "__import__": _safe_import, "__build_class__": __build_class__,
 }
 
 
 def scan_source(source: str) -> list[str]:
-    """Return a list of violations. Empty means the source passes the AST scan."""
+    """Return AST violations; an empty list means the source is allowlisted."""
     violations: list[str] = []
     try:
         tree = ast.parse(source)
@@ -114,7 +69,7 @@ def scan_source(source: str) -> list[str]:
 
 
 def compile_strategy(source: str) -> type[Any]:
-    """AST-scan and compile generated strategy code; return its TradingStrategy class."""
+    """AST-scan and compile approved generated strategy code."""
     violations = scan_source(source)
     if violations:
         raise SandboxError("; ".join(violations))
@@ -125,7 +80,7 @@ def compile_strategy(source: str) -> type[Any]:
     }
     try:
         exec(compile(source, "<generated_strategy>", "exec"), namespace, namespace)
-    except Exception as exc:  # pragma: no cover - defensive
+    except Exception as exc:
         raise SandboxError(f"strategy compile failed: {type(exc).__name__}: {exc}") from exc
     cls = namespace.get("TradingStrategy")
     if not isinstance(cls, type):
@@ -141,33 +96,105 @@ def instantiate_strategy(source: str, params: dict[str, Any]) -> Any:
         raise SandboxError(f"strategy init failed: {type(exc).__name__}: {exc}") from exc
 
 
-def _worker(
-    source: str, params: dict[str, Any], ctx: dict[str, Any], queue: multiprocessing.Queue[Any]
+def _sequence_worker(
+    source: str,
+    params: dict[str, Any],
+    bars: list[dict[str, float]],
+    session_context: dict[str, Any] | None,
+    connection: Any,
 ) -> None:
     try:
-        cls = compile_strategy(source)
-        strategy = cls(params)
-        result = strategy.on_bar(ctx)
-        queue.put(("ok", result))
-    except Exception as exc:  # pragma: no cover - child process
-        queue.put(("error", f"{type(exc).__name__}: {exc}"))
+        strategy = instantiate_strategy(source, params)
+        closes: list[float] = []
+        highs: list[float] = []
+        lows: list[float] = []
+        opens: list[float] = []
+        volumes: list[float] = []
+        timestamps: list[float] = []
+        state: dict[str, Any] = {}
+        result: Any = None
+        for index, bar in enumerate(bars):
+            closes.append(bar["close"])
+            highs.append(bar["high"])
+            lows.append(bar["low"])
+            opens.append(bar["open"])
+            volumes.append(bar["volume"])
+            timestamps.append(bar["timestamp"])
+            context: dict[str, Any] = {
+                "symbol": "",
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "opens": opens,
+                "volumes": volumes,
+                "timestamps": timestamps,
+                "state": state,
+                "in_position": False,
+                "side": None,
+                "bars_held": 0,
+            }
+            if index == len(bars) - 1 and session_context is not None:
+                context["session_context"] = session_context
+                context["adr"] = session_context.get("adr")
+            current = strategy.on_bar(context)
+            if index == len(bars) - 1:
+                result = current
+        if result is not None and not isinstance(result, dict):
+            raise SandboxError("strategy on_bar must return a mapping or None")
+        connection.send(("ok", result))
+    except Exception as exc:
+        try:
+            connection.send(("error", f"{type(exc).__name__}: {exc}"))
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+    finally:
+        connection.close()
 
 
-def run_strategy_bar(
-    source: str, params: dict[str, Any], ctx: dict[str, Any], *, timeout_s: float = 5.0
+def run_strategy_sequence(
+    source: str,
+    params: dict[str, Any],
+    bars: list[dict[str, float]],
+    *,
+    session_context: dict[str, Any] | None = None,
+    timeout_s: float = 3.0,
 ) -> Any:
-    """Execute one strategy bar in a separate process with a hard timeout."""
-    queue: multiprocessing.Queue[Any] = multiprocessing.Queue()
-    proc = multiprocessing.Process(target=_worker, args=(source, params, ctx, queue), daemon=True)
-    proc.start()
-    proc.join(timeout_s)
-    if proc.is_alive():
-        proc.terminate()
-        proc.join()
-        raise SandboxError("strategy execution timed out")
-    if queue.empty():
-        raise SandboxError("strategy process produced no result")
-    status, payload = queue.get()
+    """Warm a strategy on visible bars and return only the latest closed-bar output.
+
+    No positions, fills, PnL, risk sizing, or orders are simulated. Historical bars
+    are supplied only to initialize causal indicator state for one current analysis.
+    """
+    if not bars:
+        raise SandboxError("strategy runtime requires at least one visible bar")
+    if not math.isfinite(timeout_s) or timeout_s <= 0:
+        raise ValueError("timeout_s must be positive and finite")
+    violations = scan_source(source)
+    if violations:
+        raise SandboxError("; ".join(violations))
+    parent, child = multiprocessing.Pipe(duplex=False)
+    process = multiprocessing.Process(
+        target=_sequence_worker,
+        args=(source, params, bars, session_context, child),
+        daemon=True,
+    )
+    process.start()
+    child.close()
+    try:
+        if not parent.poll(timeout_s):
+            process.terminate()
+            process.join()
+            raise SandboxError("strategy sequence timed out")
+        status, payload = parent.recv()
+    except EOFError as exc:
+        raise SandboxError("strategy process exited without a result") from exc
+    finally:
+        parent.close()
+    process.join(timeout=1.0)
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        raise SandboxError("strategy process did not exit cleanly")
     if status != "ok":
         raise SandboxError(str(payload))
     return payload
