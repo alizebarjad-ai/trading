@@ -23,13 +23,19 @@ from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import AgentMessage, EvidenceRef, MacroEvent, MacroPayload
+from aat_core.contracts.agent import (
+    AgentMessage,
+    EconomicReleaseResult,
+    EvidenceRef,
+    MacroEvent,
+    MacroPayload,
+)
 from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.1.0"
-MODEL_REF = "macro_fred_asset_context:v2"
+AGENT_VERSION = "1.2.0"
+MODEL_REF = "macro_fred_asset_context:v3"
 RELEASE_KIND = "fred_series"
 REQUIRED_SERIES = ("FEDFUNDS", "CPIAUCSL", "UNRATE")
 REQUIRED_CURVE = ("T10Y2Y", "DGS10")
@@ -439,6 +445,86 @@ def _upcoming_calendar_events(
     return [item[2] for item in selected], [item[3] for item in selected]
 
 
+def _recent_economic_releases(
+    releases: list[Release], *, limit: int = 20
+) -> tuple[list[EconomicReleaseResult], list[Release]]:
+    """Select the latest visible revision per event and compute raw actual-minus-consensus surprise."""
+    latest: dict[str, Release] = {}
+    for release in releases:
+        payload = release.payload
+        event_key = str(payload.get("event_key") or "").strip()
+        name = str(payload.get("name") or "").strip()
+        reference_period = str(payload.get("reference_period") or "").strip()
+        unit = str(payload.get("unit") or "").strip()
+        actual_value = payload.get("actual")
+        if (
+            not event_key
+            or not name
+            or not reference_period
+            or not unit
+            or isinstance(actual_value, bool)
+            or not isinstance(actual_value, (int, float))
+            or not math.isfinite(float(actual_value))
+        ):
+            continue
+        current = latest.get(event_key)
+        if current is None or (release.published_at, release.received_at) > (
+            current.published_at,
+            current.received_at,
+        ):
+            latest[event_key] = release
+
+    selected = sorted(
+        latest.values(),
+        key=lambda item: (item.published_at, item.received_at, item.release_id),
+        reverse=True,
+    )[:limit]
+    results: list[EconomicReleaseResult] = []
+    for release in selected:
+        payload = release.payload
+
+        def optional_number(key: str, source_payload: dict[str, Any]) -> float | None:
+            value = source_payload.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return None
+            number = float(value)
+            return number if math.isfinite(number) else None
+
+        actual = float(payload["actual"])
+        consensus = optional_number("consensus", payload)
+        surprise = actual - consensus if consensus is not None else None
+        direction = (
+            "unknown"
+            if surprise is None
+            else "above"
+            if surprise > 0
+            else "below"
+            if surprise < 0
+            else "in_line"
+        )
+        results.append(
+            EconomicReleaseResult(
+                event_key=str(payload["event_key"]),
+                event_code=str(payload.get("event_code") or "") or None,
+                name=str(payload["name"]),
+                reference_period=str(payload["reference_period"]),
+                currency=str(payload.get("currency") or "") or None,
+                actual=actual,
+                consensus=consensus,
+                previous=optional_number("previous", payload),
+                revised_previous=optional_number("revised_previous", payload),
+                unit=str(payload["unit"]),
+                surprise=surprise,
+                surprise_direction=direction,
+                published_at=release.published_at,
+                received_at=release.received_at,
+                source=str(payload.get("source") or release.source),
+                source_url=str(payload.get("source_url") or release.source_url or "") or None,
+            )
+        )
+    return results, selected
+
+
 class MacroAgent:
     name = AgentName.MACRO.value
     version = AGENT_VERSION
@@ -486,7 +572,12 @@ class MacroAgent:
         calendar = ctx.gateway.get_releases(kind="macro_calendar", as_of=ctx.as_of, instrument_id=None)
         upcoming, calendar_used = _upcoming_calendar_events(calendar, as_of=ctx.as_of)
         payload["upcoming_events"] = [event.model_dump(mode="json") for event in upcoming]
-        used = [*used, *calendar_used]
+        result_releases = ctx.gateway.get_releases(
+            kind="macro_release_result", as_of=ctx.as_of, instrument_id=None
+        )
+        recent_releases, result_used = _recent_economic_releases(result_releases)
+        payload["recent_releases"] = [event.model_dump(mode="json") for event in recent_releases]
+        used = [*used, *calendar_used, *result_used]
         evidence = [
             EvidenceRef(
                 kind=(

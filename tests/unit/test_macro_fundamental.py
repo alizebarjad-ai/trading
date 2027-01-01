@@ -13,7 +13,7 @@ from aat_data.canonical import Bar
 from aat_data.gateway import Release
 from aat_intel.agents.base import AgentContext
 from aat_intel.agents.fundamental import FundamentalAgent
-from aat_intel.agents.macro import MacroAgent
+from aat_intel.agents.macro import MacroAgent, _recent_economic_releases
 
 AS_OF = datetime(2026, 11, 10, 12, 0, 0, tzinfo=UTC)
 
@@ -61,14 +61,18 @@ class FakeGateway:
 
 
 def _release(
-    kind: str, payload: dict[str, Any], published_at: datetime, instrument_id: str | None = None
+    kind: str,
+    payload: dict[str, Any],
+    published_at: datetime,
+    instrument_id: str | None = None,
+    received_at: datetime | None = None,
 ) -> Release:
     return Release(
         release_id=str(uuid4()),
         instrument_id=instrument_id,
         kind=kind,
         published_at=published_at,
-        received_at=datetime(2026, 1, 1, tzinfo=UTC),
+        received_at=received_at or datetime(2026, 1, 1, tzinfo=UTC),
         source=kind.split("_")[0],
         source_url=None,
         payload=payload,
@@ -151,7 +155,7 @@ def test_macro_agent_returns_valid_payload_with_positive_curve() -> None:
     assert msg.evidence and all(e.kind == "macro_release" for e in msg.evidence)
     assert len(msg.input_refs.release_ids) >= 4
     assert 0.05 <= msg.confidence <= 0.85
-    assert msg.model_ref == "macro_fred_asset_context:v2"
+    assert msg.model_ref == "macro_fred_asset_context:v3"
 
 
 def test_macro_agent_preserves_calendar_source_currency_and_release_time() -> None:
@@ -495,3 +499,117 @@ def test_macro_agent_drops_cancelled_latest_calendar_revision() -> None:
     msg = MacroAgent()(_ctx(gw))
     payload = MacroPayload.model_validate(msg.payload)
     assert payload.upcoming_events == []
+
+
+def test_macro_agent_exposes_point_in_time_actual_consensus_surprise_and_revision() -> None:
+    old = _release(
+        "macro_release_result",
+        {
+            "event_key": "bls:US_CPI:2026-10",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "currency": "USD",
+            "actual": 3.2,
+            "consensus": 3.1,
+            "previous": 3.0,
+            "unit": "percent_yoy",
+            "source": "fixture",
+        },
+        datetime(2026, 11, 8, 13, 30, tzinfo=UTC),
+    )
+    revised = _release(
+        "macro_release_result",
+        {
+            "event_key": "bls:US_CPI:2026-10",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "currency": "USD",
+            "actual": 3.2,
+            "consensus": 3.15,
+            "previous": 3.0,
+            "revised_previous": 2.9,
+            "unit": "percent_yoy",
+            "source": "fixture",
+        },
+        datetime(2026, 11, 9, 13, 30, tzinfo=UTC),
+    )
+    message = MacroAgent()(_ctx(FakeGateway([*_macro_releases(), old, revised])))
+    payload = MacroPayload.model_validate(message.payload)
+    assert len(payload.recent_releases) == 1
+    result = payload.recent_releases[0]
+    assert (
+        result.actual,
+        result.consensus,
+        result.previous,
+        result.revised_previous,
+    ) == (3.2, 3.15, 3.0, 2.9)
+    assert abs(result.surprise - 0.05) < 1e-12
+    assert result.surprise_direction == "above"
+    assert result.unit == "percent_yoy"
+    assert result.published_at == revised.published_at
+    assert any(e.note == "US_CPI" for e in message.evidence)
+    assert UUID(revised.release_id) in message.input_refs.release_ids
+
+
+def test_macro_release_surprise_requires_valid_actual_and_explicit_unit() -> None:
+    valid = _release(
+        "macro_release_result",
+        {
+            "event_key": "bea:US_PCE:2026-10",
+            "name": "PCE Price Index",
+            "reference_period": "2026-10",
+            "actual": 2.8,
+            "consensus": 2.9,
+            "unit": "percent_yoy",
+        },
+        datetime(2026, 11, 9, tzinfo=UTC),
+    )
+    no_unit = _release(
+        "macro_release_result",
+        {
+            "event_key": "invalid",
+            "name": "Missing unit",
+            "reference_period": "2026-10",
+            "actual": 2.8,
+            "consensus": 2.9,
+        },
+        datetime(2026, 11, 9, tzinfo=UTC),
+    )
+    no_actual = _release(
+        "macro_release_result",
+        {
+            "event_key": "invalid-actual",
+            "name": "Missing actual",
+            "reference_period": "2026-10",
+            "unit": "percent_yoy",
+            "consensus": 2.9,
+        },
+        datetime(2026, 11, 9, tzinfo=UTC),
+    )
+    result, used = _recent_economic_releases([valid, no_unit, no_actual])
+    assert len(result) == 1
+    assert used == [valid]
+    assert abs(result[0].surprise - (-0.1)) < 1e-12
+    assert result[0].surprise_direction == "below"
+
+
+def test_macro_agent_does_not_expose_future_received_economic_release() -> None:
+    future = _release(
+        "macro_release_result",
+        {
+            "event_key": "bls:US_CPI:2026-10",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "actual": 3.2,
+            "consensus": 3.1,
+            "unit": "percent_yoy",
+        },
+        AS_OF - timedelta(minutes=1),
+        received_at=AS_OF + timedelta(minutes=1),
+    )
+    payload = MacroPayload.model_validate(
+        MacroAgent()(_ctx(FakeGateway([*_macro_releases(), future]))).payload
+    )
+    assert payload.recent_releases == []

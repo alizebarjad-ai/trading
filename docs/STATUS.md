@@ -429,3 +429,12 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - The derivatives intelligence agent only counts a sample when its latest trade is no more than 300 seconds old. It remains evidence-only with no execution authority.
 - Adds migration `0033_taker_flow_kind` to permit the new observation kind; it is code only and has not been run against any user database.
 - Uses synthetic tests only; no live request, market-data extraction, user database migration/write, backtest or deployment.
+
+
+
+## Economic release result contract
+
+- Added `macro_release_result` point-in-time result support to the Macro Agent.
+- The agent resolves the latest visible revision per event key, requires actual value and explicit unit, preserves consensus/previous/revised-previous and computes raw actual-minus-consensus surprise.
+- Publication and receipt timestamps are retained in the output and evidence/input references.
+- This is not a connected Actual/Consensus provider. Provider adapters and credentials remain unavailable/planned until explicitly configured; no external data was fetched.

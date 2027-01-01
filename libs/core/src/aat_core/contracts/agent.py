@@ -186,6 +186,27 @@ class MacroEvent(Contract):
     revised: float | None = None
 
 
+class EconomicReleaseResult(Contract):
+    """Point-in-time actual release and consensus comparison; surprise is raw value delta."""
+
+    event_key: str
+    event_code: str | None = None
+    name: str
+    reference_period: str
+    currency: str | None = None
+    actual: float = Field(allow_inf_nan=False)
+    consensus: float | None = Field(default=None, allow_inf_nan=False)
+    previous: float | None = Field(default=None, allow_inf_nan=False)
+    revised_previous: float | None = Field(default=None, allow_inf_nan=False)
+    unit: str
+    surprise: float | None = Field(default=None, allow_inf_nan=False)
+    surprise_direction: str = Field(default="unknown", pattern="^(above|below|in_line|unknown)$")
+    published_at: datetime
+    received_at: datetime
+    source: str
+    source_url: str | None = None
+
+
 class MacroPayload(Contract):
     """Output of macro_agent (docs/04 §3): deterministic read of FRED series."""
 
@@ -193,6 +214,7 @@ class MacroPayload(Contract):
     policy_stance: dict[str, str] = Field(default_factory=dict)
     key_rates: dict[str, float] = Field(default_factory=dict)
     upcoming_events: list[MacroEvent] = Field(default_factory=list)
+    recent_releases: list[EconomicReleaseResult] = Field(default_factory=list)
 
 
 class ValuationInfo(Contract):
