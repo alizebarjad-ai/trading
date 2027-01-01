@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from aat_risk.context_loader import ContextUnavailable, _fx_rate_quote_to_base
 from aat_risk_service.service import create_app
 from aat_risk_service.settings import Settings
 from fastapi.testclient import TestClient
@@ -628,3 +629,132 @@ def test_daily_loss_breach_triggers_kill_switch_atomically(engine: Engine) -> No
     blocked = client.post("/internal/risk/evaluate", json=_intent(ids, side="sell", stop_price="153")).json()
     assert blocked["verdict"] == "reject"
     assert blocked["reason_codes"] == ["R006"]
+
+
+def _seed_fx_rate_bars(
+    engine: Engine,
+    *,
+    rows: list[tuple[str, str, str, str, str, str, datetime]],
+) -> None:
+    """Seed venue-distinct FX observations for conversion regression tests."""
+    ingest_run_id = str(uuid4())
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.ingest_runs "
+                "(ingest_run_id, dataset, source, started_at, finished_at, rows_written, data_version, status) "
+                "VALUES (:id, 'bars', 'pytest', :at, :at, :count, 'fx-test-v1', 'success')"
+            ),
+            {"id": ingest_run_id, "at": NOW, "count": len(rows)},
+        )
+        for instrument_id, symbol, venue, base_ccy, quote_ccy, close, ts in rows:
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.instruments "
+                    "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                    "contract_size, tick_size, lot_step, min_notional, tradable) "
+                    "VALUES (:id, :symbol, 'forex', :venue, :base, :quote, "
+                    "100000, 0.00001, 0.01, 1000, FALSE) "
+                    "ON CONFLICT (instrument_id) DO NOTHING"
+                ),
+                {
+                    "id": instrument_id,
+                    "symbol": symbol,
+                    "venue": venue,
+                    "base": base_ccy,
+                    "quote": quote_ccy,
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.bars "
+                    "(instrument_id, timeframe, ts, open, high, low, close, volume, source, "
+                    "ingest_run_id, received_at) "
+                    "VALUES (:id, '1h', :ts, :close, :close, :close, :close, 1, 'pytest', :run, :received) "
+                    "ON CONFLICT (instrument_id, timeframe, ts) DO UPDATE SET "
+                    "close = EXCLUDED.close, received_at = EXCLUDED.received_at"
+                ),
+                {
+                    "id": instrument_id,
+                    "ts": ts,
+                    "close": close,
+                    "run": ingest_run_id,
+                    "received": NOW,
+                },
+            )
+
+
+def test_fx_conversion_uses_forexer_instead_of_same_pair_yahoo(engine: Engine) -> None:
+    _seed_fx_rate_bars(
+        engine,
+        rows=[
+            (
+                "0194a0b1-0000-7000-8000-000000000301",
+                "EUR-USD",
+                "forexer",
+                "EUR",
+                "USD",
+                "1.10",
+                BAR_TS,
+            ),
+            (
+                "0194a0b1-0000-7000-8000-000000000101",
+                "EUR-USD",
+                "yahoo",
+                "EUR",
+                "USD",
+                "1.20",
+                BAR_TS,
+            ),
+        ],
+    )
+    with engine.connect() as conn:
+        rate = _fx_rate_quote_to_base(conn, "USD", "EUR", NOW)
+    assert rate == Decimal("1") / Decimal("1.10")
+
+
+def test_fx_conversion_rejects_stale_forexer_rate(engine: Engine) -> None:
+    _seed_fx_rate_bars(
+        engine,
+        rows=[
+            (
+                "0194a0b1-0000-7000-8000-000000000302",
+                "GBP-USD",
+                "forexer",
+                "GBP",
+                "USD",
+                "1.25",
+                NOW - timedelta(hours=3),
+            ),
+            (
+                "0194a0b1-0000-7000-8000-000000000102",
+                "GBP-USD",
+                "yahoo",
+                "GBP",
+                "USD",
+                "1.30",
+                BAR_TS,
+            ),
+        ],
+    )
+    with engine.connect() as conn, pytest.raises(ContextUnavailable, match="stale FX conversion rate"):
+        _fx_rate_quote_to_base(conn, "USD", "GBP", NOW)
+
+
+def test_fx_conversion_does_not_fall_back_to_yahoo_only_pair(engine: Engine) -> None:
+    _seed_fx_rate_bars(
+        engine,
+        rows=[
+            (
+                "0194a0b1-0000-7000-8000-000000000399",
+                "NOK-SEK",
+                "yahoo",
+                "NOK",
+                "SEK",
+                "0.95",
+                BAR_TS,
+            )
+        ],
+    )
+    with engine.connect() as conn, pytest.raises(ContextUnavailable, match="no fresh forexer FX rate"):
+        _fx_rate_quote_to_base(conn, "SEK", "NOK", NOW)
