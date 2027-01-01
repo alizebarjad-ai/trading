@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from aat_strategy_lab.signal_aggregator import SignalAggregationContext, aggregate_strategy_signals
@@ -10,6 +10,7 @@ from aat_strategy_lab.signal_aggregator_adapter import to_coordinator_signal
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext, build_strategy_signal
 
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000101")
 
 
 def _context() -> StrategySignalContext:
@@ -17,6 +18,8 @@ def _context() -> StrategySignalContext:
         strategy_id="ema-cross-eurusd",
         strategy_version=3,
         instrument="EURUSD",
+        instrument_id=INSTRUMENT_ID,
+        venue="forexer",
         timeframe="1h",
         signal_ts=AS_OF,
         data_ts=AS_OF,
@@ -67,6 +70,8 @@ def test_strategy_output_flows_through_aggregator_to_signal_coordinator() -> Non
 
     assert coordinator_signal is not None
     assert coordinator_signal.symbol == "EURUSD"
+    assert coordinator_signal.instrument_id == INSTRUMENT_ID
+    assert coordinator_signal.venue == "forexer"
     assert coordinator_signal.stop_price == Decimal("1.1040")
     assert coordinator_signal.take_profit_price == Decimal("1.1070")
     assert coordinator_signal.metadata["source_signal_ids"] == [signal.signal_id]

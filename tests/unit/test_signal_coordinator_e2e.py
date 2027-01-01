@@ -24,6 +24,7 @@ SIGNING_KEY = b"e2e-signing-key"
 PORTFOLIO_ID = UUID("00000000-0000-0000-0000-000000000e01")
 ACCOUNT_ID = UUID("00000000-0000-0000-0000-000000000e02")
 STRATEGY_ID = UUID("00000000-0000-0000-0000-000000000e03")
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000e04")
 BAR_TS = datetime(2026, 12, 24, 15, 0, 0, tzinfo=UTC)
 NOW = BAR_TS + timedelta(seconds=5)
 
@@ -114,10 +115,11 @@ def test_signal_to_paper_fill_e2e() -> None:
             "fill_price": str(ack.fill.price),
         }
 
-    def resolver(sym: str):
+    def resolver(instrument_id: UUID):
         return InstrumentRef(
-            instrument_id=uuid4(),
-            symbol=sym,
+            instrument_id=instrument_id,
+            symbol="EUR-USD",
+            venue="forexer",
             asset_class="forex",
             market="fx",
             tradable=True,
@@ -144,6 +146,8 @@ def test_signal_to_paper_fill_e2e() -> None:
         strategy_id=STRATEGY_ID,
         strategy_version=1,
         symbol="EUR-USD",
+        instrument_id=INSTRUMENT_ID,
+        venue="forexer",
         asset_class="forex",
         market="fx",
         side=OrderSide.BUY,

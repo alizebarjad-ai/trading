@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from aat_core.config.constants import OrderSide
@@ -16,6 +16,7 @@ from aat_strategy_lab.signal_aggregator_adapter import to_coordinator_signal
 from aat_strategy_lab.signal_coordinator import Signal
 
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000101")
 
 
 def _aggregate(direction: str = "long"):
@@ -24,6 +25,8 @@ def _aggregate(direction: str = "long"):
         strategy_id="trend-following",
         strategy_version=3,
         instrument="EURUSD",
+        instrument_id=INSTRUMENT_ID,
+        venue="forexer",
         timeframe="1h",
         direction=direction,  # type: ignore[arg-type]
         signal_ts=AS_OF,
@@ -74,6 +77,8 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert first.stop_price == Decimal("1.1040")
     assert first.take_profit_price == Decimal("1.1070")
     assert first.symbol == "EURUSD"
+    assert first.instrument_id == INSTRUMENT_ID
+    assert first.venue == "forexer"
     assert first.signal_ts == AS_OF
     assert first.data_ts == AS_OF
     assert first.expires_after_s == 300
@@ -116,6 +121,8 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 strategy_id="trend",
                 strategy_version=1,
                 instrument="EURUSD",
+                instrument_id=INSTRUMENT_ID,
+                venue="forexer",
                 timeframe="1h",
                 direction="long",
                 signal_ts=AS_OF,

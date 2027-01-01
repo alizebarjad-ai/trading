@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 import pytest
 from aat_strategy_lab.signal_aggregator import (
@@ -13,12 +14,15 @@ from aat_strategy_lab.signal_aggregator import (
 
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 SNAPSHOT = "a" * 64
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000101")
 
 
 def _signal(
     signal_id: str,
     *,
     strategy_id: str | None = None,
+    instrument_id: UUID = INSTRUMENT_ID,
+    venue: str = "forexer",
     direction: str = "long",
     group: str | None = None,
     confidence: float = 0.8,
@@ -37,6 +41,8 @@ def _signal(
         strategy_id=strategy_id or f"strategy-{signal_id}",
         strategy_version=1,
         instrument="EURUSD",
+        instrument_id=instrument_id,
+        venue=venue,
         timeframe="1h",
         direction=direction,  # type: ignore[arg-type]
         signal_ts=signal_ts,
@@ -197,6 +203,25 @@ def test_aggregator_neutralizes_conflicting_signals_inside_one_correlation_group
 
     assert result.direction == "flat"
     assert result.reason_codes == ("independent_groups_conflicted",)
+
+
+def test_aggregator_never_combines_duplicate_symbols_across_venues() -> None:
+    result = aggregate_strategy_signals(
+        [
+            _signal("forexer-eurusd", venue="forexer"),
+            _signal(
+                "yahoo-eurusd",
+                venue="yahoo",
+                instrument_id=UUID("00000000-0000-0000-0000-000000000102"),
+            ),
+        ],
+        _context(),
+    )
+
+    assert result.direction == "flat"
+    assert result.reason_codes == ("inconsistent_decision_snapshot",)
+    assert result.instrument_id is None
+    assert result.venue == ""
 
 
 def test_aggregator_requires_valid_point_in_time_provenance() -> None:

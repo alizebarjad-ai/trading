@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from aat_core.config.constants import Mode
@@ -15,6 +15,7 @@ from aat_strategy_lab.signal_pipeline import (
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext
 
 AS_OF = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000301")
 
 
 def _candidate(
@@ -35,6 +36,8 @@ def _candidate(
             strategy_id=strategy_id,
             strategy_version=1,
             instrument="EURUSD",
+            instrument_id=INSTRUMENT_ID,
+            venue="forexer",
             timeframe="1h",
             signal_ts=AS_OF,
             data_ts=AS_OF,
@@ -89,6 +92,8 @@ def test_pipeline_sends_directional_aggregate_only_through_coordinator() -> None
 
     assert result.aggregated_signal.direction == "long"
     assert result.coordinator_signal is not None
+    assert result.coordinator_signal.instrument_id == INSTRUMENT_ID
+    assert result.coordinator_signal.venue == "forexer"
     assert coordinator.received is result.coordinator_signal
     assert result.coordinator_result is not None
     assert result.coordinator_result.status == "rejected"

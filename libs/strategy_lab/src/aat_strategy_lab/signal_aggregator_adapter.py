@@ -37,6 +37,10 @@ def to_coordinator_signal(
         return None
     if aggregated.direction not in {"long", "short"}:
         raise ValueError("aggregated direction must be long, short or flat")
+    if not isinstance(aggregated.instrument_id, UUID):
+        raise ValueError("aggregate is missing a canonical instrument_id")
+    if not isinstance(aggregated.venue, str) or not aggregated.venue.strip():
+        raise ValueError("aggregate is missing a canonical venue")
     if aggregated.signal_ts is None or aggregated.data_ts is None or aggregated.expires_at is None:
         raise ValueError("directional aggregate is missing temporal provenance")
     if not isinstance(strategy_id, UUID):
@@ -86,6 +90,8 @@ def to_coordinator_signal(
         "asset_class": asset_class,
         "market": market,
         "instrument": aggregated.instrument,
+        "instrument_id": str(aggregated.instrument_id),
+        "venue": aggregated.venue,
         "timeframe": aggregated.timeframe,
         "direction": aggregated.direction,
         "signal_ts": aggregated.signal_ts.isoformat(),
@@ -110,6 +116,8 @@ def to_coordinator_signal(
     ).hexdigest()
     metadata = {
         "aggregation_version": 1,
+        "instrument_id": str(aggregated.instrument_id),
+        "venue": aggregated.venue,
         "timeframe": aggregated.timeframe,
         "source_signal_ids": list(aggregated.source_signal_ids),
         "supporting_signal_ids": list(aggregated.supporting_signal_ids),
@@ -127,6 +135,8 @@ def to_coordinator_signal(
         strategy_id=strategy_id,
         strategy_version=strategy_version,
         symbol=aggregated.instrument,
+        instrument_id=aggregated.instrument_id,
+        venue=aggregated.venue,
         asset_class=asset_class,
         market=market,
         side=OrderSide.BUY if aggregated.direction == "long" else OrderSide.SELL,

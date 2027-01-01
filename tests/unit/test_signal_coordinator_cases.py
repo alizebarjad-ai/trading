@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from decimal import Decimal
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from aat_core.config.constants import IntentType, Mode, OrderSide
 from aat_risk.kernel import evaluate_decision
@@ -28,10 +28,18 @@ from tests.unit.test_signal_coordinator_e2e import (
 )
 
 OTHER_SIGNING_KEY = b"other-signing-key"
+INSTRUMENT_ID = UUID("00000000-0000-0000-0000-000000000201")
 
 
-def _resolver(sym: str) -> InstrumentRef:
-    return InstrumentRef(instrument_id=uuid4(), symbol=sym, asset_class="forex", market="fx", tradable=True)
+def _resolver(instrument_id: UUID) -> InstrumentRef:
+    return InstrumentRef(
+        instrument_id=instrument_id,
+        symbol="EUR-USD",
+        venue="forexer",
+        asset_class="forex",
+        market="fx",
+        tradable=True,
+    )
 
 
 def _make_coordinator(
@@ -92,6 +100,8 @@ def _signal(signal_id: str = "sig-x", **overrides: Any) -> Signal:
         strategy_id=STRATEGY_ID,
         strategy_version=1,
         symbol="EUR-USD",
+        instrument_id=INSTRUMENT_ID,
+        venue="forexer",
         asset_class="forex",
         market="fx",
         side=OrderSide.BUY,
@@ -104,6 +114,15 @@ def _signal(signal_id: str = "sig-x", **overrides: Any) -> Signal:
     )
     base.update(overrides)
     return Signal(**base)
+
+
+def test_duplicate_symbol_from_wrong_venue_is_rejected_before_risk() -> None:
+    coord, store = _make_coordinator()
+    result = coord.process(_signal("sig-wrong-venue", venue="yahoo"))
+
+    assert result.status == "invalid"
+    assert result.reason == "venue mismatch"
+    assert store == set()
 
 
 def test_missing_signing_key_rejected() -> None:

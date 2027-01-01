@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 Direction = Literal["long", "short", "flat"]
 NEWS_RISK_MULTIPLIERS = {
@@ -30,6 +31,8 @@ class StrategySignal:
     strategy_id: str
     strategy_version: int
     instrument: str
+    instrument_id: UUID
+    venue: str
     timeframe: str
     direction: Direction
     signal_ts: datetime
@@ -84,6 +87,8 @@ class AggregatedSignal:
     rejected_signal_ids: tuple[str, ...]
     source_strategy_ids: tuple[str, ...]
     reason_codes: tuple[str, ...]
+    instrument_id: UUID | None = None
+    venue: str = ""
 
 
 def _aware(value: datetime, field: str) -> None:
@@ -97,10 +102,12 @@ def _unit_interval(value: float, field: str) -> None:
 
 
 def _validate_signal(signal: StrategySignal) -> None:
-    for field in ("signal_id", "strategy_id", "instrument", "timeframe", "independence_group"):
+    for field in ("signal_id", "strategy_id", "instrument", "venue", "timeframe", "independence_group"):
         value = getattr(signal, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} must be a non-empty string")
+    if not isinstance(signal.instrument_id, UUID):
+        raise ValueError("instrument_id must be a UUID")
     if type(signal.strategy_version) is not int or signal.strategy_version < 1:
         raise ValueError("strategy_version must be a positive integer")
     if signal.direction not in {"long", "short", "flat"}:
@@ -154,6 +161,8 @@ def _flat(
     *,
     context: SignalAggregationContext,
     instrument: str = "",
+    instrument_id: UUID | None = None,
+    venue: str = "",
     timeframe: str = "",
     snapshot_hash: str = "",
     source_ids: tuple[str, ...] = (),
@@ -187,6 +196,8 @@ def _flat(
         rejected_signal_ids=rejected_ids,
         source_strategy_ids=strategy_ids,
         reason_codes=reason_codes,
+        instrument_id=instrument_id,
+        venue=venue,
     )
 
 
@@ -244,7 +255,15 @@ def aggregate_strategy_signals(
     ordered = sorted(unique.values(), key=lambda item: (item.signal_id, item.strategy_id))
 
     identities = {
-        (item.instrument, item.timeframe, item.signal_ts, item.data_ts, item.data_snapshot_hash)
+        (
+            item.instrument_id,
+            item.venue,
+            item.instrument,
+            item.timeframe,
+            item.signal_ts,
+            item.data_ts,
+            item.data_snapshot_hash,
+        )
         for item in ordered
     }
     if len(identities) != 1:
@@ -254,7 +273,7 @@ def aggregate_strategy_signals(
             strategy_ids=tuple(sorted({item.strategy_id for item in ordered})),
             reason_codes=("inconsistent_decision_snapshot",),
         )
-    instrument, timeframe, signal_ts, data_ts, snapshot_hash = next(iter(identities))
+    instrument_id, venue, instrument, timeframe, signal_ts, data_ts, snapshot_hash = next(iter(identities))
     source_ids = tuple(item.signal_id for item in ordered)
     strategy_ids = tuple(sorted({item.strategy_id for item in ordered}))
 
@@ -262,6 +281,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
@@ -458,4 +479,6 @@ def aggregate_strategy_signals(
         rejected_signal_ids=tuple(sorted(rejected)),
         source_strategy_ids=tuple(sorted({signal.strategy_id for signal, _ in selected})),
         reason_codes=tuple(sorted(reason_codes)),
+        instrument_id=instrument_id,
+        venue=venue,
     )
