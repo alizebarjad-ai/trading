@@ -5,9 +5,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-import pytest
-
 from aat_portfolio.exposure import FXConversion, FXPosition, build_currency_exposure_map
+
+import pytest
 
 AS_OF = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
 
