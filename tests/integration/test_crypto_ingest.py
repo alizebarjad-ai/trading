@@ -23,12 +23,6 @@ from aat_data.ingest import (
     RawCapture,
     ingest_derivative_observations,
 )
-from aat_data.ingest import (
-    DerivativeObservationCapture,
-    OrderBookCapture,
-    RawCapture,
-    ingest_derivative_observations,
-)
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
