@@ -118,9 +118,7 @@ class _FixedAgent:
         self._model_ref = model_ref
 
     def __call__(self, ctx: AgentContext) -> AgentMessage:
-        return _fixed_message(
-            AgentName(self.name), ctx, self._payload, self._confidence, self._model_ref
-        )
+        return _fixed_message(AgentName(self.name), ctx, self._payload, self._confidence, self._model_ref)
 
 
 def test_chief_does_not_turn_technical_and_regime_heuristics_into_probabilities() -> None:
