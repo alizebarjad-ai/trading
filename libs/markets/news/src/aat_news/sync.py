@@ -74,9 +74,7 @@ def seed_hash(text_value: str) -> str:
     return content_hash(f"{normalize(text_value)}")
 
 
-def _provider_metadata(
-    item: FeedItem, existing: Mapping[str, Any] | None = None
-) -> dict[str, Any]:
+def _provider_metadata(item: FeedItem, existing: Mapping[str, Any] | None = None) -> dict[str, Any]:
     metadata = dict(existing or {})
     metadata.update(item.provider_metadata)
     if item.provider_item_id:
@@ -267,14 +265,15 @@ def _insert_items(
                             "provider_item_id": item.provider_item_id if replace_provider else None,
                             "provider_version": item.provider_version if replace_provider else None,
                             "language": item.language or duplicate["language"],
-                            "content_type": item.content_type if higher_trust or not duplicate["provider_item_id"] else duplicate["content_type"],
+                            "content_type": item.content_type
+                            if higher_trust or not duplicate["provider_item_id"]
+                            else duplicate["content_type"],
                             "metadata": json.dumps(merged_metadata, sort_keys=True),
                             "id": duplicate["news_id"],
                         },
                     )
-                if (
-                    previous_provider is not None
-                    and str(previous_provider["news_id"]) != str(duplicate["news_id"])
+                if previous_provider is not None and str(previous_provider["news_id"]) != str(
+                    duplicate["news_id"]
                 ):
                     conn.execute(
                         text(
@@ -286,17 +285,13 @@ def _insert_items(
                             "previous_id": previous_provider["news_id"],
                         },
                     )
-                    previous_hash = simhash(
-                        f"{previous_provider['title']} {previous_provider['body'] or ''}"
-                    )
+                    previous_hash = simhash(f"{previous_provider['title']} {previous_provider['body'] or ''}")
                     with contextlib.suppress(ValueError):
                         simhashes.remove(previous_hash)
                 continue
             sh = simhash(f"{item.title} {item.body}")
             if previous_provider is not None:
-                previous_hash = simhash(
-                    f"{previous_provider['title']} {previous_provider['body'] or ''}"
-                )
+                previous_hash = simhash(f"{previous_provider['title']} {previous_provider['body'] or ''}")
                 with contextlib.suppress(ValueError):
                     simhashes.remove(previous_hash)
             elif any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
@@ -574,9 +569,7 @@ def sync_news(
                     limit=limit,
                 )
             except Exception as exc:
-                errors.append(
-                    f"{provider.name}:{symbol}: {type(exc).__name__}: {exc}"
-                )
+                errors.append(f"{provider.name}:{symbol}: {type(exc).__name__}: {exc}")
                 continue
             feeds += 1
             fetched += len(items)
