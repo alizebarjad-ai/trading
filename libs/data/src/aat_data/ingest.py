@@ -213,11 +213,18 @@ def ingest_economic_release_results(
         normalized.append({"published_at": published_at, "payload": payload})
         hash_material.append({"published_at": published_at.isoformat(), "payload": payload})
 
+    raw_fetched_at: list[datetime] = []
     for raw in raw_captures:
         if raw.fetched_at.tzinfo is None or raw.fetched_at.utcoffset() is None:
             raise ValueError("raw capture timestamp must be timezone-aware")
-        if to_utc(raw.fetched_at) > received_at:
+        fetched_at = to_utc(raw.fetched_at)
+        if fetched_at > received_at:
             raise ValueError("raw capture timestamp cannot be later than receipt time")
+        raw_fetched_at.append(fetched_at)
+
+    latest_raw_fetched_at = max(raw_fetched_at)
+    if any(item["published_at"] > latest_raw_fetched_at for item in normalized):
+        raise ValueError("source publication timestamp cannot be later than raw capture time")
 
     dataset = f"macro_release_result:{source.strip().lower()}"
     started_at = to_utc(min(item.fetched_at for item in raw_captures))
