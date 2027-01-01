@@ -57,7 +57,7 @@ def test_gold_fundamental_context_preserves_etf_and_supply_demand_lineage() -> N
     assert context["etf_flows"][0]["value"] == 42.5
     assert context["supply_demand"][0]["metric"] == "central_bank_net_purchases"
     assert context["is_trade_signal"] is False
-    assert set(used) == {etf, central_bank}
+    assert used == [etf, central_bank]
 
 
 def test_gold_fundamental_context_uses_latest_visible_revision_per_metric_period() -> None:
