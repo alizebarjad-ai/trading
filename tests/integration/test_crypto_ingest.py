@@ -519,6 +519,31 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
                 ],
             },
         },
+        "/v5/market/recent-trade": {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {
+                "category": "linear",
+                "list": [
+                    {
+                        "execId": "trade-1",
+                        "symbol": venue_symbol,
+                        "price": "100",
+                        "size": "0.2",
+                        "side": "Buy",
+                        "time": str(timestamp_ms),
+                    },
+                    {
+                        "execId": "trade-2",
+                        "symbol": venue_symbol,
+                        "price": "101",
+                        "size": "0.1",
+                        "side": "Sell",
+                        "time": str(timestamp_ms + 1000),
+                    },
+                ],
+            },
+        },
         "/v5/market/orderbook": {
             "retCode": 0,
             "retMsg": "OK",
@@ -557,6 +582,7 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
         category="linear",
         open_interest_unit="BTC",
         liquidation_quantity_unit="BTC",
+        taker_flow_quantity_unit="BTC",
         get=get,
         now=received_at,
         liquidation_messages=[liquidation_message],
@@ -565,10 +591,12 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
     assert report.open_interest_rows == 1
     assert report.long_short_rows == 1
     assert report.funding_rows == 1
+    assert report.taker_flow_rows == 1
+    assert report.taker_trade_count == 2
     assert report.liquidation_rows == 1
     assert report.order_book_levels == 1
-    assert report.result.received == 5
-    assert report.result.inserted == 5
+    assert report.result.received == 6
+    assert report.result.inserted == 6
 
     gateway = DataGateway(engine)
     visible = gateway.get_derivative_observations(
@@ -580,6 +608,7 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
         "open_interest",
         "long_short_ratio",
         "funding_rate",
+        "taker_flow_imbalance",
         "liquidation",
     }
     assert (
@@ -598,6 +627,7 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
             category="linear",
             open_interest_unit="BTC",
             liquidation_quantity_unit="BTC",
+            taker_flow_quantity_unit="BTC",
             get=get,
             now=received_at,
         )

@@ -25,6 +25,7 @@ DERIVATIVES_INTERVALS = ("5min", "15min", "30min", "1h", "4h", "1d")
 MAX_OPEN_INTEREST_LIMIT = 200
 MAX_ACCOUNT_RATIO_LIMIT = 500
 MAX_ORDERBOOK_LIMIT = 1000
+MAX_RECENT_TRADE_LIMIT = 1000
 ORDERBOOK_CATEGORIES = ("spot", "linear", "inverse")
 
 
@@ -253,6 +254,126 @@ def parse_funding_history(payload: Mapping[str, Any]) -> list[DerivativeObservat
             )
         )
     return observations
+
+
+def fetch_recent_trades(
+    symbol: str,
+    *,
+    category: str,
+    limit: int = 500,
+    get: HttpGet = http_get,
+) -> FetchResult:
+    """Fetch the latest public trades; Bybit documents side as the taker side."""
+    if category not in DERIVATIVES_CATEGORIES:
+        raise ValueError("recent-trade category must be linear or inverse")
+    if not 1 <= limit <= MAX_RECENT_TRADE_LIMIT:
+        raise ValueError(f"recent-trade limit must be in [1, {MAX_RECENT_TRADE_LIMIT}]")
+    return _fetch(
+        "/v5/market/recent-trade",
+        {"category": category, "symbol": symbol.upper(), "limit": str(limit)},
+        get=get,
+    )
+
+
+def parse_recent_taker_flow(
+    payload: Mapping[str, Any],
+    *,
+    quantity_unit: str,
+    limit: int = 500,
+) -> list[DerivativeObservationCapture]:
+    """Aggregate one latest-trades page into a taker-side imbalance observation.
+
+    The endpoint has no start/end time parameters. This is deliberately stored
+    as a sample, not represented as a fixed-duration volume bar. Quantity units
+    are caller-supplied because the parser does not infer contract units.
+    """
+    if not quantity_unit.strip():
+        raise ValueError("taker-flow quantity unit must be explicitly supplied")
+    if not 1 <= limit <= MAX_RECENT_TRADE_LIMIT:
+        raise ValueError(f"recent-trade limit must be in [1, {MAX_RECENT_TRADE_LIMIT}]")
+
+    result = _result(payload)
+    category = str(result.get("category") or "").strip().lower()
+    if category not in DERIVATIVES_CATEGORIES:
+        raise VenueError("Bybit recent-trade response must identify linear or inverse category")
+    rows = result.get("list") or []
+    if not isinstance(rows, list):
+        raise VenueError("Bybit recent-trade list is not an array")
+    if len(rows) > limit:
+        raise VenueError("Bybit recent-trade response exceeds the requested sample limit")
+    if not rows:
+        return []
+
+    symbol: str | None = None
+    seen_ids: set[str] = set()
+    buy_volume = Decimal("0")
+    sell_volume = Decimal("0")
+    buy_count = 0
+    sell_count = 0
+    timestamps: list[datetime] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise VenueError("Bybit recent-trade row is not an object")
+        exec_id = str(row.get("execId") or "").strip()
+        if not exec_id or exec_id in seen_ids:
+            raise VenueError("Bybit recent-trade execution IDs must be present and unique")
+        seen_ids.add(exec_id)
+        row_symbol = str(row.get("symbol") or result.get("symbol") or "").strip().upper()
+        if not row_symbol:
+            raise VenueError("Bybit recent-trade row has no symbol")
+        if symbol is None:
+            symbol = row_symbol
+        elif row_symbol != symbol:
+            raise VenueError("Bybit recent-trade sample contains multiple symbols")
+        side = str(row.get("side") or "")
+        size = _decimal(row.get("size"), field="recent-trade size", positive=True)
+        timestamp = _timestamp_ms(row.get("time"), field="recent-trade")
+        if side == "Buy":
+            buy_volume += size
+            buy_count += 1
+        elif side == "Sell":
+            sell_volume += size
+            sell_count += 1
+        else:
+            raise VenueError(f"invalid Bybit recent-trade taker side {side!r}")
+        timestamps.append(timestamp)
+
+    total_volume = buy_volume + sell_volume
+    if total_volume <= 0 or symbol is None:
+        raise VenueError("Bybit recent-trade sample has no positive taker volume")
+    ordered_ids = "|".join(sorted(seen_ids))
+    sample_hash = hashlib.sha256(f"{category}|{symbol}|{quantity_unit}|{ordered_ids}".encode()).hexdigest()
+    sample_start = min(timestamps)
+    sample_end = max(timestamps)
+    imbalance = (buy_volume - sell_volume) / total_volume
+    return [
+        DerivativeObservationCapture(
+            kind="taker_flow_imbalance",
+            observed_at=sample_end,
+            value=imbalance,
+            unit="fraction_of_sample_taker_volume",
+            source_event_id=f"bybit_taker_sample:{sample_hash}",
+            metadata={
+                "category": category,
+                "symbol": symbol,
+                "quantity_unit": quantity_unit,
+                "buy_volume": str(buy_volume),
+                "sell_volume": str(sell_volume),
+                "total_volume": str(total_volume),
+                "trade_count": len(rows),
+                "buy_trade_count": buy_count,
+                "sell_trade_count": sell_count,
+                "sample_start_at": sample_start.isoformat(),
+                "sample_end_at": sample_end.isoformat(),
+                "sample_limit": limit,
+                "sample_truncated": len(rows) >= limit,
+                "sample_type": "latest_public_trade_page",
+                "fixed_time_window": False,
+                "side_semantics": "Bybit documents side as taker side",
+                "execution_ids_sha256": sample_hash,
+            },
+        )
+    ]
 
 
 def fetch_orderbook_snapshot(
