@@ -25,6 +25,7 @@ from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, Histo
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
+    manifest_for,
     spec_from_family,
     validate_params,
     write_artifact,
@@ -81,7 +82,7 @@ def test_session_strategy_families_support_crypto_with_explicit_session_context(
     assert spec.asset_class == "crypto"
     assert spec.family == family
     assert spec.template == family
-    manifest = __import__("aat_strategy_lab.generator", fromlist=["manifest_for"]).manifest_for(spec)
+    manifest = manifest_for(spec)
     assert manifest["asset_class"] == "crypto"
 
 
