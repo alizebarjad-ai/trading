@@ -48,10 +48,12 @@ def _rec(
     contradictions: list[str] | None = None,
     published_at: datetime | None = None,
     sentiment_confidence: float | None = None,
+    source: str = "test_feed",
+    provider_metadata: dict[str, Any] | None = None,
 ) -> NewsRecord:
     return NewsRecord(
         news_id=str(uuid4()),
-        source="test_feed",
+        source=source,
         source_url=None,
         title=f"{symbol} headline",
         body="body",
@@ -67,6 +69,7 @@ def _rec(
         contradictions=contradictions or [],
         model_ref=MODEL_REF,
         sentiment_confidence=sentiment_confidence,
+        provider_metadata=provider_metadata or {},
     )
 
 
@@ -503,6 +506,32 @@ def test_news_agent_returns_events_with_analog_and_contradictions() -> None:
     assert msg.evidence and msg.evidence[0].kind == "news"
     # 10% confidence reduction for contradictions.
     assert msg.confidence < 0.5
+
+
+def test_news_agent_exposes_all_provider_sources_and_version_refs() -> None:
+    rec = _rec(
+        source="bloomberg",
+        provider_metadata={
+            "provider_observations": [
+                {
+                    "source": "bloomberg",
+                    "provider_item_id": "bbg-42",
+                    "provider_version": "v2",
+                },
+                {
+                    "source": "reuters",
+                    "provider_item_id": "rtr-42",
+                    "provider_version": "v3",
+                },
+            ]
+        },
+    )
+    message = NewsAgent()(_ctx(FakeGateway([rec])))
+    payload = NewsPayload.model_validate(message.payload)
+    assert payload.events[0].source == "bloomberg + reuters"
+    assert message.evidence[0].note is not None
+    assert "bbg-42@v2" in message.evidence[0].note
+    assert "rtr-42@v3" in message.evidence[0].note
 
 
 def test_news_and_sentiment_agents_degrade_without_news_or_symbol() -> None:
