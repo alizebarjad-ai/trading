@@ -208,6 +208,100 @@ class LSEGNewsProvider:
             close()
 
 
+class BloombergRequestBuilder(Protocol):
+    """Build the request using the exact schema supplied for the entitled Bloomberg product."""
+
+    def __call__(
+        self,
+        request: Any,
+        *,
+        query: str,
+        start: datetime | None,
+        end: datetime,
+        limit: int,
+    ) -> None: ...
+
+
+class BloombergMessageParser(Protocol):
+    """Extract normalized headline fields from a Bloomberg BLPAPI response message."""
+
+    def __call__(self, message: Any) -> Iterable[Mapping[str, Any]]: ...
+
+
+class BloombergBLPAPIClient:
+    """Synchronous BLPAPI session wrapper with product-specific request/parser callbacks.
+
+    service_name, request_type, request_builder and response_parser must come from
+    the user's Bloomberg product documentation and entitlements. No service name,
+    request name, or response element is guessed by AAT.
+    """
+
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        service_name: str,
+        request_type: str,
+        request_builder: BloombergRequestBuilder,
+        response_parser: BloombergMessageParser,
+        timeout_ms: int = 10_000,
+        blpapi_module: Any | None = None,
+    ) -> None:
+        if timeout_ms < 1:
+            raise ValueError("timeout_ms must be positive")
+        if blpapi_module is None:
+            try:
+                import blpapi as blpapi_module
+            except ImportError as exc:
+                raise NewsProviderError(
+                    "Bloomberg BLPAPI SDK is not installed for this Python environment"
+                ) from exc
+        self._blpapi = blpapi_module
+        self._request_type = request_type
+        self._request_builder = request_builder
+        self._response_parser = response_parser
+        self._timeout_ms = timeout_ms
+        options = self._blpapi.SessionOptions()
+        options.setServerHost(host)
+        options.setServerPort(port)
+        self._session = self._blpapi.Session(options)
+        if not self._session.start():
+            raise NewsProviderError("Bloomberg BLPAPI session could not be started")
+        if not self._session.openService(service_name):
+            self._session.stop()
+            raise NewsProviderError(f"Bloomberg BLPAPI service {service_name!r} could not be opened")
+        self._service = self._session.getService(service_name)
+        self._closed = False
+
+    def fetch_news(
+        self, *, query: str, start: datetime | None, end: datetime, limit: int
+    ) -> list[Mapping[str, Any]]:
+        if self._closed:
+            raise NewsProviderError("Bloomberg BLPAPI client is closed")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        request = self._service.createRequest(self._request_type)
+        self._request_builder(request, query=query, start=start, end=end, limit=limit)
+        self._session.sendRequest(request)
+        records: list[Mapping[str, Any]] = []
+        while True:
+            event = self._session.nextEvent(self._timeout_ms)
+            event_type = event.eventType()
+            if event_type == self._blpapi.Event.TIMEOUT:
+                raise NewsProviderError("Bloomberg BLPAPI request timed out")
+            for message in event:
+                records.extend(self._response_parser(message))
+            if event_type == self._blpapi.Event.RESPONSE:
+                break
+        return records[:limit]
+
+    def close(self) -> None:
+        if not self._closed:
+            self._session.stop()
+            self._closed = True
+
+
 class BloombergNewsProvider:
     """Normalize records returned by an authorized Bloomberg BLPAPI/news client.
 
