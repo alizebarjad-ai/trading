@@ -200,19 +200,19 @@ def build_currency_exposure_map(
                 conversion_status = "missing"
                 conversion_ref = {}
             else:
-                observed = _aware(observation.observed_at, "observation.observed_at")
-                received = _aware(observation.received_at, "observation.received_at")
+                observed = _aware(selected_conversion.observed_at, "conversion.observed_at")
+                received = _aware(selected_conversion.received_at, "conversion.received_at")
                 if cutoff - observed > max_observation_age:
                     rate = None
                     conversion_status = "stale"
                 else:
-                    rate = observation.rate_to_portfolio
+                    rate = selected_conversion.rate_to_portfolio
                     conversion_status = "available"
                 conversion_ref = {
-                    "source": observation.source,
-                    "observation_id": observation.observation_id,
-                    "venue": observation.venue,
-                    "instrument_id": observation.instrument_id,
+                    "source": selected_conversion.source,
+                    "observation_id": selected_conversion.observation_id,
+                    "venue": selected_conversion.venue,
+                    "instrument_id": selected_conversion.instrument_id,
                     "observed_at": observed.isoformat(),
                     "received_at": received.isoformat(),
                 }
