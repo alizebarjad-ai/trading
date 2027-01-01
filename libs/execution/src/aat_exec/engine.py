@@ -1079,6 +1079,37 @@ class ExecutionEngine:
                 raise ExecutionError("POSITION_CLOSED", "position is already closed", status=409)
             quantity = Decimal(str(pos["quantity"]))
             base_key = flatten_key(position_id, quantity)
+            # Older flatten rows did not persist position_id in their signal.
+            # If one is still active for this account/instrument/strategy, its
+            # relationship to this position cannot be proven safely: reconcile
+            # it before creating another reduce-only order.
+            legacy_active = (
+                conn.execute(
+                    text(
+                        "SELECT o.order_id, o.state FROM trading.decisions d "
+                        "JOIN trading.orders o ON o.decision_id = d.decision_id "
+                        "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' IS NULL "
+                        "AND d.portfolio_id = :pid AND d.instrument_id = :iid AND d.strategy_id = :sid "
+                        "AND o.account_id = :aid AND o.state IN "
+                        "('RISK_APPROVED','SUBMITTING','UNKNOWN_SUBMIT','ACKNOWLEDGED','PARTIALLY_FILLED') "
+                        "ORDER BY d.created_at DESC"
+                    ),
+                    {
+                        "pid": str(pos["portfolio_id"]),
+                        "iid": str(pos["instrument_id"]),
+                        "sid": str(pos["strategy_id"]),
+                        "aid": str(pos["account_id"]),
+                    },
+                )
+                .mappings()
+                .all()
+            )
+            if legacy_active:
+                raise ExecutionError(
+                    "FLATTEN_RECONCILIATION_REQUIRED",
+                    "an unbound legacy flatten order is still active for this account/instrument/strategy",
+                    status=409,
+                )
             prior_attempts = (
                 conn.execute(
                     text(
@@ -1095,22 +1126,35 @@ class ExecutionEngine:
                 .all()
             )
             attempt = len(prior_attempts)
-            if prior_attempts:
-                latest = prior_attempts[0]
-                latest_state = OrderState(str(latest["state"]))
-                if latest_state in {
+            active_attempts = [
+                row
+                for row in prior_attempts
+                if OrderState(str(row["state"]))
+                in {
                     OrderState.RISK_APPROVED,
                     OrderState.SUBMITTING,
                     OrderState.UNKNOWN_SUBMIT,
                     OrderState.ACKNOWLEDGED,
                     OrderState.PARTIALLY_FILLED,
-                }:
-                    return {
-                        "order_id": UUID(str(latest["order_id"])),
-                        "decision_id": UUID(str(latest["decision_id"])),
-                        "state": latest_state,
-                        "idempotent_replay": True,
-                    }
+                }
+            ]
+            if len(active_attempts) > 1:
+                raise ExecutionError(
+                    "FLATTEN_RECONCILIATION_REQUIRED",
+                    "multiple active flatten attempts exist for this position",
+                    status=409,
+                )
+            if active_attempts:
+                active = active_attempts[0]
+                return {
+                    "order_id": UUID(str(active["order_id"])),
+                    "decision_id": UUID(str(active["decision_id"])),
+                    "state": OrderState(str(active["state"])),
+                    "idempotent_replay": True,
+                }
+            if prior_attempts:
+                latest = prior_attempts[0]
+                latest_state = OrderState(str(latest["state"]))
                 if latest_state not in {OrderState.REJECTED, OrderState.CANCELED}:
                     raise ExecutionError(
                         "FLATTEN_RECONCILIATION_REQUIRED",
