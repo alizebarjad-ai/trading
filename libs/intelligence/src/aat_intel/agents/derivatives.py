@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import EvidenceRef
+from aat_core.contracts.agent import AgentMessage, EvidenceRef
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
 AGENT_VERSION = "1.0.0"
@@ -22,7 +22,7 @@ class DerivativesAgent:
     name = AgentName.DERIVATIVES.value
     version = AGENT_VERSION
 
-    def __call__(self, ctx: AgentContext):
+    def __call__(self, ctx: AgentContext) -> AgentMessage:
         if ctx.gateway is None:
             return degraded_message(
                 agent=AgentName.DERIVATIVES,
