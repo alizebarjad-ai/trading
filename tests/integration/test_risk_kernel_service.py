@@ -708,7 +708,7 @@ def test_fx_conversion_uses_forexer_instead_of_same_pair_yahoo(engine: Engine) -
         ],
     )
     with engine.connect() as conn:
-        rate = _fx_rate_quote_to_base(conn, "USD", "EUR", NOW, "1h")
+        rate = _fx_rate_quote_to_base(conn, "USD", "EUR", NOW)
     assert rate == Decimal("1") / Decimal("1.10")
 
 
@@ -737,7 +737,7 @@ def test_fx_conversion_rejects_stale_forexer_rate(engine: Engine) -> None:
         ],
     )
     with engine.connect() as conn, pytest.raises(ContextUnavailable, match="stale FX conversion rate"):
-        _fx_rate_quote_to_base(conn, "USD", "GBP", NOW, "1h")
+        _fx_rate_quote_to_base(conn, "USD", "GBP", NOW)
 
 
 def test_fx_conversion_does_not_fall_back_to_yahoo_only_pair(engine: Engine) -> None:
@@ -756,4 +756,4 @@ def test_fx_conversion_does_not_fall_back_to_yahoo_only_pair(engine: Engine) -> 
         ],
     )
     with engine.connect() as conn, pytest.raises(ContextUnavailable, match="no fresh forexer FX rate"):
-        _fx_rate_quote_to_base(conn, "SEK", "NOK", NOW, "1h")
+        _fx_rate_quote_to_base(conn, "SEK", "NOK", NOW)
