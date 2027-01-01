@@ -392,11 +392,14 @@ def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engi
     assert result.duplicates_exact == 1
     with engine.connect() as conn:
         row = conn.execute(
-            text("SELECT source, source_url, trust_score FROM intel.news_items")
+            text("SELECT source, source_url, trust_score, provider_item_id, provider_version, provider_metadata FROM intel.news_items")
         ).one()
     assert row[0] == "bloomberg"
     assert row[1] == "bloomberg://same-story"
     assert float(row[2]) == 0.9
+    assert row[3] == "bloomberg-same-story"
+    assert row[4] == "2026-12-26T11:58:00Z"
+    assert row[5]["provider_observations"][0]["source"] == "bloomberg"
 
 
 def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: Engine) -> None:
