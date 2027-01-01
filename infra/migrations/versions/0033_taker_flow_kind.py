@@ -43,8 +43,8 @@ def downgrade() -> None:
             RAISE EXCEPTION
               'cannot downgrade while taker_flow_imbalance observations exist';
           END IF;
-        END
-        $$
+        END;
+        $;
         """
     )
     op.drop_constraint(
