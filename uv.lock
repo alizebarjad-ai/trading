@@ -200,6 +200,7 @@ dependencies = [
     { name = "aat-core" },
     { name = "aat-data" },
     { name = "aat-ml" },
+    { name = "aat-strategy-runtime" },
     { name = "langgraph" },
     { name = "langgraph-checkpoint-postgres" },
 ]
@@ -209,6 +210,7 @@ requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "aat-data", editable = "libs/data" },
     { name = "aat-ml", editable = "libs/ml" },
+    { name = "aat-strategy-runtime", editable = "libs/strategy_runtime" },
     { name = "langgraph", specifier = ">=0.2" },
     { name = "langgraph-checkpoint-postgres", specifier = ">=2.0" },
 ]
@@ -335,6 +337,7 @@ dependencies = [
     { name = "aat-core" },
     { name = "aat-data" },
     { name = "aat-risk" },
+    { name = "aat-strategy-runtime" },
     { name = "numpy" },
     { name = "optuna" },
     { name = "pyyaml" },
@@ -346,10 +349,26 @@ requires-dist = [
     { name = "aat-core", editable = "libs/core" },
     { name = "aat-data", editable = "libs/data" },
     { name = "aat-risk", editable = "libs/risk_kernel" },
+    { name = "aat-strategy-runtime", editable = "libs/strategy_runtime" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "optuna", specifier = ">=3.6" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "sqlalchemy", specifier = ">=2.0" },
+]
+
+[[package]]
+name = "aat-strategy-runtime"
+version = "0.1.0"
+source = { editable = "libs/strategy_runtime" }
+dependencies = [
+    { name = "aat-core" },
+    { name = "aat-data" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aat-core", editable = "libs/core" },
+    { name = "aat-data", editable = "libs/data" },
 ]
 
 [[package]]
