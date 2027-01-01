@@ -7,9 +7,9 @@ from types import TracebackType
 from typing import Any, cast
 
 import pytest
-from sqlalchemy import Engine
 
 from aat_intel.service import resolve_instrument
+from sqlalchemy import Engine
 
 
 class _Result:
