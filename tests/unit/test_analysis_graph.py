@@ -293,6 +293,15 @@ def test_chief_includes_macro_and_fundamental_context() -> None:
             model_ref="direction-model:test",
         ),
         _FixedAgent(
+            AgentName.NEWS.value,
+            {
+                "events": [{"sentiment": -0.5, "importance": 0.8}],
+                "contradictions": ["news-a", "news-b"],
+            },
+            0.7,
+            model_ref="news-agent:test",
+        ),
+        _FixedAgent(
             AgentName.FUNDAMENTAL.value,
             {
                 "valuation": {"fair_value": "200.0", "margin_of_safety": 0.1},
@@ -313,5 +322,10 @@ def test_chief_includes_macro_and_fundamental_context() -> None:
     assert chief.payload["fundamental"]["sector_rank"] is None
     assert chief.payload["fundamental"]["valuation"]["margin_of_safety"] == 0.1
     assert {"macro": "risk_off", "direction": "up"} in chief.payload["conflicts"]
-    # the numeric vote itself is unchanged by macro/fundamental context
+    # News contradictions affect contextual decision confidence, not calibrated probabilities.
     assert chief.payload["direction"] == "up"
+    assert chief.payload["confidence"] == 0.6
+    assert chief.payload["probability_confidence"] == 0.6
+    assert chief.payload["decision_confidence"] == 0.54
+    assert chief.confidence == 0.54
+    assert chief.payload["probability_up"] == 0.6
