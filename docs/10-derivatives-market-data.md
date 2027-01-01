@@ -41,9 +41,9 @@ Official contracts used:
 
 ## Storage
 
-Migration `0032_derivatives_market_observations` adds:
+Migration `0032_derivatives_market_observations` adds the observation and order-book tables. Migration `0033_taker_flow_kind` extends the observation-kind constraint to allow the normalized taker-flow sample without adding a new table:
 
-- `market_data.derivatives_observations` for funding, open interest, long/short ratio, taker-flow samples and liquidation events.
+- `market_data.derivatives_observations` for funding, open interest, long/short ratio and liquidation events; PR #131 adds `taker_flow_imbalance` as an allowed kind through migration `0033_taker_flow_kind`.
 - `market_data.order_book_snapshots` for immutable depth snapshots.
 - Unique keys for provider event IDs and same-timestamp observations to make retries idempotent.
 - Source, venue, source version, market observation time, receipt time and metadata for lineage.

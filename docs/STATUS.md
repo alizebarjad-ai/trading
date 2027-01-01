@@ -426,4 +426,5 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Adds the official public recent-trades endpoint as a source for taker-side volume imbalance. Bybit explicitly documents the trade side as the taker side.
 - The parser stores a sample-level imbalance with explicit quantity unit, sample boundaries, trade counts, truncation flag and hashed execution-ID identity. It does not pretend the latest trade page is a fixed-duration volume bar.
 - The derivatives intelligence agent only counts a sample when its latest trade is no more than 300 seconds old. It remains evidence-only with no execution authority.
-- Uses synthetic tests only; no live request, market-data extraction, migration, database write, backtest or deployment.
+- Adds migration `0033_taker_flow_kind` to permit the new observation kind; it is code only and has not been run against any user database.
+- Uses synthetic tests only; no live request, market-data extraction, user database migration/write, backtest or deployment.
