@@ -90,28 +90,28 @@ def build_currency_exposure_map(
         raise ValueError("max_observation_age must not be negative")
 
     conversion_by_currency: dict[str, FXConversion] = {}
-    for conversion in conversions:
-        currency = _currency(conversion.currency, "conversion.currency")
+    for observation in conversions:
+        currency = _currency(observation.currency, "conversion.currency")
         if currency == base_ccy:
             raise ValueError("portfolio base currency uses the explicit identity conversion")
         if currency in conversion_by_currency:
             raise ValueError(f"duplicate conversion for {currency}")
-        _positive(conversion.rate_to_portfolio, f"conversion rate for {currency}")
+        _positive(observation.rate_to_portfolio, f"conversion rate for {currency}")
         if not all(
             str(value).strip()
             for value in (
-                conversion.source,
-                conversion.observation_id,
-                conversion.venue,
-                conversion.instrument_id,
+                observation.source,
+                observation.observation_id,
+                observation.venue,
+                observation.instrument_id,
             )
         ):
             raise ValueError(f"conversion provenance is incomplete for {currency}")
-        observed = _aware(conversion.observed_at, "conversion.observed_at")
-        received = _aware(conversion.received_at, "conversion.received_at")
+        observed = _aware(observation.observed_at, "observation.observed_at")
+        received = _aware(observation.received_at, "observation.received_at")
         if observed > received or received > cutoff:
             raise ValueError(f"conversion timestamps are not point-in-time eligible for {currency}")
-        conversion_by_currency[currency] = conversion
+        conversion_by_currency[currency] = observation
 
     seen_positions: set[str] = set()
     native: dict[str, dict[str, Decimal]] = {}
@@ -194,25 +194,25 @@ def build_currency_exposure_map(
                 "received_at": cutoff.isoformat(),
             }
         else:
-            conversion = conversion_by_currency.get(currency)
-            if conversion is None:
+            selected_conversion = conversion_by_currency.get(currency)
+            if selected_conversion is None:
                 rate = None
                 conversion_status = "missing"
                 conversion_ref = {}
             else:
-                observed = _aware(conversion.observed_at, "conversion.observed_at")
-                received = _aware(conversion.received_at, "conversion.received_at")
+                observed = _aware(observation.observed_at, "observation.observed_at")
+                received = _aware(observation.received_at, "observation.received_at")
                 if cutoff - observed > max_observation_age:
                     rate = None
                     conversion_status = "stale"
                 else:
-                    rate = conversion.rate_to_portfolio
+                    rate = observation.rate_to_portfolio
                     conversion_status = "available"
                 conversion_ref = {
-                    "source": conversion.source,
-                    "observation_id": conversion.observation_id,
-                    "venue": conversion.venue,
-                    "instrument_id": conversion.instrument_id,
+                    "source": observation.source,
+                    "observation_id": observation.observation_id,
+                    "venue": observation.venue,
+                    "instrument_id": observation.instrument_id,
                     "observed_at": observed.isoformat(),
                     "received_at": received.isoformat(),
                 }
