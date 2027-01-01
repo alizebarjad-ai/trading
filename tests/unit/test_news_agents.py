@@ -13,6 +13,7 @@ from aat_fred.calendar import parse_fomc_calendar
 from aat_intel.agents.base import AgentContext
 from aat_intel.agents.news import NewsAgent
 from aat_intel.agents.sentiment import SentimentAgent
+from aat_news import cli as news_cli
 from aat_news.analysis import (
     MODEL_REF,
     analyze_text,
@@ -369,6 +370,17 @@ def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body
     assert items[0].provider_item_id == "bbg-story-1"
     assert provider.fetch_for_instrument("BTC-USD", start=None, end=AS_OF, limit=20) == []
     assert client.calls == 1
+
+
+def test_licensed_news_providers_are_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "AAT_LSEG_NEWS_ENABLED",
+        "AAT_BLOOMBERG_NEWS_ENABLED",
+        "AAT_LSEG_NEWS_QUERIES_JSON",
+        "AAT_BLOOMBERG_NEWS_QUERIES_JSON",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert news_cli._licensed_providers() == []
 
 
 def test_rss_parse_cleans_text_and_drops_future_items() -> None:
