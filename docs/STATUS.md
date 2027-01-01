@@ -330,3 +330,10 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Source review confirmed that `flatten_position` returned a prior rejected/canceled flatten order forever because the idempotency key did not distinguish a new attempt. A definitive venue rejection therefore prevented a later operator retry. Fix and regression tests are tracked in the current execution-safety PR.
 - Source review confirmed that the exit/reduce/flatten path rejected R018 when spread/book data was missing, stale, invalid or above the entry threshold. This contradicted the risk-reduction principle. R018 must be entry-only; exit spread is retained as non-blocking audit telemetry. Fix and regression tests are tracked in the current execution-safety PR.
 - Unknown, submitting, acknowledged or partially-filled flatten orders must never be resubmitted until authoritative reconciliation or confirmed cancellation/rejection. Only terminal no-fill rejection/cancellation permits a new attempt.
+
+
+## Phase 1 — venue identity audit — 2027-01-01
+
+- Execution-safety fixes from PR #119 are integrated in main at `55324065f63ae6bbc02f004d3da35b6e5aa2c0e0`; R018 no longer blocks risk-reducing exits and flatten retries distinguish terminal attempts while preserving no-resend for unresolved orders.
+- A new G1 defect was confirmed in `aat_intel.service.resolve_instrument`: `LIMIT 1` selected an arbitrary row when the same symbol existed on Forexer and Yahoo. The correlation agent also keyed its close series by bare symbol, allowing one Venue to overwrite another, and persistence resolved the symbol again rather than using the original canonical instrument ID.
+- Venue-aware resolution, venue-qualified correlation keys, exact instrument-ID persistence, and regression tests are being implemented. No market data has been extracted, no migration has been applied, and Neon is not required for this code change.
