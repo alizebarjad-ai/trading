@@ -149,7 +149,7 @@ class CorrelationAgent:
                     kind="correlation_matrix",
                     ref=matrix_ref,
                     published_at=last_ts,
-                    note=f"{len(symbols)} instruments, {n_returns} returns",
+                    note=f"{len(instrument_keys)} instruments, {n_returns} returns",
                 )
             ],
             rationale=f"{len(alerts)} correlation shift alerts",
