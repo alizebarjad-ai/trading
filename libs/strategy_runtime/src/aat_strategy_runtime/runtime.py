@@ -418,8 +418,12 @@ def evaluate_strategy_runtime(
     payload = _bar_payload(visible)
     data_ts = _utc(visible[-1].ts, "bar.ts")
     refs = tuple(dict(item) for item in source_refs)
-    if not _source_refs_valid(refs, cutoff):
-        return blocked_strategy_runtime(profile, as_of=cutoff, reason="source/ingest/timestamp provenance is missing or not point-in-time eligible")
+    if not _source_refs_valid(refs, cutoff) or sum(int(item["row_count"]) for item in refs) != len(visible):
+        return blocked_strategy_runtime(
+            profile,
+            as_of=cutoff,
+            reason="source/ingest/timestamp provenance is missing, incomplete or not point-in-time eligible",
+        )
     if not _session_context_valid(session_context, as_of=cutoff, data_ts=data_ts):
         session_context = None
     available_contexts = ("session_context",) if session_context is not None else ()
