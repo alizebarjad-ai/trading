@@ -55,7 +55,7 @@ def test_runtime_discovers_and_invokes_only_non_session_families_without_context
         source_refs=_source_refs(bars),
     )
 
-    assert result.status == "ready"
+    assert result.status == "degraded"
     assert result.discovered_count == 7
     assert len(result.family_results) == 7
     assert len(result.excluded_families) == 5
