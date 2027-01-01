@@ -70,7 +70,7 @@ def _clean(eng: Engine) -> None:
         conn.execute(
             text("DELETE FROM market_data.releases WHERE kind IN ('fred_series','sec_fundamentals','macro_release_result')")
         )
-        conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source = 'sec'"))
+        conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source IN ('sec','economic_fixture')"))
         conn.execute(
             text("DELETE FROM market_data.bars WHERE timeframe = :tf AND ts BETWEEN :a AND :b"),
             {"tf": TF, "a": AS_OF - timedelta(days=10), "b": AS_OF + timedelta(days=1)},
