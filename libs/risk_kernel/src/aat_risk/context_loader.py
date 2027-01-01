@@ -354,10 +354,10 @@ def _fx_rate_quote_to_base(
 
     target = base_currency.strip().upper()
     source = quote_ccy.strip().upper() if quote_ccy else None
-    if not target:
-        raise ContextUnavailable("portfolio base currency is missing")
-    if not source:
-        raise ContextUnavailable("instrument quote currency is missing")
+    if len(target) != 3 or not target.isalpha():
+        raise ContextUnavailable("portfolio base currency must be a three-letter code")
+    if source is None or len(source) != 3 or not source.isalpha():
+        raise ContextUnavailable("instrument quote currency must be a three-letter code")
     if source == target:
         return Decimal("1")
     direct_id = _find_forexer_fx_instrument(conn, target, source)
