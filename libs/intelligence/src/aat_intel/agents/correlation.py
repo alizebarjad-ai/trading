@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import statistics
+from datetime import datetime
 from itertools import combinations
 from typing import Any
 
@@ -201,7 +202,7 @@ class CorrelationAgent:
                     EvidenceRef(
                         kind="fx_currency_strength",
                         ref=f"fx-strength:{venue}:{ctx.timeframe}:{summary['window_end']}",
-                        published_at=last_ts,
+                        published_at=datetime.fromisoformat(summary["window_end"]),
                         note=f"{len(summary['pair_contributions'])} {venue} FX pairs; "
                         f"{summary['window_returns']} aligned returns",
                     )
