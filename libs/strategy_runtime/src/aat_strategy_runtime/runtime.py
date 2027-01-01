@@ -561,9 +561,11 @@ def evaluate_strategy_runtime(
                 StrategyFamilyResult(family=family, status="error", reason=f"{type(exc).__name__}: {exc}")
             )
 
-    has_errors = any(item.status == "error" for item in results)
+    has_degradation = bool(excluded) or any(
+        item.status in {"error", "unavailable_context"} for item in results
+    )
     return StrategyRuntimeBatch(
-        status="degraded" if has_errors else "ready",
+        status="degraded" if has_degradation else "ready",
         runtime_version=RUNTIME_VERSION,
         instrument_id=profile.instrument_id,
         symbol=profile.symbol,
