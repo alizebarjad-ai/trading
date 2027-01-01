@@ -35,22 +35,6 @@ from aat_intel.agents.base import AgentCallable, AgentContext
 
 CHIEF_AGENT_VERSION = "0.3.0"
 
-_TREND_PROBS: dict[str, tuple[float, float, float]] = {
-    "up": (0.60, 0.15, 0.25),
-    "down": (0.15, 0.60, 0.25),
-    "sideways": (0.20, 0.20, 0.60),
-}
-_REGIME_PROBS: dict[str, tuple[float, float, float]] = {
-    "bull": (0.60, 0.15, 0.25),
-    "bear": (0.15, 0.60, 0.25),
-    "high_volatility": (0.20, 0.20, 0.60),
-    "low_volatility": (0.35, 0.35, 0.30),
-    "sideways": (0.20, 0.20, 0.60),
-    "crisis_shock": (0.15, 0.55, 0.30),
-    "trend_transition": (0.25, 0.25, 0.50),
-}
-
-
 def _merge_messages(
     left: dict[str, AgentMessage] | None, right: dict[str, AgentMessage] | None
 ) -> dict[str, AgentMessage]:
@@ -96,8 +80,8 @@ class AnalysisGraph:
         return cast(GraphState | None, values) if values else None
 
 
-def _base_vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
-    """Aggregate technical + regime messages into one directional vote, or None."""
+def _technical_regime_context(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
+    """Expose technical/regime observations without converting heuristics into probabilities."""
     tech = results.get(AgentName.TECHNICAL.value)
     regime = results.get(AgentName.MARKET_REGIME.value)
     if tech is None or regime is None:
@@ -106,58 +90,35 @@ def _base_vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
         return None
     trend = str(tech.payload.get("trend_direction", ""))
     regime_name = str(regime.payload.get("regime", ""))
-    if trend not in _TREND_PROBS or regime_name not in _REGIME_PROBS:
+    if trend not in {"up", "down", "sideways"} or not regime_name:
         return None
-
-    tp = _TREND_PROBS[trend]
-    rp = _REGIME_PROBS[regime_name]
-    tw = max(tech.confidence, 0.05)
-    rw = max(regime.confidence, 0.05)
-    total_w = tw + rw
-    up = (tp[0] * tw + rp[0] * rw) / total_w
-    down = (tp[1] * tw + rp[1] * rw) / total_w
-    flat = (tp[2] * tw + rp[2] * rw) / total_w
-
-    probs = {"up": round(up, 6), "down": round(down, 6), "flat": round(flat, 6)}
-    residual = round(1.0 - sum(probs.values()), 6)
-    if residual:
-        top = max(probs, key=lambda k: probs[k])
-        probs[top] = round(probs[top] + residual, 6)
-    direction = max(probs, key=lambda k: probs[k])
-
-    # A conflict is when technical trend and regime point in opposite directions.
     regime_bias = {"bull": "up", "bear": "down"}.get(regime_name)
-    conflicts: list[dict[str, str]] = []
-    if regime_bias is not None and trend in {"up", "down"} and trend != regime_bias:
-        conflicts.append({"technical": trend, "regime": regime_name})
-
-    vote = DirectionalProbabilities(
-        direction=direction,
-        probability_up=probs["up"],
-        probability_down=probs["down"],
-        probability_flat=probs["flat"],
-        confidence=probs[direction],
+    conflict = (
+        {"technical": trend, "regime": regime_name}
+        if regime_bias is not None and trend in {"up", "down"} and trend != regime_bias
+        else None
     )
     return {
-        "direction": vote.direction,
-        "probability_up": vote.probability_up,
-        "probability_down": vote.probability_down,
-        "probability_flat": vote.probability_flat,
-        "confidence": vote.confidence,
-        "summary": vote.model_dump(mode="json"),
-        "conflicts": conflicts,
+        "trend_direction": trend,
         "regime": regime_name,
+        "regime_model_ref": regime.payload.get("model_ref"),
+        "conflict": conflict,
+        "directional_probability_contribution": False,
     }
 
 
 def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
-    """Combine the calibrated direction model (when OK) with the technical/regime vote."""
-    base = _base_vote(results)
+    """Use only the trained/calibrated direction model for numeric probabilities.
+
+    Technical and regime agents remain explanatory context. Their categorical
+    labels and confidence scores are not probabilities and must never be blended
+    through hand-authored lookup tables into an execution-relevant vote.
+    """
     model = results.get(AgentName.DIRECTION_MODEL.value)
     if model is None or model.status is not AgentStatus.OK:
-        return base
+        return None
     try:
-        mv = DirectionalProbabilities.model_validate(
+        vote = DirectionalProbabilities.model_validate(
             {
                 "direction": model.payload["direction"],
                 "probability_up": model.payload["probability_up"],
@@ -167,48 +128,27 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
             }
         )
     except Exception:
-        return base  # malformed model payload never steers the vote
-    model_probs = {"up": mv.probability_up, "down": mv.probability_down, "flat": mv.probability_flat}
-    conflicts: list[dict[str, str]] = list(base["conflicts"]) if base is not None else []
-    if base is None:
-        raw = dict(model_probs)
-        sources = ["direction_model"]
-    else:
-        base_probs = {
-            "up": float(base["probability_up"]),
-            "down": float(base["probability_down"]),
-            "flat": float(base["probability_flat"]),
-        }
-        wm = max(mv.confidence, 0.05)
-        wb = max(float(base["confidence"]), 0.05)
-        raw = {k: (model_probs[k] * wm + base_probs[k] * wb) / (wm + wb) for k in ("up", "down", "flat")}
-        if mv.direction != base["direction"]:
-            conflicts.append({"direction_model": mv.direction, "technical_regime": str(base["direction"])})
-        sources = ["direction_model", "technical_regime"]
-    probs = {k: round(v, 6) for k, v in raw.items()}
-    residual = round(1.0 - sum(probs.values()), 6)
-    if residual:
-        top = max(probs, key=lambda k: probs[k])
-        probs[top] = round(probs[top] + residual, 6)
-    direction = max(probs, key=lambda k: probs[k])
-    vote = DirectionalProbabilities(
-        direction=direction,
-        probability_up=probs["up"],
-        probability_down=probs["down"],
-        probability_flat=probs["flat"],
-        confidence=probs[direction],
-    )
+        return None
+
+    conflicts: list[dict[str, str]] = []
+    context = _technical_regime_context(results)
+    if context is not None:
+        model_direction = vote.direction
+        trend = context["trend_direction"]
+        if trend in {"up", "down"} and trend != model_direction:
+            conflicts.append({"direction_model": model_direction, "technical": trend})
+        regime_bias = {"bull": "up", "bear": "down"}.get(context["regime"])
+        if regime_bias is not None and regime_bias != model_direction:
+            conflicts.append({"direction_model": model_direction, "regime": context["regime"]})
+
     return {
-        "direction": vote.direction,
-        "probability_up": vote.probability_up,
-        "probability_down": vote.probability_down,
-        "probability_flat": vote.probability_flat,
-        "confidence": vote.confidence,
-        "summary": vote.model_dump(mode="json"),
+        **vote.model_dump(mode="json"),
         "conflicts": conflicts,
-        "regime": base["regime"] if base is not None else None,
+        "regime": context["regime"] if context is not None else None,
+        "technical_context": context,
         "model_ref": model.model_ref,
-        "sources": sources,
+        "sources": ["direction_model"],
+        "probability_status": "calibrated_model_output",
     }
 
 
@@ -406,7 +346,12 @@ def _chief_message(
         status = AgentStatus.DEGRADED
     else:
         status = AgentStatus.DEGRADED
-    degraded_payload: dict[str, Any] = {"direction": None, "degraded_agents": degraded}
+    degraded_payload: dict[str, Any] = {
+        "direction": None,
+        "degraded_agents": degraded,
+        "probability_status": "unavailable_no_valid_calibrated_direction_model",
+        "technical_context": _technical_regime_context(results),
+    }
     return AgentMessage(
         message_id=uuid4(),
         graph_run_id=ctx.graph_run_id,
