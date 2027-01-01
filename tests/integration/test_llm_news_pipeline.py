@@ -503,9 +503,7 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     assert len(before_replacement_publication) == 1
     assert before_replacement_publication[0].provider_version == "2026-12-26T11:55:00Z"
 
-    after_replacement_publication = DataGateway(engine).get_news(
-        as_of=NOW + timedelta(minutes=1)
-    )
+    after_replacement_publication = DataGateway(engine).get_news(as_of=NOW + timedelta(minutes=1))
     assert len(after_replacement_publication) == 1
     assert after_replacement_publication[0].provider_version == "2026-12-26T11:56:00Z"
 
