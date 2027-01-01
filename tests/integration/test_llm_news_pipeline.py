@@ -492,6 +492,21 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     assert visible[0].provider_version == "2026-12-26T11:56:00Z"
     assert visible[0].title == "EUR/USD rises after revised ECB guidance"
 
+    # Receipt alone cannot supersede a story before the replacement's publication time.
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE intel.news_items SET published_at = :published WHERE news_id = :news_id"),
+            {"published": NOW + timedelta(minutes=1), "news_id": versions[1][0]},
+        )
+
+    before_replacement_publication = DataGateway(engine).get_news(as_of=NOW)
+    assert len(before_replacement_publication) == 1
+    assert before_replacement_publication[0].provider_version == "2026-12-26T11:55:00Z"
+
+    after_replacement_publication = DataGateway(engine).get_news(as_of=NOW + timedelta(minutes=1))
+    assert len(after_replacement_publication) == 1
+    assert after_replacement_publication[0].provider_version == "2026-12-26T11:56:00Z"
+
 
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     import aat_news.sync as sync_mod
