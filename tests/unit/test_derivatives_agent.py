@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -56,8 +56,8 @@ def test_derivatives_agent_emits_only_source_backed_advisory_context():
         kind="funding_rate",
         value=Decimal("-0.0001"),
         unit="rate",
-        observed_at=AS_OF - __import__("datetime").timedelta(minutes=1),
-        received_at=AS_OF - __import__("datetime").timedelta(seconds=30),
+        observed_at=AS_OF - timedelta(minutes=1),
+        received_at=AS_OF - timedelta(seconds=30),
         source="bybit",
         source_version=1,
         metadata={"category": "linear"},
