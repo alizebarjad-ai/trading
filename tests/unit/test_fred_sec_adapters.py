@@ -498,6 +498,7 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
         "BOE_MPC_DECISION",
         "UK_CPI",
         "JP_CPI",
+        "JP_GDP",
     } <= codes
     assert result["errors"] == {}
     assert result["sources"]["fed"] == 1
