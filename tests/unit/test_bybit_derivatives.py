@@ -8,7 +8,6 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-
 from aat_crypto.bybit import VenueError
 from aat_crypto.derivatives import (
     fetch_long_short_ratio,
