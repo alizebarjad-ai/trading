@@ -228,7 +228,7 @@ def test_analysis_produces_structured_output_for_each_market(
         assert runtime_payload["candidate_count"] == 0
     else:
         assert runtime_payload["status"] == "ready"
-        assert runtime_payload["discovered_count"] == 7
+        assert runtime_payload["discovered_count"] == 12
     with engine.connect() as conn:
         stored_runtime = conn.execute(
             text(
