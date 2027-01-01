@@ -50,7 +50,6 @@ def test_long_fx_position_builds_signed_base_and_quote_exposure() -> None:
         [_position()],
         [_conversion("EUR", "1.10")],
         portfolio_id="portfolio-1",
-        portfolio_id="portfolio-1",
         portfolio_currency="USD",
         as_of=AS_OF,
     )
@@ -126,7 +125,6 @@ def test_stale_marks_and_cross_portfolio_positions_fail_closed() -> None:
             [stale_mark],
             [_conversion("EUR", "1.10")],
             portfolio_id="portfolio-1",
-            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
@@ -135,7 +133,6 @@ def test_stale_marks_and_cross_portfolio_positions_fail_closed() -> None:
             [_position()],
             [_conversion("EUR", "1.10")],
             portfolio_id="another-portfolio",
-            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
