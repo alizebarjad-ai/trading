@@ -19,6 +19,7 @@ from aat_fred.calendar import (
     parse_eurostat_calendar,
     parse_fomc_calendar,
     parse_japan_cpi_calendar,
+    parse_japan_gdp_calendar,
     parse_ons_calendar,
     sync_official_calendars,
 )
@@ -440,7 +441,7 @@ def test_official_calendar_sync_routes_all_sources_and_persists_one_snapshot(mon
     ecb = """<dl><dt>04/02/2027</dt><dd>Monetary policy meeting (Day 2)</dd></dl>"""
     boe = """<h2>2027 confirmed dates</h2><table>
 <tr><td>Thursday 4 February</td><td>February MPC Summary and minutes</td></tr></table>"""
-    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""
+    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""\n    jp_gdp = """<table><tr><td>Oct.-Dec. 2026 (The First Preliminary)</td><td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>\n<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td><td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr></table>"""
     ons = """<ol><li><a href="/releases/consumer-price-inflation-uk-june-2027"
 data-gtm-release-title="Consumer price inflation, UK: June 2027"
 data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
@@ -500,12 +501,12 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
     assert result["sources"]["bls:2027"] == 1
     assert result["sources"]["bea:2027"] == 1
     assert result["sources"]["boj"] == 4
-    assert result["sources"]["japan_cpi"] == 2
+    assert result["sources"]["japan_cpi"] == 2\n    assert result["sources"]["japan_gdp"] == 2
     assert result["sources"]["ecb:2027"] == 1
     assert result["sources"]["boe"] == 1
     assert result["sources"]["ons:type-upcoming:1"] == 1
     assert result["events"] == len(persisted["events"])
-    assert len(calls) == 16
+    assert len(calls) == 17
 
 
 def test_official_calendar_sync_reports_partial_provider_failure(monkeypatch) -> None:
@@ -565,3 +566,20 @@ def test_japan_cpi_calendar_parses_national_and_tokyo_dates_across_year_boundary
     assert all(event["scheduled_at"] is None for event in events)
     assert all(event["time_precision"] == "date" for event in events)
     assert all(event["currency"] == "JPY" for event in events)
+
+
+def test_japan_gdp_calendar_parses_exact_release_dates_and_omits_conditional_dates() -> None:
+    html = """<h2>Quarterly Estimates of GDP</h2><table>
+<tr><th>Reporting period</th><th>Release Date</th><th>Time</th></tr>
+<tr><td>Oct.-Dec. 2026 (The First Preliminary)</td>
+<td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>
+<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td>
+<td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr>
+<tr><td>Jan.-Mar. 2027 (The First Preliminary)</td>
+<td>No later than the later day of the following two</td><td>8:50AM (JST)</td></tr>
+</table>"""
+    events = parse_japan_gdp_calendar(html)
+    assert [event["reference_period"] for event in events] == ["2026-Q4:first", "2026-Q4:second"]
+    assert [event["date"] for event in events] == ["2027-02-15", "2027-03-09"]
+    assert all(event["scheduled_at"].endswith("23:50:00+00:00") for event in events)
+    assert all(event["currency"] == "JPY" and event["event_code"] == "JP_GDP" for event in events)
