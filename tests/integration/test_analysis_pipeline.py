@@ -219,6 +219,26 @@ def test_analysis_produces_structured_output_for_each_market(
         assert report.strategy_candidates.status == "blocked"
     assert candidate_payload["execution_allowed"] is False
     assert all(item["execution_allowed"] is False for item in candidate_payload["candidates"])
+    assert report.strategy_runtime is not None
+    runtime_payload = state_payload(report)["strategy_runtime"]
+    assert runtime_payload["execution_allowed"] is False
+    assert all(item["execution_allowed"] is False for item in runtime_payload["candidates"])
+    if symbol == "AAPL":
+        assert runtime_payload["status"] == "blocked"
+        assert runtime_payload["candidate_count"] == 0
+    else:
+        assert runtime_payload["status"] == "ready"
+        assert runtime_payload["discovered_count"] == 7
+    with engine.connect() as conn:
+        stored_runtime = conn.execute(
+            text(
+                "SELECT status, result FROM intel.strategy_runtime_runs "
+                "WHERE graph_run_id = :graph_run_id"
+            ),
+            {"graph_run_id": report.graph_run_id},
+        ).mappings().one()
+    assert stored_runtime["status"] == runtime_payload["status"]
+    assert stored_runtime["result"]["data_snapshot_hash"] == runtime_payload["data_snapshot_hash"]
     payload = state_payload(report)
     assert payload["meta_snapshot"]["status"] == "persisted"
     assert payload["meta_advisory"]["execution_allowed"] is False
