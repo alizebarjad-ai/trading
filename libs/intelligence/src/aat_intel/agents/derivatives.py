@@ -7,6 +7,7 @@ from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import AgentMessage, EvidenceRef
+
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
 AGENT_VERSION = "1.0.0"
