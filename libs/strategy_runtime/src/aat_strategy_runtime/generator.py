@@ -439,40 +439,30 @@ _ASIA_RANGE_ON_BAR = """
         self._update(ctx)
         st = ctx["state"]
         p = self.p
-        closes = ctx["closes"]
-        highs = ctx["highs"]
-        lows = ctx["lows"]
-        ts = ctx["timestamps"]
-        if ctx.get("in_position", False):
+        if ctx.get("in_position", False) or st["atr"] <= 0.0:
             return None
-        if len(closes) < 10:
+        session = ctx.get("session_context")
+        if not isinstance(session, dict):
             return None
-        atr = st["atr"]
-        if atr <= 0.0:
+        active = session.get("active_sessions", [])
+        if not isinstance(active, list) or "london" not in active or "new_york" in active:
             return None
-        day_start = (ts[-1] // 86400) * 86400
-        asia_high = None
-        asia_low = None
-        for j in range(len(ts)):
-            if ts[j] >= day_start and ts[j] < day_start + 7 * 3600:
-                if asia_high is None or highs[j] > asia_high:
-                    asia_high = highs[j]
-                if asia_low is None or lows[j] < asia_low:
-                    asia_low = lows[j]
-        if asia_high is None or asia_low is None:
+        levels = session.get("session_levels", {})
+        asia = levels.get("asia", {}) if isinstance(levels, dict) else {}
+        if not isinstance(asia, dict):
             return None
-        range_width = asia_high - asia_low
-        adr = ctx.get("adr", 0.0)
-        if not isinstance(adr, (int, float)) or adr <= 0.0:
-            adr = atr * 20.0
-        if range_width < 0.2 * adr or range_width > 0.6 * adr:
+        asia_high, asia_low = asia.get("high"), asia.get("low")
+        adr = session.get("adr")
+        if not all(isinstance(v, (int, float)) and math.isfinite(float(v)) for v in (asia_high, asia_low, adr)):
             return None
-        hour = int(ts[-1] // 3600) % 24
-        if hour < 8 or hour >= 11:
+        if asia_high <= asia_low or adr <= 0.0:
             return None
-        c = closes[-1]
-        mid = (asia_high + asia_low) / 2.0
-        if c > asia_high:
+        range_width = float(asia_high) - float(asia_low)
+        if range_width < 0.2 * float(adr) or range_width > 0.6 * float(adr):
+            return None
+        c = ctx["closes"][-1]
+        mid = (float(asia_high) + float(asia_low)) / 2.0
+        if c > float(asia_high):
             stop_distance = c - mid
             if stop_distance <= 0.0:
                 return None
@@ -482,7 +472,7 @@ _ASIA_RANGE_ON_BAR = """
                 "take_profit_distance": stop_distance * 2.0,
                 "rationale_code": "asia_range_breakout_long",
             }
-        if c < asia_low:
+        if c < float(asia_low):
             stop_distance = mid - c
             if stop_distance <= 0.0:
                 return None
@@ -495,14 +485,8 @@ _ASIA_RANGE_ON_BAR = """
         return None
 
     def on_position(self, ctx):
-        st = ctx["state"]
         p = self.p
-        side = ctx["side"]
-        ts = ctx["timestamps"]
-        hour = int(ts[-1] // 3600) % 24
         if ctx["bars_held"] >= p["max_bars"]:
-            return {"action": "exit", "reason": "time"}
-        if hour >= 16:
             return {"action": "exit", "reason": "time"}
         return None
 """
@@ -880,80 +864,71 @@ _SESSION_ADR_ON_BAR = """
         self._update(ctx)
         st = ctx["state"]
         p = self.p
-        closes = ctx["closes"]
-        highs = ctx["highs"]
-        lows = ctx["lows"]
-        ts = ctx["timestamps"]
-        if ctx.get("in_position", False):
+        if ctx.get("in_position", False) or st["atr"] <= 0.0:
             return None
-        if len(closes) < 10:
+        session = ctx.get("session_context")
+        if not isinstance(session, dict):
             return None
-        atr = st["atr"]
-        if atr <= 0.0:
+        active = session.get("active_sessions", [])
+        levels = session.get("session_levels", {})
+        if not isinstance(active, list) or not isinstance(levels, dict):
             return None
-        day_start = (ts[-1] // 86400) * 86400
-        asia_high = None
-        asia_low = None
-        day_high = None
-        day_low = None
-        for j in range(len(ts)):
-            if ts[j] >= day_start:
-                if day_high is None or highs[j] > day_high:
-                    day_high = highs[j]
-                if day_low is None or lows[j] < day_low:
-                    day_low = lows[j]
-            if ts[j] >= day_start and ts[j] < day_start + 8 * 3600:
-                if asia_high is None or highs[j] > asia_high:
-                    asia_high = highs[j]
-                if asia_low is None or lows[j] < asia_low:
-                    asia_low = lows[j]
-        if asia_high is None or asia_low is None or day_high is None or day_low is None:
+        adr = session.get("adr")
+        consumed = session.get("adr_consumed_fraction")
+        if not isinstance(adr, (int, float)) or not math.isfinite(float(adr)) or adr <= 0.0:
             return None
-        adr = atr * 20.0
-        consumed = (day_high - day_low) / adr if adr > 0.0 else 0.0
-        if consumed > 0.8:
+        if not isinstance(consumed, (int, float)) or not math.isfinite(float(consumed)):
             return None
-        hour = int(ts[-1] // 3600) % 24
-        c = closes[-1]
-        if 8 <= hour < 11 and c > asia_high:
-            return {
-                "direction": "long",
-                "stop_distance": atr * p["atr_stop"],
-                "take_profit_distance": atr * p["take_profit_atr"],
-                "rationale_code": "session_london_breakout_long",
-            }
-        if 8 <= hour < 11 and c < asia_low:
-            return {
-                "direction": "short",
-                "stop_distance": atr * p["atr_stop"],
-                "take_profit_distance": atr * p["take_profit_atr"],
-                "rationale_code": "session_london_breakout_short",
-            }
-        if 13 <= hour < 16 and c > day_high - 0.25 * adr:
-            return {
-                "direction": "long",
-                "stop_distance": atr * p["atr_stop"],
-                "take_profit_distance": atr * p["take_profit_atr"],
-                "rationale_code": "session_ny_continuation_long",
-            }
-        if 13 <= hour < 16 and c < day_low + 0.25 * adr:
-            return {
-                "direction": "short",
-                "stop_distance": atr * p["atr_stop"],
-                "take_profit_distance": atr * p["take_profit_atr"],
-                "rationale_code": "session_ny_continuation_short",
-            }
+        if consumed < 0.0 or consumed > 0.8:
+            return None
+        c = ctx["closes"][-1]
+        if "london" in active and "new_york" not in active:
+            asia = levels.get("asia", {})
+            if not isinstance(asia, dict):
+                return None
+            asia_high, asia_low = asia.get("high"), asia.get("low")
+            if not all(isinstance(v, (int, float)) for v in (asia_high, asia_low)):
+                return None
+            if c > float(asia_high):
+                return {
+                    "direction": "long",
+                    "stop_distance": st["atr"] * p["atr_stop"],
+                    "take_profit_distance": st["atr"] * p["take_profit_atr"],
+                    "rationale_code": "session_london_breakout_long",
+                }
+            if c < float(asia_low):
+                return {
+                    "direction": "short",
+                    "stop_distance": st["atr"] * p["atr_stop"],
+                    "take_profit_distance": st["atr"] * p["take_profit_atr"],
+                    "rationale_code": "session_london_breakout_short",
+                }
+        if "new_york" in active:
+            london = levels.get("london", {})
+            if not isinstance(london, dict):
+                return None
+            london_high, london_low = london.get("high"), london.get("low")
+            if not all(isinstance(v, (int, float)) for v in (london_high, london_low)):
+                return None
+            if c > float(london_high):
+                return {
+                    "direction": "long",
+                    "stop_distance": st["atr"] * p["atr_stop"],
+                    "take_profit_distance": st["atr"] * p["take_profit_atr"],
+                    "rationale_code": "session_ny_continuation_long",
+                }
+            if c < float(london_low):
+                return {
+                    "direction": "short",
+                    "stop_distance": st["atr"] * p["atr_stop"],
+                    "take_profit_distance": st["atr"] * p["take_profit_atr"],
+                    "rationale_code": "session_ny_continuation_short",
+                }
         return None
 
     def on_position(self, ctx):
-        st = ctx["state"]
         p = self.p
-        side = ctx["side"]
-        ts = ctx["timestamps"]
-        hour = int(ts[-1] // 3600) % 24
         if ctx["bars_held"] >= p["max_bars"]:
-            return {"action": "exit", "reason": "time"}
-        if hour >= 17:
             return {"action": "exit", "reason": "time"}
         return None
 """
