@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 
+
 EXECUTION_BLOCKERS = (
     "strategy_probability_not_validated",
     "net_expected_value_not_calibrated",
