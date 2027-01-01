@@ -230,13 +230,17 @@ def test_analysis_produces_structured_output_for_each_market(
         assert runtime_payload["status"] == "ready"
         assert runtime_payload["discovered_count"] == 12
     with engine.connect() as conn:
-        stored_runtime = conn.execute(
-            text(
-                "SELECT status, result FROM intel.strategy_runtime_runs "
-                "WHERE graph_run_id = :graph_run_id"
-            ),
-            {"graph_run_id": report.graph_run_id},
-        ).mappings().one()
+        stored_runtime = (
+            conn.execute(
+                text(
+                    "SELECT status, result FROM intel.strategy_runtime_runs "
+                    "WHERE graph_run_id = :graph_run_id"
+                ),
+                {"graph_run_id": report.graph_run_id},
+            )
+            .mappings()
+            .one()
+        )
     assert stored_runtime["status"] == runtime_payload["status"]
     assert stored_runtime["result"]["data_snapshot_hash"] == runtime_payload["data_snapshot_hash"]
     payload = state_payload(report)
