@@ -161,11 +161,29 @@ def _insert_items(
             )
         for item in items:
             chash = seed_hash(f"{item.title}\n{item.body}")
-            duplicate = conn.execute(
-                text("SELECT 1 FROM intel.news_items WHERE content_hash = :h"), {"h": chash}
-            ).scalar()
+            duplicate = (
+                conn.execute(
+                    text("SELECT news_id, trust_score FROM intel.news_items WHERE content_hash = :h"),
+                    {"h": chash},
+                )
+                .mappings()
+                .one_or_none()
+            )
             if duplicate is not None:
                 exact_dup += 1
+                if item.trust_score > float(duplicate["trust_score"]):
+                    conn.execute(
+                        text(
+                            "UPDATE intel.news_items SET source = :source, source_url = :url, "
+                            "trust_score = :trust WHERE news_id = :id"
+                        ),
+                        {
+                            "source": item.source,
+                            "url": item.source_url,
+                            "trust": item.trust_score,
+                            "id": duplicate["news_id"],
+                        },
+                    )
                 continue
             sh = simhash(f"{item.title} {item.body}")
             if any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
