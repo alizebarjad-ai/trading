@@ -18,7 +18,12 @@ from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import FundamentalPayload, MacroPayload
 from aat_data.canonical import Bar
 from aat_data.gateway import DataGateway
-from aat_data.ingest import RawCapture, ingest_bars
+from aat_data.ingest import (
+    EconomicReleaseCapture,
+    RawCapture,
+    ingest_bars,
+    ingest_economic_release_results,
+)
 from aat_fred.sync import sync_series
 from aat_intel.agents.base import AgentContext
 from aat_intel.agents.fundamental import FundamentalAgent
@@ -63,9 +68,11 @@ def engine() -> Iterator[Engine]:
 def _clean(eng: Engine) -> None:
     with eng.begin() as conn:
         conn.execute(
-            text("DELETE FROM market_data.releases WHERE kind IN ('fred_series','sec_fundamentals')")
+            text(
+                "DELETE FROM market_data.releases WHERE kind IN ('fred_series','sec_fundamentals','macro_release_result')"
+            )
         )
-        conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source = 'sec'"))
+        conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source IN ('sec','economic_fixture')"))
         conn.execute(
             text("DELETE FROM market_data.bars WHERE timeframe = :tf AND ts BETWEEN :a AND :b"),
             {"tf": TF, "a": AS_OF - timedelta(days=10), "b": AS_OF + timedelta(days=1)},
@@ -250,3 +257,98 @@ def test_graph_wires_macro_and_fundamental_for_equities(engine: Engine) -> None:
     assert agents[AgentName.MACRO.value] == "ok"
     assert agents[AgentName.FUNDAMENTAL.value] == "ok"
     assert agents[AgentName.TECHNICAL.value] == "ok"
+
+
+def test_economic_release_result_ingest_is_idempotent_and_point_in_time(engine: Engine) -> None:
+    published_at = AS_OF
+    fetched_at = AS_OF + timedelta(seconds=10)
+    received_at = AS_OF + timedelta(seconds=30)
+    capture = EconomicReleaseCapture(
+        event_key="bls:US_CPI:2026-10",
+        event_code="US_CPI",
+        name="Consumer Price Index",
+        reference_period="2026-10",
+        actual=Decimal("3.2"),
+        consensus=Decimal("3.1"),
+        previous=Decimal("3.0"),
+        revised_previous=Decimal("2.9"),
+        unit="percent_yoy",
+        currency="USD",
+        published_at=published_at,
+        source_url="https://fixture.invalid/cpi",
+    )
+    raw = RawCapture(
+        url="https://fixture.invalid/economic-results",
+        body='{"event":"US_CPI","actual":"3.2","consensus":"3.1"}',
+        fetched_at=fetched_at,
+    )
+    first = ingest_economic_release_results(
+        engine,
+        source="economic_fixture",
+        captures=[capture],
+        raw_captures=[raw],
+        now=received_at,
+    )
+    second = ingest_economic_release_results(
+        engine,
+        source="economic_fixture",
+        captures=[capture],
+        raw_captures=[raw],
+        now=received_at + timedelta(minutes=1),
+    )
+    assert (first.received, first.inserted, first.duplicates) == (1, 1, 0)
+    assert (second.received, second.inserted, second.duplicates) == (1, 0, 1)
+
+    gateway = DataGateway(engine)
+    early = gateway.get_releases(
+        kind="macro_release_result",
+        as_of=received_at - timedelta(seconds=1),
+        instrument_id=None,
+    )
+    visible = gateway.get_releases(
+        kind="macro_release_result",
+        as_of=received_at,
+        instrument_id=None,
+    )
+    assert early == []
+    assert len(visible) == 1
+    assert visible[0].published_at == published_at
+    assert visible[0].received_at == received_at
+    assert visible[0].payload["actual"] == "3.2"
+    assert visible[0].payload["consensus"] == "3.1"
+    assert visible[0].payload["revised_previous"] == "2.9"
+
+
+def test_economic_release_result_ingest_rejects_missing_units_and_naive_time() -> None:
+    invalid = EconomicReleaseCapture(
+        event_key="bls:US_CPI:2026-10",
+        name="Consumer Price Index",
+        reference_period="2026-10",
+        actual=Decimal("3.2"),
+        unit=" ",
+        published_at=AS_OF,
+    )
+    with pytest.raises(ValueError, match="unit must be explicit"):
+        ingest_economic_release_results(
+            None,  # type: ignore[arg-type]
+            source="fixture",
+            captures=[invalid],
+            raw_captures=[RawCapture("fixture://source", "{}", AS_OF)],
+            now=AS_OF,
+        )
+    naive = EconomicReleaseCapture(
+        event_key="bls:US_CPI:2026-10",
+        name="Consumer Price Index",
+        reference_period="2026-10",
+        actual=Decimal("3.2"),
+        unit="percent_yoy",
+        published_at=datetime(2026, 11, 10, 12, 30),
+    )
+    with pytest.raises(ValueError, match="timezone-aware"):
+        ingest_economic_release_results(
+            None,  # type: ignore[arg-type]
+            source="fixture",
+            captures=[naive],
+            raw_captures=[RawCapture("fixture://source", "{}", AS_OF)],
+            now=AS_OF,
+        )

@@ -438,3 +438,6 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - The agent resolves the latest visible revision per event key, requires actual value and explicit unit, preserves consensus/previous/revised-previous and computes raw actual-minus-consensus surprise.
 - Publication and receipt timestamps are retained in the output and evidence/input references.
 - This is not a connected Actual/Consensus provider. Provider adapters and credentials remain unavailable/planned until explicitly configured; no external data was fetched.
+
+
+- Added `ingest_economic_release_results`: append-only, idempotent persistence of actual/consensus releases, raw response retention and separate source publication/local receipt timestamps. Validated with an isolated PostgreSQL integration test; no user database was touched.

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
@@ -449,6 +450,16 @@ def _recent_economic_releases(
     releases: list[Release], *, limit: int = 20
 ) -> tuple[list[EconomicReleaseResult], list[Release]]:
     """Select the latest visible revision per event and compute raw actual-minus-consensus surprise."""
+
+    def decimal_value(value: Any) -> Decimal | None:
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            number = Decimal(str(value))
+        except (InvalidOperation, ValueError):
+            return None
+        return number if number.is_finite() else None
+
     latest: dict[str, Release] = {}
     for release in releases:
         payload = release.payload
@@ -456,16 +467,8 @@ def _recent_economic_releases(
         name = str(payload.get("name") or "").strip()
         reference_period = str(payload.get("reference_period") or "").strip()
         unit = str(payload.get("unit") or "").strip()
-        actual_value = payload.get("actual")
-        if (
-            not event_key
-            or not name
-            or not reference_period
-            or not unit
-            or isinstance(actual_value, bool)
-            or not isinstance(actual_value, (int, float))
-            or not math.isfinite(float(actual_value))
-        ):
+        actual_value = decimal_value(payload.get("actual"))
+        if not event_key or not name or not reference_period or not unit or actual_value is None:
             continue
         current = latest.get(event_key)
         if current is None or (release.published_at, release.received_at) > (
@@ -482,24 +485,19 @@ def _recent_economic_releases(
     results: list[EconomicReleaseResult] = []
     for release in selected:
         payload = release.payload
-
-        def optional_number(key: str, source_payload: dict[str, Any]) -> float | None:
-            value = source_payload.get(key)
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                return None
-            number = float(value)
-            return number if math.isfinite(number) else None
-
-        actual = float(payload["actual"])
-        consensus = optional_number("consensus", payload)
-        surprise = actual - consensus if consensus is not None else None
+        actual_decimal = decimal_value(payload.get("actual"))
+        if actual_decimal is None:
+            continue
+        consensus_decimal = decimal_value(payload.get("consensus"))
+        surprise_decimal = actual_decimal - consensus_decimal if consensus_decimal is not None else None
+        surprise = float(surprise_decimal) if surprise_decimal is not None else None
         direction = (
             "unknown"
-            if surprise is None
+            if surprise_decimal is None
             else "above"
-            if surprise > 0
+            if surprise_decimal > 0
             else "below"
-            if surprise < 0
+            if surprise_decimal < 0
             else "in_line"
         )
         results.append(
@@ -509,10 +507,16 @@ def _recent_economic_releases(
                 name=str(payload["name"]),
                 reference_period=str(payload["reference_period"]),
                 currency=str(payload.get("currency") or "") or None,
-                actual=actual,
-                consensus=consensus,
-                previous=optional_number("previous", payload),
-                revised_previous=optional_number("revised_previous", payload),
+                actual=float(actual_decimal),
+                consensus=float(consensus_decimal) if consensus_decimal is not None else None,
+                previous=(
+                    float(value) if (value := decimal_value(payload.get("previous"))) is not None else None
+                ),
+                revised_previous=(
+                    float(value)
+                    if (value := decimal_value(payload.get("revised_previous"))) is not None
+                    else None
+                ),
                 unit=str(payload["unit"]),
                 surprise=surprise,
                 surprise_direction=direction,

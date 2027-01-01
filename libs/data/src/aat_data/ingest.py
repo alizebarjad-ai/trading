@@ -131,6 +131,177 @@ def ingest_bars(
 
 
 @dataclass(frozen=True)
+class EconomicReleaseCapture:
+    """One official or licensed economic result with source publication time."""
+
+    event_key: str
+    name: str
+    reference_period: str
+    actual: Decimal
+    unit: str
+    published_at: datetime
+    consensus: Decimal | None = None
+    previous: Decimal | None = None
+    revised_previous: Decimal | None = None
+    event_code: str | None = None
+    currency: str | None = None
+    source_url: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def ingest_economic_release_results(
+    engine: Engine,
+    *,
+    source: str,
+    captures: list[EconomicReleaseCapture],
+    raw_captures: list[RawCapture],
+    now: datetime | None = None,
+) -> IngestResult:
+    """Persist append-only, idempotent economic result revisions with PIT timestamps."""
+    if not source.strip():
+        raise ValueError("economic release source must be explicit")
+    if not captures:
+        raise ValueError("at least one economic release result is required")
+    if not raw_captures:
+        raise ValueError("at least one raw capture is required")
+
+    received_at = now or datetime.now(UTC)
+    if received_at.tzinfo is None or received_at.utcoffset() is None:
+        raise ValueError("receipt timestamp must be timezone-aware")
+    received_at = to_utc(received_at)
+
+    normalized: list[dict[str, Any]] = []
+    hash_material: list[dict[str, Any]] = []
+    for capture in captures:
+        required = (capture.event_key, capture.name, capture.reference_period, capture.unit)
+        if any(not value.strip() for value in required):
+            raise ValueError("event key, name, reference period and unit must be explicit")
+        if capture.published_at.tzinfo is None or capture.published_at.utcoffset() is None:
+            raise ValueError("source publication timestamp must be timezone-aware")
+        published_at = to_utc(capture.published_at)
+        if published_at > received_at:
+            raise ValueError("source publication timestamp cannot be later than receipt time")
+
+        def decimal_value(
+            value: Decimal | None, field_name: str, *, required_value: bool = False
+        ) -> str | None:
+            if value is None:
+                if required_value:
+                    raise ValueError(f"{field_name} is required")
+                return None
+            number = Decimal(str(value))
+            if not number.is_finite():
+                raise ValueError(f"{field_name} must be finite")
+            return str(number)
+
+        payload = {
+            "event_key": capture.event_key.strip(),
+            "event_code": capture.event_code,
+            "name": capture.name.strip(),
+            "reference_period": capture.reference_period.strip(),
+            "currency": capture.currency,
+            "actual": decimal_value(capture.actual, "actual", required_value=True),
+            "consensus": decimal_value(capture.consensus, "consensus"),
+            "previous": decimal_value(capture.previous, "previous"),
+            "revised_previous": decimal_value(capture.revised_previous, "revised_previous"),
+            "unit": capture.unit.strip(),
+            "event_status": "released",
+            "source": source,
+            "source_url": capture.source_url or raw_captures[0].url,
+            "metadata": capture.metadata,
+        }
+        normalized.append({"published_at": published_at, "payload": payload})
+        hash_material.append({"published_at": published_at.isoformat(), "payload": payload})
+
+    for raw in raw_captures:
+        if raw.fetched_at.tzinfo is None or raw.fetched_at.utcoffset() is None:
+            raise ValueError("raw capture timestamp must be timezone-aware")
+        if to_utc(raw.fetched_at) > received_at:
+            raise ValueError("raw capture timestamp cannot be later than receipt time")
+
+    dataset = f"macro_release_result:{source.strip().lower()}"
+    started_at = to_utc(min(item.fetched_at for item in raw_captures))
+    data_version = content_hash(json.dumps(hash_material, sort_keys=True, default=str))
+    run_id = str(uuid4())
+    inserted = 0
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.ingest_runs "
+                "(ingest_run_id, dataset, source, started_at, data_version, status) "
+                "VALUES (:id, :dataset, :source, :started, :dv, 'running')"
+            ),
+            {"id": run_id, "dataset": dataset, "source": source, "started": started_at, "dv": data_version},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.raw_payloads "
+                "(payload_id, source, dataset, url, fetched_at, content_hash, body, ingest_run_id) "
+                "VALUES (:pid, :source, :dataset, :url, :fetched, :hash, :body, :run)"
+            ),
+            [
+                {
+                    "pid": str(uuid4()),
+                    "source": source,
+                    "dataset": dataset,
+                    "url": raw.url,
+                    "fetched": to_utc(raw.fetched_at),
+                    "hash": content_hash(raw.body),
+                    "body": raw.body,
+                    "run": run_id,
+                }
+                for raw in raw_captures
+            ],
+        )
+        for item, material in zip(normalized, hash_material, strict=True):
+            digest = content_hash(json.dumps(material, sort_keys=True, default=str))
+            exists = conn.execute(
+                text(
+                    "SELECT 1 FROM market_data.releases "
+                    "WHERE kind = 'macro_release_result' AND source = :source AND content_hash = :hash"
+                ),
+                {"source": source, "hash": digest},
+            ).scalar()
+            if exists is not None:
+                continue
+            conn.execute(
+                text(
+                    "INSERT INTO market_data.releases "
+                    "(release_id, instrument_id, kind, published_at, received_at, source, source_url, "
+                    "payload, content_hash) "
+                    "VALUES (:id, NULL, 'macro_release_result', :published, :received, :source, "
+                    ":url, CAST(:payload AS jsonb), :hash)"
+                ),
+                {
+                    "id": str(uuid4()),
+                    "published": item["published_at"],
+                    "received": received_at,
+                    "source": source,
+                    "url": item["payload"]["source_url"],
+                    "payload": json.dumps(item["payload"], sort_keys=True, default=str),
+                    "hash": digest,
+                },
+            )
+            inserted += 1
+        conn.execute(
+            text(
+                "UPDATE market_data.ingest_runs SET status = 'success', finished_at = now(), rows_written = :n "
+                "WHERE ingest_run_id = :id"
+            ),
+            {"n": inserted, "id": run_id},
+        )
+
+    return IngestResult(
+        ingest_run_id=run_id,
+        data_version=data_version,
+        received=len(captures),
+        inserted=inserted,
+        duplicates=len(captures) - inserted,
+    )
+
+
+@dataclass(frozen=True)
 class DerivativeObservationCapture:
     """One normalized point-in-time derivatives observation."""
 
