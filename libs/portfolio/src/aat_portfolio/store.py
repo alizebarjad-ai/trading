@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 from aat_core.audit.chain import GENESIS_HASH, AuditRecord, compute_hash
+from aat_core.config.constants import TIMEFRAME_SECONDS
 from aat_core.contracts.common import utc_now
 from aat_core.contracts.signing import canonical_json
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
+from aat_portfolio.exposure import FXConversion, FXPosition, build_currency_exposure_map
 from aat_portfolio.domain import (
     AccessDenied,
     PortfolioDetail,
@@ -337,3 +339,209 @@ def get_portfolio(engine: Engine, *, portfolio_id: UUID, bindings: tuple[RoleBin
     if not visible_portfolios(bindings, (portfolio,)):
         raise AccessDenied(f"no role binding grants access to portfolio {portfolio_id}")
     return portfolio
+
+
+
+def _latest_exposure_bar(
+    conn: Connection,
+    *,
+    instrument_id: str,
+    timeframe: str,
+    as_of: datetime,
+) -> dict[str, Any] | None:
+    row = (
+        conn.execute(
+            text(
+                "SELECT close, ts, received_at, source, ingest_run_id FROM market_data.bars "
+                "WHERE instrument_id = :iid AND timeframe = :tf AND ts <= :as_of "
+                "AND received_at <= :as_of ORDER BY ts DESC LIMIT 1"
+            ),
+            {"iid": instrument_id, "tf": timeframe, "as_of": as_of},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return None
+    return dict(row)
+
+
+def _conversion_observation(
+    conn: Connection,
+    *,
+    currency: str,
+    portfolio_currency: str,
+    timeframe: str,
+    as_of: datetime,
+) -> FXConversion | None:
+    """Resolve one exact Forexer pair; no cross-venue or multi-leg triangulation."""
+    direct = (
+        conn.execute(
+            text(
+                "SELECT instrument_id FROM market_data.instruments "
+                "WHERE venue = 'forexer' AND asset_class = 'forex' "
+                "AND base_ccy = :base AND quote_ccy = :quote "
+                "ORDER BY instrument_id LIMIT 2"
+            ),
+            {"base": currency, "quote": portfolio_currency},
+        )
+        .scalars()
+        .all()
+    )
+    inverse = []
+    if not direct:
+        inverse = (
+            conn.execute(
+                text(
+                    "SELECT instrument_id FROM market_data.instruments "
+                    "WHERE venue = 'forexer' AND asset_class = 'forex' "
+                    "AND base_ccy = :base AND quote_ccy = :quote "
+                    "ORDER BY instrument_id LIMIT 2"
+                ),
+                {"base": portfolio_currency, "quote": currency},
+            )
+            .scalars()
+            .all()
+        )
+    candidates = direct or inverse
+    if len(candidates) > 1:
+        raise LookupError(f"ambiguous Forexer FX conversion for {currency}/{portfolio_currency}")
+    if not candidates:
+        return None
+    instrument_id = str(candidates[0])
+    row = _latest_exposure_bar(
+        conn, instrument_id=instrument_id, timeframe=timeframe, as_of=as_of
+    )
+    if row is None:
+        return None
+    observed = _as_utc(row["ts"])
+    received = _as_utc(row["received_at"])
+    if observed > received or received > as_of:
+        return None
+    close = Decimal(str(row["close"]))
+    if not close.is_finite() or close <= 0:
+        raise ValueError(f"invalid Forexer FX conversion close for {instrument_id}")
+    rate = close if direct else Decimal("1") / close
+    return FXConversion(
+        currency=currency,
+        rate_to_portfolio=rate,
+        source=str(row["source"]),
+        observation_id=f"{instrument_id}:{timeframe}:{observed.isoformat()}:{row['ingest_run_id']}",
+        venue="forexer",
+        instrument_id=instrument_id,
+        observed_at=observed,
+        received_at=received,
+    )
+
+
+def portfolio_currency_exposure(
+    engine: Engine,
+    *,
+    portfolio_id: UUID,
+    bindings: tuple[RoleBinding, ...],
+    as_of: datetime,
+    timeframe: str = "1h",
+    max_age_bars: int = 2,
+) -> dict[str, Any]:
+    """Read open FX positions and Forexer conversion bars, then build a PIT exposure map.
+
+    This is a read-only query over existing trading.positions and market_data.bars.
+    Non-FX positions are excluded; only explicit Forexer currency conversions are
+    accepted. A stale position mark fails closed, while a stale/missing conversion
+    remains visible as unconverted exposure.
+    """
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("as_of must be timezone-aware")
+    if timeframe not in TIMEFRAME_SECONDS:
+        raise ValueError(f"unsupported exposure timeframe: {timeframe!r}")
+    if max_age_bars < 1:
+        raise ValueError("max_age_bars must be positive")
+    cutoff = _as_utc(as_of)
+    max_age = timedelta(seconds=TIMEFRAME_SECONDS[timeframe] * max_age_bars)
+
+    with engine.connect() as conn:
+        portfolio = _load_portfolio_row(conn, portfolio_id)
+        if portfolio is None:
+            raise LookupError(f"portfolio not found: {portfolio_id}")
+        ensure_can_view_portfolio(bindings, portfolio_id)
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT p.position_id, p.portfolio_id, p.instrument_id, p.side, p.quantity, "
+                    "i.symbol, i.venue, i.asset_class, i.base_ccy, i.quote_ccy, i.contract_size "
+                    "FROM trading.positions p "
+                    "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                    "WHERE p.portfolio_id = :pid AND p.state <> 'CLOSED' AND i.asset_class = 'forex' "
+                    "ORDER BY p.position_id"
+                ),
+                {"pid": str(portfolio_id)},
+            )
+            .mappings()
+            .all()
+        )
+        positions: list[FXPosition] = []
+        currencies: set[str] = set()
+        for row in rows:
+            instrument_id = str(row["instrument_id"])
+            mark = _latest_exposure_bar(
+                conn, instrument_id=instrument_id, timeframe=timeframe, as_of=cutoff
+            )
+            if mark is None:
+                raise LookupError(
+                    f"no point-in-time {timeframe} mark for open position {row['position_id']}"
+                )
+            observed = _as_utc(mark["ts"])
+            received = _as_utc(mark["received_at"])
+            if observed > received or received > cutoff or cutoff - observed > max_age:
+                raise LookupError(f"stale or invalid mark for open position {row['position_id']}")
+            side = str(row["side"]).casefold()
+            if side not in {"long", "short"}:
+                raise ValueError(f"unsupported persisted FX position side: {side!r}")
+            base = str(row["base_ccy"] or "").upper()
+            quote = str(row["quote_ccy"] or "").upper()
+            positions.append(
+                FXPosition(
+                    portfolio_id=str(portfolio_id),
+                    position_id=str(row["position_id"]),
+                    instrument_id=instrument_id,
+                    venue=str(row["venue"]),
+                    symbol=str(row["symbol"]),
+                    side="buy" if side == "long" else "sell",
+                    quantity=Decimal(str(row["quantity"])),
+                    contract_size=Decimal(str(row["contract_size"])),
+                    base_currency=base,
+                    quote_currency=quote,
+                    mark_price=Decimal(str(mark["close"])),
+                    mark_source=str(mark["source"]),
+                    mark_observation_id=(
+                        f"{instrument_id}:{timeframe}:{observed.isoformat()}:{mark['ingest_run_id']}"
+                    ),
+                    mark_observed_at=observed,
+                    mark_received_at=received,
+                )
+            )
+            currencies.update((base, quote))
+
+        conversions = [
+            conversion
+            for currency in sorted(currencies - {portfolio.base_currency.upper()})
+            if (
+                conversion := _conversion_observation(
+                    conn,
+                    currency=currency,
+                    portfolio_currency=portfolio.base_currency.upper(),
+                    timeframe=timeframe,
+                    as_of=cutoff,
+                )
+            )
+            is not None
+        ]
+
+    return build_currency_exposure_map(
+        positions,
+        conversions,
+        portfolio_id=str(portfolio_id),
+        portfolio_currency=portfolio.base_currency,
+        as_of=cutoff,
+        max_observation_age=max_age,
+    )
