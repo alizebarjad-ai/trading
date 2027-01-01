@@ -141,9 +141,7 @@ def ingest_derivatives_for_instrument(
     ws_messages = liquidation_messages or []
     liquidation_rows = []
     for message in ws_messages:
-        parsed_liquidations = parse_liquidation_message(
-            message, quantity_unit=liquidation_quantity_unit
-        )
+        parsed_liquidations = parse_liquidation_message(message, quantity_unit=liquidation_quantity_unit)
         liquidation_rows.extend(parsed_liquidations)
         observations.extend(parsed_liquidations)
         raw_captures.append(
