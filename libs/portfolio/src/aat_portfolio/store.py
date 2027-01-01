@@ -412,9 +412,9 @@ def _conversion_observation(
         .scalars()
         .all()
     )
-    inverse = []
-    if not direct:
-        inverse = (
+    candidates = direct
+    if not candidates:
+        candidates = (
             conn.execute(
                 text(
                     "SELECT instrument_id FROM market_data.instruments "
@@ -427,7 +427,6 @@ def _conversion_observation(
             .scalars()
             .all()
         )
-    candidates = direct or inverse
     if len(candidates) > 1:
         raise LookupError(f"ambiguous Forexer FX conversion for {currency}/{portfolio_currency}")
     if not candidates:
