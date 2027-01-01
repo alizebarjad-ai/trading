@@ -73,8 +73,11 @@ def seed_hash(text_value: str) -> str:
     return content_hash(f"{normalize(text_value)}")
 
 
-def _provider_metadata(item: FeedItem) -> dict[str, Any]:
-    metadata = dict(item.provider_metadata)
+def _provider_metadata(
+    item: FeedItem, existing: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    metadata = dict(existing or {})
+    metadata.update(item.provider_metadata)
     if item.provider_item_id:
         observations = list(metadata.get("provider_observations", []))
         observation = {
@@ -184,12 +187,27 @@ def _insert_items(
                 previous_provider = (
                     conn.execute(
                         text(
-                            "SELECT news_id, title, body FROM intel.news_items "
-                            "WHERE source = :source AND provider_item_id = :provider_item_id "
-                            "AND superseded_by_news_id IS NULL "
+                            "SELECT news_id, title, body, provider_metadata FROM intel.news_items "
+                            "WHERE superseded_by_news_id IS NULL AND ("
+                            "(source = :source AND provider_item_id = :provider_item_id) "
+                            "OR provider_metadata @> CAST(:provider_lookup AS jsonb)) "
                             "ORDER BY received_at DESC LIMIT 1"
                         ),
-                        {"source": item.source, "provider_item_id": item.provider_item_id},
+                        {
+                            "source": item.source,
+                            "provider_item_id": item.provider_item_id,
+                            "provider_lookup": json.dumps(
+                                {
+                                    "provider_observations": [
+                                        {
+                                            "source": item.source,
+                                            "provider_item_id": item.provider_item_id,
+                                        }
+                                    ]
+                                },
+                                sort_keys=True,
+                            ),
+                        },
                     )
                     .mappings()
                     .first()
@@ -311,7 +329,15 @@ def _insert_items(
                     "provider_item_id": item.provider_item_id,
                     "provider_version": item.provider_version,
                     "content_type": item.content_type,
-                    "provider_metadata": json.dumps(_provider_metadata(item), sort_keys=True),
+                    "provider_metadata": json.dumps(
+                        _provider_metadata(
+                            item,
+                            dict(previous_provider["provider_metadata"] or {})
+                            if previous_provider is not None
+                            else None,
+                        ),
+                        sort_keys=True,
+                    ),
                 },
             )
             if res.rowcount:
