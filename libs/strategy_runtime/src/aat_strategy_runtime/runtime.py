@@ -241,11 +241,7 @@ def _session_family_context_status(
     def has_level(session: str, key: str) -> bool:
         section = levels.get(session)
         value = section.get(key) if isinstance(section, dict) else None
-        return (
-            isinstance(value, int | float)
-            and not isinstance(value, bool)
-            and math.isfinite(float(value))
-        )
+        return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(float(value))
 
     def valid_number(key: str, *, positive: bool = False) -> bool:
         value = context.get(key)
@@ -259,11 +255,7 @@ def _session_family_context_status(
     if family == "asia_range_breakout":
         if "london" not in active or "new_york" in active:
             return "not_applicable"
-        if not (
-            has_level("asia", "high")
-            and has_level("asia", "low")
-            and valid_number("adr", positive=True)
-        ):
+        if not (has_level("asia", "high") and has_level("asia", "low") and valid_number("adr", positive=True)):
             return "unavailable_context"
         return "ready"
     if family == "session_adr":
@@ -271,10 +263,7 @@ def _session_family_context_status(
         new_york_active = "new_york" in active
         if not london_active and not new_york_active:
             return "not_applicable"
-        if not (
-            valid_number("adr", positive=True)
-            and valid_number("adr_consumed_fraction")
-        ):
+        if not (valid_number("adr", positive=True) and valid_number("adr_consumed_fraction")):
             return "unavailable_context"
         if london_active and not (has_level("asia", "high") and has_level("asia", "low")):
             return "unavailable_context"
@@ -310,9 +299,7 @@ def _session_family_context_status(
             return "unavailable_context"
         values = (previous.get("high"), previous.get("low"))
         if any(
-            not isinstance(value, int | float)
-            or isinstance(value, bool)
-            or not math.isfinite(float(value))
+            not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(float(value))
             for value in values
         ):
             return "unavailable_context"
