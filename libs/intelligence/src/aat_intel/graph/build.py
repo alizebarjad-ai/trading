@@ -4,9 +4,8 @@
                         ──► chief_intelligence_agent (fan-in) ──► END
 
 Stale data fails the run (no analysis). Degraded agents do not produce signals;
-the chief message is then marked degraded and carries no direction. When every
-agent is OK the chief aggregates their outputs into calibrated-ish directional
-probabilities that sum to 1 (`DirectionalProbabilities` contract).
+the chief message is then marked degraded and carries no direction. The chief emits numeric directional probabilities only from the trained direction
+model; technical and regime labels remain explanatory context.
 
 Order execution is not a graph node: the graph only emits messages/events.
 Checkpoints go to the checkpointer passed to `build_graph` (PostgreSQL in
@@ -149,6 +148,8 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
         "model_ref": model.model_ref,
         "sources": ["direction_model"],
         "probability_status": "calibrated_model_output",
+        "probability_confidence": vote.confidence,
+        "decision_confidence": vote.confidence,
     }
 
 
@@ -279,11 +280,10 @@ def _chief_message(
             payload["news"]["is_directional_signal"] = False
             if contradictions:
                 # docs/04 §6: contradicting important news lowers chief confidence.
-                reduced = round(float(payload["confidence"]) * 0.9, 6)
-                payload["confidence"] = reduced
-                summary = payload.get("summary")
-                if isinstance(summary, dict):
-                    summary["confidence"] = reduced
+                payload["decision_confidence"] = round(
+                    float(payload.get("decision_confidence", payload["confidence"])) * 0.9,
+                    6,
+                )
         price_action = results.get(AgentName.PRICE_ACTION.value)
         if price_action is not None and price_action.status is AgentStatus.OK:
             payload["price_action"] = {
@@ -333,7 +333,7 @@ def _chief_message(
                 as_of=ctx.as_of,
                 upstream_message_ids=[m.message_id for m in results.values()],
             ),
-            confidence=float(payload["confidence"]),
+            confidence=float(payload.get("decision_confidence", payload["confidence"])),
             horizon="days",
             payload=payload,
             rationale=None,
