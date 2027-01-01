@@ -61,21 +61,34 @@ class RunReport:
     latencies: dict[str, int]
 
 
-def resolve_instrument(engine: Engine, symbol: str) -> InstrumentRef | None:
+def resolve_instrument(engine: Engine, symbol: str, *, venue: str | None = None) -> InstrumentRef | None:
+    """Resolve one canonical instrument; ambiguous symbols require an explicit venue."""
+    clauses = ["upper(symbol) = upper(:symbol)"]
+    params: dict[str, str] = {"symbol": symbol.strip()}
+    if venue is not None:
+        clauses.append("lower(venue) = lower(:venue)")
+        params["venue"] = venue.strip()
     with engine.connect() as conn:
-        row = (
+        rows = (
             conn.execute(
                 text(
                     "SELECT instrument_id, symbol, venue, asset_class "
-                    "FROM market_data.instruments WHERE symbol = :s LIMIT 1"
+                    f"FROM market_data.instruments WHERE {' AND '.join(clauses)} "
+                    "ORDER BY lower(venue), instrument_id"
                 ),
-                {"s": symbol},
+                params,
             )
             .mappings()
-            .first()
+            .all()
         )
-    if row is None:
+    if not rows:
         return None
+    if len(rows) != 1:
+        venues = sorted({str(row["venue"]) for row in rows})
+        raise ValueError(
+            f"ambiguous instrument {symbol!r}: venues={venues}; pass an explicit venue"
+        )
+    row = rows[0]
     return InstrumentRef(
         instrument_id=str(row["instrument_id"]),
         symbol=str(row["symbol"]),
@@ -154,18 +167,26 @@ def _persist_correlation(engine: Engine, report: RunReport, timeframe: str) -> N
     if msg is None or msg.status is not AgentStatus.OK:
         return
     payload = CorrelationPayload.model_validate(msg.payload)
-    symbols = payload.instruments
-    for symbol in symbols:
-        ref = resolve_instrument(engine, symbol)
-        if ref is None:
+    instrument_keys = payload.instruments
+    for instrument_key in instrument_keys:
+        instrument_id = payload.instrument_ids.get(instrument_key)
+        if instrument_id is None:
+            logging.getLogger("aat.intel.correlation").warning(
+                "skip correlation feature for %s: canonical instrument_id is absent",
+                instrument_key,
+            )
             continue
-        values = {f"corr:{other}": payload.matrix[symbol][other] for other in symbols if other != symbol}
+        values = {
+            f"corr:{other}": payload.matrix[instrument_key][other]
+            for other in instrument_keys
+            if other != instrument_key
+        }
         write_feature_rows(
             engine,
             name=CORRELATION_FEATURE_SET,
             version=CORRELATION_FEATURE_VERSION,
             definitions=CORRELATION_DEFINITIONS,
-            instrument_id=ref.instrument_id,
+            instrument_id=instrument_id,
             timeframe=timeframe,
             rows=[FeatureRow(ts=payload.last_bar_ts, values=values)],
             as_of=report.as_of,
