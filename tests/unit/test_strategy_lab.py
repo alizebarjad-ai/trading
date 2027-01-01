@@ -167,7 +167,9 @@ def test_strategy_registry_discovers_only_profile_and_context_compatible_familie
         "session_reversal",
     }
     assert all(item.parameter_schema["additionalProperties"] is False for item in with_session)
-    assert manifest_for(spec_from_family("session_test", "session_adr", "crypto"))["required_contexts"] == ["session_context"]
+    assert manifest_for(spec_from_family("session_test", "session_adr", "crypto"))["required_contexts"] == [
+        "session_context"
+    ]
 
 
 def test_strategy_market_profile_rejects_noncanonical_identity_and_timeframe() -> None:
