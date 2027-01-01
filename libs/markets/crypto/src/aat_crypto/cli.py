@@ -2,6 +2,7 @@
 
   python -m aat_crypto ingest   --symbols BTC-USD,ETH-USD --timeframes 1h,1d --pages 3
   python -m aat_crypto backfill --symbols BTC-USD --timeframe 1m --until 2023-12-25 --throttle 0.25
+  python -m aat_crypto derivatives --symbols BTC-USD,ETH-USD --category linear
 
 Reads DATABASE_URL from the environment (or .env in the working directory).
 """
@@ -19,6 +20,7 @@ from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
 from aat_crypto.backfill import backfill_symbol
+from aat_crypto.derivative_ingest import ingest_derivatives
 from aat_crypto.ingest import ingest_symbol
 
 
@@ -125,6 +127,40 @@ def cmd_backfill(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_derivatives(args: argparse.Namespace) -> int:
+    engine = _engine()
+    symbols = [symbol.strip() for symbol in args.symbols.split(",") if symbol.strip()]
+    now = datetime.now(UTC)
+    failed = False
+    for symbol in symbols:
+        try:
+            report = ingest_derivatives(
+                engine,
+                symbol=symbol,
+                category=args.category,
+                now=now,
+                oi_interval=args.oi_interval,
+                oi_limit=args.oi_limit,
+                funding_limit=args.funding_limit,
+                ratio_period=args.ratio_period,
+                ratio_limit=args.ratio_limit,
+                orderbook_limit=args.orderbook_limit,
+                trade_limit=args.trade_limit,
+            )
+        except Exception as exc:
+            print(f"[FAIL] {symbol}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(
+            f"[OK] {symbol} {report.category}: received={report.received} "
+            f"inserted={report.inserted} duplicates={report.duplicates} "
+            f"endpoints={report.endpoints} data_version={report.data_version} "
+            f"run={report.ingest_run_id}",
+            flush=True,
+        )
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aat_crypto", description="Crypto market data engine")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -149,6 +185,21 @@ def main(argv: list[str] | None = None) -> int:
         "--no-resume", action="store_true", help="ignore stored bars and start from the newest candle"
     )
     backfill.set_defaults(func=cmd_backfill)
+
+    derivatives = sub.add_parser(
+        "derivatives",
+        help="fetch Bybit linear-perpetual funding, OI, account ratio, orderbook and taker flow",
+    )
+    derivatives.add_argument("--symbols", default="BTC-USD,ETH-USD")
+    derivatives.add_argument("--category", choices=["linear"], default="linear")
+    derivatives.add_argument("--oi-interval", default="1h")
+    derivatives.add_argument("--oi-limit", type=int, default=200)
+    derivatives.add_argument("--funding-limit", type=int, default=200)
+    derivatives.add_argument("--ratio-period", default="1h")
+    derivatives.add_argument("--ratio-limit", type=int, default=200)
+    derivatives.add_argument("--orderbook-limit", type=int, choices=[1, 25, 50, 100, 200, 500], default=50)
+    derivatives.add_argument("--trade-limit", type=int, default=1000)
+    derivatives.set_defaults(func=cmd_derivatives)
 
     args = parser.parse_args(argv)
     return int(args.func(args))
