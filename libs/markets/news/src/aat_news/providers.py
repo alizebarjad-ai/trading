@@ -9,8 +9,8 @@ guess a service name or request type.
 from __future__ import annotations
 
 import importlib
-import math
 from importlib import import_module
+import math
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
