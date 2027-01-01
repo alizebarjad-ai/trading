@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import DerivativesPayload, EvidenceRef
+from aat_core.contracts.agent import AgentMessage, DerivativesPayload, EvidenceRef
 from aat_data.gateway import DerivativeRecord
 
 from aat_intel.agents.base import AgentContext, AgentCallable, agent_message
@@ -24,7 +24,7 @@ FRESHNESS_LIMITS = {
 }
 
 
-def _fresh(record: DerivativeRecord | None, *, as_of) -> bool:
+def _fresh(record: DerivativeRecord | None, *, as_of: datetime) -> bool:
     return (
         record is not None
         and record.observed_at <= as_of
@@ -47,7 +47,7 @@ class DerivativesAgent:
     name = AgentName.DERIVATIVES
     version = AGENT_VERSION
 
-    def __call__(self, ctx: AgentContext):
+    def __call__(self, ctx: AgentContext) -> AgentMessage:
         if ctx.asset_class != "crypto":
             return agent_message(
                 agent=self.name,
@@ -168,7 +168,10 @@ class DerivativesAgent:
             advisory_only=True,
             directional_vote=None,
         )
-        evidence_records = list(latest.values()) + liquidation_records[-3:]
+        evidence_records = {
+            record.observation_id: record
+            for record in [*latest.values(), *liquidation_records[-3:]]
+        }.values()
         evidence = [
             EvidenceRef(
                 kind="derivative_observation",
