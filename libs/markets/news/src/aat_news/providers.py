@@ -385,7 +385,11 @@ class BloombergNewsProvider:
                     language=str(record.get(self.language_field) or "") or None,
                     content_type="story" if body else "headline",
                     provider_metadata=(
-                        dict(record[self.metadata_field])
+                        {
+                            str(key)[:80]: str(value)[:500]
+                            for key, value in record[self.metadata_field].items()
+                            if value is not None
+                        }
                         if isinstance(record.get(self.metadata_field), Mapping)
                         else {}
                     ),
