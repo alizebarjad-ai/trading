@@ -10,10 +10,12 @@ from typing import Any
 import pytest
 from aat_crypto.bybit import VenueError
 from aat_crypto.derivatives import (
+    fetch_funding_history,
     fetch_long_short_ratio,
     fetch_open_interest,
     fetch_orderbook_snapshot,
     liquidation_subscription,
+    parse_funding_history,
     parse_liquidation_message,
     parse_long_short_ratio,
     parse_open_interest,
@@ -176,6 +178,37 @@ def test_liquidation_parser_rejects_unrelated_or_invalid_messages() -> None:
             },
             quantity_unit="BTC",
         )
+
+
+def test_funding_history_fetch_and_parse_preserve_exchange_timestamp() -> None:
+    calls: list[dict[str, Any]] = []
+
+    def get(url: str, params: dict[str, Any]) -> tuple[int, str]:
+        calls.append(params)
+        return 200, json.dumps(
+            _response(
+                {
+                    "symbol": "BTCUSDT",
+                    "category": "linear",
+                    "list": [
+                        {
+                            "symbol": "BTCUSDT",
+                            "fundingRate": "-0.0001",
+                            "fundingRateTimestamp": "1798000000000",
+                        }
+                    ],
+                }
+            )
+        )
+
+    result = fetch_funding_history("BTCUSDT", category="linear", limit=10, get=get)
+    rows = parse_funding_history(json.loads(result.body))
+    assert result.url.endswith("/v5/market/funding/history")
+    assert calls[0]["category"] == "linear"
+    assert rows[0].kind == "funding_rate"
+    assert rows[0].value == Decimal("-0.0001")
+    assert rows[0].unit == "rate"
+    assert rows[0].observed_at == datetime.fromtimestamp(1_798_000_000, tz=UTC)
 
 
 def test_orderbook_fetch_limits_are_category_specific() -> None:
