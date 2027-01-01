@@ -626,9 +626,7 @@ def analyze(
                         "MetaLearner snapshot assembly failed for graph run %s",
                         report.graph_run_id,
                     )
-                    meta_snapshot = MetaSnapshotReport(
-                        status="failed", reason=f"{type(exc).__name__}: {exc}"
-                    )
+                    meta_snapshot = MetaSnapshotReport(status="failed", reason=f"{type(exc).__name__}: {exc}")
                     meta_advisory = MetaAdvisoryReport(
                         status="skipped", reason="trusted MetaLearner snapshot assembly failed"
                     )
