@@ -109,9 +109,7 @@ class LSEGDataLibraryClient:
             self._library.open_session()
             self._opened = True
 
-    def get_headlines(
-        self, *, query: str, count: int, start: datetime | None, end: datetime
-    ) -> Any:
+    def get_headlines(self, *, query: str, count: int, start: datetime | None, end: datetime) -> Any:
         self._open()
         return self._library.news.get_headlines(
             query=query,
@@ -206,9 +204,7 @@ class LSEGNewsProvider:
                     provider_item_id=story_id,
                     provider_version=published.isoformat(),
                     language=(
-                        str(record.get("language"))
-                        if not _is_missing(record.get("language"))
-                        else None
+                        str(record.get("language")) if not _is_missing(record.get("language")) else None
                     ),
                     content_type="story" if body else "headline",
                     provider_metadata={"source_code": source_code},
