@@ -9,7 +9,7 @@ from aat_data.sessions import SessionConfig, analyze_sessions
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
 
-AGENT_VERSION = "1.1.0"
+AGENT_VERSION = "1.2.0"
 MIN_BARS = 24
 LOOKBACK_BARS = 520
 
@@ -37,10 +37,15 @@ class SessionAgent:
                 horizon="intraday",
             )
         try:
+            session_config = (
+                SessionConfig(trading_day_timezone="UTC", trading_day_rollover_hour=0)
+                if ctx.asset_class == "crypto"
+                else SessionConfig()
+            )
             payload = analyze_sessions(
                 bars,
                 as_of=ctx.as_of,
-                config=SessionConfig(),
+                config=session_config,
                 include_intraday_sessions=ctx.timeframe != "1d",
             )
         except (TypeError, ValueError) as exc:
@@ -53,10 +58,14 @@ class SessionAgent:
             )
         strategy_candidates: dict[str, object] = {
             "available": False,
-            "reason": "session pattern evaluation is intraday-only",
+            "reason": (
+                "session pattern evaluation is intraday-only"
+                if ctx.timeframe == "1d"
+                else "session strategy patterns are configured for forex and gold only"
+            ),
             "signals": [],
         }
-        if ctx.timeframe != "1d":
+        if ctx.timeframe != "1d" and ctx.asset_class in {"forex", "gold"}:
             try:
                 candidate_payload = analyze_session_strategies(bars, as_of=ctx.as_of)
                 strategy_candidates = {
@@ -98,5 +107,5 @@ class SessionAgent:
             },
             evidence=evidence,
             rationale=f"active_sessions={','.join(payload['active_sessions']) or 'none'}; adr_samples={adr_samples}",
-            model_ref="session_engine:1.1.0",
+            model_ref="session_engine:1.2.0",
         )

@@ -178,8 +178,12 @@ def test_analysis_produces_structured_output_for_each_market(
     assert report.status == AgentStatus.OK.value
     assert report.stale_bars == 0
     assert report.strategy_candidates is not None
-    assert report.strategy_candidates.status in {"ready", "empty"}
+    session_payload = report.messages[AgentName.SESSION.value].payload["strategy_candidates"]
     candidate_payload = state_payload(report)["strategy_candidates"]
+    if session_payload["available"] is True:
+        assert report.strategy_candidates.status in {"ready", "empty"}
+    else:
+        assert report.strategy_candidates.status == "blocked"
     assert candidate_payload["execution_allowed"] is False
     assert all(item["execution_allowed"] is False for item in candidate_payload["candidates"])
     expected_agents = {

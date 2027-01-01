@@ -332,8 +332,26 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Unknown, submitting, acknowledged or partially-filled flatten orders must never be resubmitted until authoritative reconciliation or confirmed cancellation/rejection. Only terminal no-fill rejection/cancellation permits a new attempt.
 
 
-## Phase 1 — venue identity audit — 2027-01-01
+## Verified development progress — 2027-01-01
 
-- Execution-safety fixes from PR #119 are integrated in main at `55324065f63ae6bbc02f004d3da35b6e5aa2c0e0`; R018 no longer blocks risk-reducing exits and flatten retries distinguish terminal attempts while preserving no-resend for unresolved orders.
-- A new G1 defect was confirmed in `aat_intel.service.resolve_instrument`: `LIMIT 1` selected an arbitrary row when the same symbol existed on Forexer and Yahoo. The correlation agent also keyed its close series by bare symbol, allowing one Venue to overwrite another, and persistence resolved the symbol again rather than using the original canonical instrument ID.
-- Venue-aware resolution, venue-qualified correlation keys, exact instrument-ID persistence, and regression tests are being implemented. No market data has been extracted, no migration has been applied, and Neon is not required for this code change.
+- PR #120 is integrated at `ec30aa6395dd9677ea41bbaa45686268ee3b90c1`: ambiguous symbol resolution now fails closed unless a venue is explicit; correlation series are keyed by venue, symbol and canonical instrument ID; feature persistence uses the exact instrument IDs used to read the bars.
+- PR #121 is integrated at `9ce26e589f2a9dd94a64b088f654ec4549f70865`: SessionAgent output is converted to deterministic, venue-scoped research candidates with closed-bar reference price and Price Action supporting/conflicting evidence. These records are explicitly non-tradable; probability, expected value and expiry are not fabricated.
+- PR #122 is integrated at `9f5502162fb417cfaea299b11921ab2db26337ab`: StrategySignalContext, StrategySignal, AggregatedSignal and SignalCoordinator now carry canonical instrument ID and venue; coordinator resolution is by exact UUID and venue mismatch is rejected before risk evaluation.
+- The three CI groups for PR #122 (checks/type/lint, integration and dashboard build) passed. This is CI validation only; local database state and broker connectivity have not been re-tested here.
+- The authoritative v1.1 specification now forbids all Vercel deployments while dashboard work is inactive, including preview/test deployments and deployments for backend, API, library, data, migration, test or documentation changes. No Vercel deployment was created for these PRs.
+- No new market data was extracted, no Neon upload or migration was performed, and no backtest/research, Paper or Live order was run.
+
+## Remaining non-backtest execution work
+
+1. Complete multi-market strategy runtime and registry for Forexer FX, Forexer Gold and Bybit Crypto; current Session strategy candidates are FX/Gold only and remain non-tradable.
+2. Wire the real candidate/runtime path into opportunity ranking, calibrated StrategySignal aggregation, risk coordination and auditable rejection states. Do not invent probability, expected value, cost or expiry.
+3. Complete automatic Meta-Learner evidence capture and advisory inference from real AgentMessage envelopes and source-observation provenance; activation remains blocked.
+4. Complete professional news-source adapters and event-impact coverage. Bloomberg and Reuters/LSEG are in scope, subject to valid user credentials/subscription and provider terms.
+5. Re-verify execution safety H1/H5 and complete a continuous Paper cycle only after the preceding non-backtest gates; keep Live disabled.
+6. After all non-backtest phases pass, remind the user to resume backtest-engine correction and validation. Until then, no backtest runs, research-batch changes or backtest-engine edits.
+
+## PR #123 — multi-market session-day semantics
+
+- Crypto is a 24/7 market and must use UTC calendar-day boundaries for ADR, not the Forexer 17:00 New York trading-day rollover.
+- SessionAgent keeps the Forexer rollover for FX/Gold and does not emit Forex session-strategy candidates for Crypto. Crypto-specific strategy families remain a separate unfinished task.
+- This PR uses only existing bars and synthetic tests; it performs no extraction, Neon writes, broker requests or Vercel deployment.

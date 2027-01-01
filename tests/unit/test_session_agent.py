@@ -28,7 +28,7 @@ class FakeGateway:
         ]
 
 
-def _context() -> AgentContext:
+def _context(asset_class: str = "forex") -> AgentContext:
     start = datetime(2026, 12, 1, tzinfo=UTC)
     bars: list[Bar] = []
     for index in range(96):
@@ -52,7 +52,7 @@ def _context() -> AgentContext:
         stale_bars=0,
         gateway=FakeGateway(bars),  # type: ignore[arg-type]
         symbol="EUR-USD",
-        asset_class="forex",
+        asset_class=asset_class,
     )
 
 
@@ -61,7 +61,7 @@ def test_session_agent_emits_context_without_directional_authority() -> None:
     message = SessionAgent()(ctx)
     assert message.agent is AgentName.SESSION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "session_engine:1.1.0"
+    assert message.model_ref == "session_engine:1.2.0"
     assert message.payload["strategy_candidates"]["available"] is True
     assert message.payload["strategy_candidates"]["reference_price"] == str(ctx.gateway.bars[-1].close)
     assert message.payload["strategy_candidates"]["reference_price_semantics"] == "latest_closed_bar_close"
@@ -69,6 +69,16 @@ def test_session_agent_emits_context_without_directional_authority() -> None:
     assert message.payload["directional_vote_input"] is False
     assert message.payload["confidence_semantics"] == "feature_completeness_only"
     assert message.payload["provenance"]["future_bars_excluded"] is True
+
+
+def test_crypto_session_agent_uses_utc_day_and_emits_no_forex_strategy_candidates() -> None:
+    message = SessionAgent()(_context(asset_class="crypto"))
+
+    assert message.status is AgentStatus.OK
+    assert message.payload["provenance"]["trading_day_timezone"] == "UTC"
+    assert message.payload["provenance"]["trading_day_rollover_hour"] == 0
+    assert message.payload["strategy_candidates"]["available"] is False
+    assert "forex and gold only" in message.payload["strategy_candidates"]["reason"]
 
 
 def test_session_agent_degrades_without_gateway() -> None:
