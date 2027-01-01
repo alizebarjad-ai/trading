@@ -9,7 +9,7 @@
 - PR #127: داده مشتقات Bybit شامل funding، OI، long/short account ratio، liquidation و snapshot دفتر سفارش در main ادغام شد؛ CI موفق. هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
 - PR #128: عامل مشتقات فقط-شواهد به گراف تحلیل Crypto متصل شد؛ CI پس از merge روی main در هر سه گروه checks، integration و dashboard موفق بود.
 - PR #129: قدرت نسبی ارزها از کندل‌های ذخیره‌شده، با جداسازی Venue و حداقل دو جفت‌ارز برای هر امتیاز، به تحلیل بین‌بازاری افزوده شد؛ ادغام و CI پس از merge موفق.
-- PR #144 (در انتظار CI/ادغام): نقشه مواجهه ارزی FX بر مبنای واحدهای قراردادی و تبدیل‌های FX دارای provenance و زمان‌بندی PIT؛ تحلیل cross-market نیز `as_of` صریح دارد و داده ناکافی را به‌جای همبستگی صفر، unavailable اعلام می‌کند.
+- PR #144: نقشه مواجهه ارزی FX و تحلیل بین‌بازاری در `main` ادغام شد؛ commit `ac5d65ba2c399ae0d1119e9f40c616763a80bcb0`. هر سه گروه CI در PR (run 1227) و پس از merge روی main (run 1228) موفق شدند.
 - تا پایان کدنویسی فازهای غیر بک‌تستی، استخراج داده جدید از Forexer/Bybit/Bloomberg/Reuters ممنوع است. بک‌تست همچنان متوقف است و deployment در Vercel مجاز نیست.
 
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
@@ -478,5 +478,5 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - `aat_portfolio.exposure.build_currency_exposure_map` دو لگ پایه/مظنه هر پوزیشن FX را با quantity و contract size واقعی محاسبه می‌کند؛ جهت خرید/فروش، Venue، instrument ID، قیمت mark و شناسه مشاهده حفظ می‌شود.
 - تبدیل هر ارز به ارز پایه پرتفوی فقط با نرخ صریح دارای source, observation ID, venue, instrument ID, observed_at و received_at انجام می‌شود. هیچ triangulation، جایگزینی Venue، نرخ کهنه یا مقدار صفر ساختگی وجود ندارد؛ تبدیل مفقود/کهنه با مقدار تبدیل‌شده `null` و وضعیت partial گزارش می‌شود.
 - `cross_market_summary` زمان تصمیم timezone-aware را در خروجی ثبت می‌کند. lead/lag با تاریخچه ناکافی، `insufficient_data` و مقادیر `null` می‌دهد، نه correlation صفرِ گمراه‌کننده.
-- خوانش‌گر read-only به جدول موجود `trading.positions`، مشخصات قراردادی نسخه‌دار و تأییدشده از `market_data.instrument_specs` و کندل‌های ذخیره‌شده `market_data.bars` افزوده شد؛ دسترسی با RoleBinding پرتفوی کنترل می‌شود. فقط پوزیشن‌های باز Forex و نرخ‌های تبدیل دقیق Forexer در همان پایگاه داده مصرف می‌شوند. اگر mark موجود نباشد/کهنه باشد محاسبه fail-closed است؛ نرخ تبدیل مفقود/کهنه به‌صورت unconverted گزارش می‌شود. هیچ داده بیرونی یا تازه‌ای دریافت نشده است.
+- خوانش‌گر read-only به جدول موجود `trading.positions`، مشخصات قراردادی نسخه‌دار و تأییدشده از `market_data.instrument_specs` و کندل‌های ذخیره‌شده `market_data.bars` افزوده شد؛ دسترسی با RoleBinding پرتفوی کنترل می‌شود. فقط پوزیشن‌های باز Forex و نرخ‌های تبدیل دقیق روی venue انتخاب‌شده (پیش‌فرض Forexer) از همان پایگاه داده مصرف می‌شوند؛ contract size از مشخصات نسخه‌دار و تأییدشده در زمان تصمیم گرفته می‌شود. اگر mark موجود نباشد/کهنه باشد محاسبه fail-closed است؛ نرخ تبدیل مفقود/کهنه به‌صورت unconverted گزارش می‌شود. هیچ داده بیرونی یا تازه‌ای دریافت نشده است.
 - فقط fixture مصنوعی استفاده شده؛ هیچ داده بازار، DB واقعی، migration، بک‌تست، سفارش یا deployment اجرا نشده است.
