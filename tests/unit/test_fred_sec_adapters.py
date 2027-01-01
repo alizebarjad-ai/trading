@@ -17,7 +17,11 @@ from aat_fred.calendar import (
     parse_boj_calendar,
     parse_ecb_calendar,
     parse_eurostat_calendar,
+    parse_fomc_calendar,
+    parse_japan_cpi_calendar,
+    parse_japan_gdp_calendar,
     parse_ons_calendar,
+    sync_official_calendars,
 )
 from aat_fred.series import Observation, estimated_published_at, parse_csv
 from aat_sec.companyfacts import parse_companyfacts, published_after_filed
@@ -403,3 +407,184 @@ def test_eurostat_calendar_rejects_non_array_payload() -> None:
 
     with pytest.raises(CalendarError, match="JSON array"):
         parse_eurostat_calendar(json.dumps({"events": []}))
+
+
+def test_fomc_calendar_preserves_both_meeting_days_without_inventing_release_time() -> None:
+    html = """<h3>2027 FOMC Meetings</h3>
+<div class="fomc-meeting__month"><strong>January</strong></div>
+<div class="fomc-meeting__date">26-27</div>"""
+    events = parse_fomc_calendar(html)
+    assert len(events) == 1
+    event = events[0]
+    assert event["event_code"] == "US_FOMC"
+    assert event["date"] == "2027-01-27"
+    assert event["meeting_start_date"] == "2027-01-26"
+    assert event["meeting_end_date"] == "2027-01-27"
+    assert event["scheduled_at"] is None
+    assert event["time_precision"] == "date"
+
+
+def test_official_calendar_sync_routes_all_sources_and_persists_one_snapshot(monkeypatch) -> None:
+    from aat_fred import calendar
+
+    fomc = """<h3>2027 FOMC Meetings</h3>
+<div class="fomc-meeting__month"><strong>January</strong></div>
+<div class="fomc-meeting__date">26-27</div>"""
+    bls = """<table><tr><td>Friday, March 05, 2027</td><td>08:30 AM</td>
+<td>Employment Situation for February 2027</td></tr></table>"""
+    bea = """<table><tr><td>January 28<br>8:30 AM</td><td>News</td>
+<td>GDP (Advance Estimate), 4th Quarter and Year 2026</td></tr></table>"""
+    boj = """<h2 id="p2027">2027</h2><table>
+<tr><th>Date of MPM</th><th>Outlook</th><th>Opinions</th><th>Minutes</th></tr>
+<tr><td>Jan. 22 (Fri.), 23 (Sat.)</td><td>Jan. 23 (Sat.)</td>
+<td>Feb. 1 (Mon.)</td><td>Mar. 25 (Thu.)</td></tr></table>"""
+    ecb = """<dl><dt>04/02/2027</dt><dd>Monetary policy meeting (Day 2)</dd></dl>"""
+    boe = """<h2>2027 confirmed dates</h2><table>
+<tr><td>Thursday 4 February</td><td>February MPC Summary and minutes</td></tr></table>"""
+    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""
+    jp_gdp = """<table><tr><td>Oct.-Dec. 2026 (The First Preliminary)</td><td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>\n<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td><td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr></table>"""
+    ons = """<ol><li><a href="/releases/consumer-price-inflation-uk-june-2027"
+data-gtm-release-title="Consumer price inflation, UK: June 2027"
+data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
+<span>Confirmed</span></li></ol>"""
+
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        calls.append((url, params))
+        if url == calendar.FOMC_URL:
+            return 200, fomc
+        if url.startswith("https://www.bls.gov/"):
+            return 200, bls
+        if url.startswith("https://www.bea.gov/"):
+            return 200, bea
+        if url == calendar.BOJ_URL:
+            return 200, boj
+        if url == calendar.JP_CPI_URL:
+            return 200, jp_cpi
+        if url == calendar.JP_GDP_URL:
+            return 200, jp_gdp
+        if url.startswith(calendar.ECB_URL):
+            return 200, ecb
+        if url == calendar.BOE_URL:
+            return 200, boe
+        if url == calendar.EUROSTAT_URL:
+            return 200, "[]"
+        if url == calendar.ONS_URL:
+            return 200, ons if params["release-type"] == "type-upcoming" else ""
+        raise AssertionError(f"unexpected calendar source: {url}")
+
+    persisted: dict[str, object] = {}
+
+    def persist(_engine, events, now_utc):
+        persisted["events"] = events
+        persisted["now"] = now_utc
+        return {
+            "events": len(events),
+            "upcoming": len(events),
+            "inserted": len(events),
+            "first": "2027-01-23",
+        }
+
+    monkeypatch.setattr(calendar, "_persist_events", persist)
+    result = sync_official_calendars(object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,))
+    codes = {event["event_code"] for event in persisted["events"]}
+    assert {
+        "US_FOMC",
+        "US_EMPLOYMENT_SITUATION",
+        "US_GDP",
+        "BOJ_MPM_DECISION",
+        "ECB_MONETARY_POLICY_DECISION",
+        "BOE_MPC_DECISION",
+        "UK_CPI",
+        "JP_CPI",
+        "JP_GDP",
+    } <= codes
+    assert result["errors"] == {}
+    assert result["sources"]["fed"] == 1
+    assert result["sources"]["bls:2027"] == 1
+    assert result["sources"]["bea:2027"] == 1
+    assert result["sources"]["boj"] == 4
+    assert result["sources"]["japan_cpi"] == 2
+    assert result["sources"]["japan_gdp"] == 2
+    assert result["sources"]["ecb:2027"] == 1
+    assert result["sources"]["boe"] == 1
+    assert result["sources"]["ons:type-upcoming:1"] == 1
+    assert result["events"] == len(persisted["events"])
+    assert len(calls) == 17
+
+
+def test_official_calendar_sync_reports_partial_provider_failure(monkeypatch) -> None:
+    from aat_fred import calendar
+
+    persisted: list[dict[str, object]] = []
+
+    def get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        if url == calendar.BOJ_URL:
+            return 503, ""
+        if url == calendar.FOMC_URL:
+            return (
+                200,
+                """<h3>2027 FOMC Meetings</h3>
+<div class="fomc-meeting__month"><strong>January</strong></div>
+<div class="fomc-meeting__date">26-27</div>""",
+            )
+        return 200, ""
+
+    def persist(_engine, events, _now):
+        persisted.extend(events)
+        return {"events": len(events), "upcoming": len(events), "inserted": len(events), "first": None}
+
+    monkeypatch.setattr(calendar, "_persist_events", persist)
+    result = sync_official_calendars(object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,))
+    assert result["errors"]["boj"] == "CalendarError: HTTP 503"
+    assert result["sources"]["fed"] == 1
+    assert persisted
+
+
+def test_official_calendar_sync_fails_when_every_source_is_unavailable() -> None:
+    import pytest
+    from aat_fred.calendar import CalendarError, sync_official_calendars
+
+    def unavailable(_url: str, _params: dict[str, object]) -> tuple[int, str]:
+        return 503, ""
+
+    with pytest.raises(CalendarError, match="all official calendar sources failed"):
+        sync_official_calendars(
+            object(), get=unavailable, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,)
+        )
+
+
+def test_japan_cpi_calendar_parses_national_and_tokyo_dates_across_year_boundary() -> None:
+    html = """<table>
+<tr><th colspan="2">Japan</th><th colspan="2">Ku-area of Tokyo (preliminary)</th><th>Remarks</th></tr>
+<tr><th>Survey month</th><th>Date of release</th><th>Survey month</th><th>Date of release</th><th>Remarks</th></tr>
+<tr><td>November, 2026</td><td>December 18, 2026</td><td>December, 2026</td><td>December 25, 2026</td><td></td></tr>
+<tr><td>December</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr>
+<tr><td>January, 2027</td><td>February 19</td><td>February</td><td>February 26</td><td></td></tr>
+</table>"""
+    events = parse_japan_cpi_calendar(html)
+    national = [event for event in events if event["event_code"] == "JP_CPI"]
+    tokyo = [event for event in events if event["event_code"] == "JP_TOKYO_CPI_PRELIMINARY"]
+    assert [event["date"] for event in national] == ["2026-12-18", "2027-01-22", "2027-02-19"]
+    assert [event["date"] for event in tokyo] == ["2026-12-25", "2027-01-29", "2027-02-26"]
+    assert all(event["scheduled_at"] is None for event in events)
+    assert all(event["time_precision"] == "date" for event in events)
+    assert all(event["currency"] == "JPY" for event in events)
+
+
+def test_japan_gdp_calendar_parses_exact_release_dates_and_omits_conditional_dates() -> None:
+    html = """<h2>Quarterly Estimates of GDP</h2><table>
+<tr><th>Reporting period</th><th>Release Date</th><th>Time</th></tr>
+<tr><td>Oct.-Dec. 2026 (The First Preliminary)</td>
+<td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>
+<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td>
+<td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr>
+<tr><td>Jan.-Mar. 2027 (The First Preliminary)</td>
+<td>No later than the later day of the following two</td><td>8:50AM (JST)</td></tr>
+</table>"""
+    events = parse_japan_gdp_calendar(html)
+    assert [event["reference_period"] for event in events] == ["2026-Q4:first", "2026-Q4:second"]
+    assert [event["date"] for event in events] == ["2027-02-15", "2027-03-09"]
+    assert all(event["scheduled_at"].endswith("23:50:00+00:00") for event in events)
+    assert all(event["currency"] == "JPY" and event["event_code"] == "JP_GDP" for event in events)
