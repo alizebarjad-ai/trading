@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0032_derivatives_market_observations"
+revision = "0032_derivatives_market"
 down_revision = "0031_news_provider_provenance"
 branch_labels = None
 depends_on = None
