@@ -222,7 +222,10 @@ def test_analysis_produces_structured_output_for_each_market(
     assert chief.payload["model_ref"] == dir_msg.model_ref
     assert chief.payload["event_risk"]["execution_enforced"] is False
     correlation_context = chief.payload["correlation"]
-    assert correlation_context["matrix_ref"] == report.messages[AgentName.CORRELATION.value].payload["matrix_ref"]
+    assert (
+        correlation_context["matrix_ref"]
+        == report.messages[AgentName.CORRELATION.value].payload["matrix_ref"]
+    )
     for pair in correlation_context["top_pairs"]:
         assert pair["a"] in {"BTC-USD", "EUR-USD", "AAPL"}
         assert pair["b"] in {"BTC-USD", "EUR-USD", "AAPL"}
