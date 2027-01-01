@@ -262,6 +262,7 @@ class DerivativesPayload(Contract):
     funding_rate: float | None = None
     open_interest: float | None = None
     open_interest_change_pct: float | None = None
+    open_interest_change_window_hours: float | None = Field(default=None, gt=0)
     long_short_account_ratio: float | None = None
     orderbook_size_imbalance: float | None = Field(default=None, ge=-1, le=1)
     orderbook_notional_imbalance: float | None = Field(default=None, ge=-1, le=1)
