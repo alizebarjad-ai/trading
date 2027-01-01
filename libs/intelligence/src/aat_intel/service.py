@@ -32,10 +32,10 @@ from aat_intel.agents.base import AgentContext
 from aat_intel.graph.build import AnalysisGraph, GraphState, default_analysis_graph
 from aat_intel.graph.checkpoint import postgres_checkpointer
 
-CORRELATION_FEATURE_SET = "correlation_v1"
-CORRELATION_FEATURE_VERSION = 1
+CORRELATION_FEATURE_SET = "correlation_v2"
+CORRELATION_FEATURE_VERSION = 2
 CORRELATION_DEFINITIONS = {
-    "corr": "pearson correlation of 1-bar returns over window_bars common bars",
+    "corr": "Pearson correlation of 1-bar returns over common bars; keys are venue:symbol:instrument_id",
 }
 
 
