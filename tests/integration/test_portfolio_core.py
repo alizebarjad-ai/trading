@@ -299,9 +299,9 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
     assert exposure["status"] == "complete"
     assert exposure["portfolio_id"] == str(portfolio_id)
     assert exposure["position_count"] == 1
-    assert exposure["currencies"]["EUR"]["net_amount"] == "100000"
-    assert exposure["currencies"]["EUR"]["converted_net"] == "110000.00"
-    assert exposure["currencies"]["USD"]["net_amount"] == "-110000.00"
+    assert Decimal(exposure["currencies"]["EUR"]["net_amount"]) == Decimal("100000")
+    assert Decimal(exposure["currencies"]["EUR"]["converted_net"]) == Decimal("110000")
+    assert Decimal(exposure["currencies"]["USD"]["net_amount"]) == Decimal("-110000")
     assert exposure["currencies"]["EUR"]["conversion_provenance"]["venue"] == "forexer_exposure_fixture"
 
     with pytest.raises(AccessDenied):
