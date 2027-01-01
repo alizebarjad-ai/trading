@@ -21,6 +21,7 @@ members = [
     "aat-risk-kernel-service",
     "aat-sec",
     "aat-strategy-lab",
+    "aat-strategy-runtime",
     "aat-workspace",
     "aat-yahoo",
 ]
