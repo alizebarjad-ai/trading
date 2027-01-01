@@ -4,8 +4,9 @@
                         ──► chief_intelligence_agent (fan-in) ──► END
 
 Stale data fails the run (no analysis). Degraded agents do not produce signals;
-the chief message is then marked degraded and carries no direction. The chief emits numeric directional probabilities only from the trained direction
-model; technical and regime labels remain explanatory context.
+the chief message is then marked degraded and carries no direction. The chief
+emits numeric directional probabilities only from the trained direction model;
+technical and regime labels remain explanatory context.
 
 Order execution is not a graph node: the graph only emits messages/events.
 Checkpoints go to the checkpointer passed to `build_graph` (PostgreSQL in
@@ -114,7 +115,12 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
     through hand-authored lookup tables into an execution-relevant vote.
     """
     model = results.get(AgentName.DIRECTION_MODEL.value)
-    if model is None or model.status is not AgentStatus.OK:
+    if (
+        model is None
+        or model.status is not AgentStatus.OK
+        or not isinstance(model.model_ref, str)
+        or not model.model_ref.strip()
+    ):
         return None
     try:
         vote = DirectionalProbabilities.model_validate(
