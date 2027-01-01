@@ -595,9 +595,7 @@ def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> N
     ids = _seed_portfolio(engine)
 
     class RetryableAdapter(ScriptedAdapter):
-        def cancel(
-            self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None
-        ) -> bool:
+        def cancel(self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None) -> bool:
             del client_order_id, now, venue_order_id
             return True
 
@@ -626,15 +624,19 @@ def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> N
     assert len(adapter.requests) == 4
 
     with engine.connect() as conn:
-        attempts = conn.execute(
-            text(
-                "SELECT o.order_id, o.state, d.idempotency_key, d.signal "
-                "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
-                "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
-                "ORDER BY (d.signal ->> 'flatten_attempt')::integer"
-            ),
-            {"pid": position_id},
-        ).mappings().all()
+        attempts = (
+            conn.execute(
+                text(
+                    "SELECT o.order_id, o.state, d.idempotency_key, d.signal "
+                    "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                    "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                    "ORDER BY (d.signal ->> 'flatten_attempt')::integer"
+                ),
+                {"pid": position_id},
+            )
+            .mappings()
+            .all()
+        )
     assert len(attempts) == 2
     assert attempts[0]["idempotency_key"] != attempts[1]["idempotency_key"]
     assert attempts[0]["signal"]["flatten_attempt"] == 0
