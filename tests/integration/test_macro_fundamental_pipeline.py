@@ -352,3 +352,31 @@ def test_economic_release_result_ingest_rejects_missing_units_and_naive_time() -
             raw_captures=[RawCapture("fixture://source", "{}", AS_OF)],
             now=AS_OF,
         )
+
+
+def test_economic_release_publication_cannot_postdate_source_capture() -> None:
+    fetched_at = AS_OF + timedelta(seconds=10)
+    received_at = AS_OF + timedelta(minutes=1)
+    capture = EconomicReleaseCapture(
+        event_key="bls:US_CPI:2026-10",
+        name="Consumer Price Index",
+        reference_period="2026-10",
+        actual=Decimal("3.2"),
+        consensus=Decimal("3.1"),
+        unit="percent_yoy",
+        published_at=fetched_at + timedelta(seconds=5),
+    )
+    raw = RawCapture(
+        url="https://fixture.invalid/economic-results",
+        body='{"event":"US_CPI","actual":"3.2","consensus":"3.1"}',
+        fetched_at=fetched_at,
+    )
+
+    with pytest.raises(ValueError, match="publication timestamp cannot be later than raw capture time"):
+        ingest_economic_release_results(
+            None,  # type: ignore[arg-type]
+            source="economic_fixture",
+            captures=[capture],
+            raw_captures=[raw],
+            now=received_at,
+        )
