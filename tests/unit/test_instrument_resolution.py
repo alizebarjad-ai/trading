@@ -72,7 +72,7 @@ def test_unique_symbol_resolves_without_venue() -> None:
 
 def test_duplicate_symbol_requires_explicit_venue() -> None:
     engine = _Engine([_row("instrument-1", "forexer"), _row("instrument-2", "yahoo")])
-    with pytest.raises(ValueError, match="ambiguous instrument.*pass an explicit venue"):
+    with pytest.raises(ValueError, match=r"ambiguous instrument.*pass an explicit venue"):
         resolve_instrument(cast(Engine, engine), "EUR-USD")
 
 
