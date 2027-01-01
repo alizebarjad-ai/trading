@@ -166,6 +166,9 @@ def test_lseg_provider_normalizes_reuters_headlines_without_fetching_story_text(
     assert items[0].title == "Reuters: EUR rises after ECB decision"
     assert items[0].body == ""
     assert items[0].trust_score == 0.9
+    assert items[0].provider_item_id == "urn:newsml:reuters.com:20270101:story-1:1"
+    assert items[0].provider_version is not None
+    assert items[0].provider_metadata == {"source_code": "NS:RTRS"}
     assert client.calls[0]["query"] == "R:EUR= AND Language:LEN"
     assert client.calls[0]["count"] == 100
     assert client.story_calls == []
@@ -363,6 +366,7 @@ def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body
     assert items[0].source_url == "bloomberg://bbg-story-1"
     assert items[0].body == ""
     assert items[0].trust_score == 0.9
+    assert items[0].provider_item_id == "bbg-story-1"
     assert provider.fetch_for_instrument("BTC-USD", start=None, end=AS_OF, limit=20) == []
     assert client.calls == 1
 
