@@ -163,6 +163,18 @@ def _decimal(value: Any, field: str) -> Decimal:
     return result
 
 
+def _parse_aware(value: Any, field: str) -> datetime:
+    if isinstance(value, datetime):
+        return _utc(value, field)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError(f"{field} must be ISO-8601") from exc
+        return _utc(parsed, field)
+    raise ValueError(f"{field} must be timezone-aware")
+
+
 def _source_refs_valid(source_refs: tuple[dict[str, Any], ...], as_of: datetime) -> bool:
     if not source_refs:
         return False
@@ -172,9 +184,9 @@ def _source_refs_valid(source_refs: tuple[dict[str, Any], ...], as_of: datetime)
         if not all(item.get(key) for key in ("source", "ingest_run_id", "first_ts", "last_ts", "received_at")):
             return False
         try:
-            first = _utc(item["first_ts"], "source.first_ts") if isinstance(item["first_ts"], datetime) else datetime.fromisoformat(str(item["first_ts"]).replace("Z", "+00:00")).astimezone(UTC)
-            last = _utc(item["last_ts"], "source.last_ts") if isinstance(item["last_ts"], datetime) else datetime.fromisoformat(str(item["last_ts"]).replace("Z", "+00:00")).astimezone(UTC)
-            received = _utc(item["received_at"], "source.received_at") if isinstance(item["received_at"], datetime) else datetime.fromisoformat(str(item["received_at"]).replace("Z", "+00:00")).astimezone(UTC)
+            first = _parse_aware(item["first_ts"], "source.first_ts")
+            last = _parse_aware(item["last_ts"], "source.last_ts")
+            received = _parse_aware(item["received_at"], "source.received_at")
         except (TypeError, ValueError):
             return False
         if first > last or last > as_of or received > as_of:
@@ -196,8 +208,8 @@ def _session_context_valid(
     if provenance.get("bar_timestamp_semantics") != "candle_close_time":
         return False
     try:
-        context_as_of = datetime.fromisoformat(str(context["as_of"]).replace("Z", "+00:00")).astimezone(UTC)
-        context_data_ts = datetime.fromisoformat(str(context["last_bar_at"]).replace("Z", "+00:00")).astimezone(UTC)
+        context_as_of = _parse_aware(context["as_of"], "session.as_of")
+        context_data_ts = _parse_aware(context["last_bar_at"], "session.last_bar_at")
     except (KeyError, TypeError, ValueError):
         return False
     return context_as_of == as_of and context_data_ts == data_ts and context_data_ts <= context_as_of
@@ -314,8 +326,9 @@ def _snapshot_hash(
     return hashlib.sha256(encoded).hexdigest()
 
 
-def _blocked(
+def blocked_strategy_runtime(
     profile: StrategyMarketProfile,
+    *,
     as_of: datetime,
     reason: str,
 ) -> StrategyRuntimeBatch:
@@ -355,7 +368,7 @@ def evaluate_strategy_runtime(
     """
     cutoff = _utc(as_of, "as_of")
     if profile.asset_class not in {"forex", "gold", "crypto"}:
-        return _blocked(profile, cutoff, "asset class is outside the current FX/Gold/Crypto scope")
+        return blocked_strategy_runtime(profile, as_of=cutoff, "asset class is outside the current FX/Gold/Crypto scope")
     if type(max_history_bars) is not int or max_history_bars < 100:
         raise ValueError("max_history_bars must be an integer >= 100")
     visible = tuple(bar for bar in bars if _utc(bar.ts, "bar.ts") <= cutoff)
