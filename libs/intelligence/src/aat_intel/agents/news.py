@@ -90,11 +90,7 @@ class NewsAgent:
             source_label = " + ".join(source_names)[:120]
             provider_refs = [
                 f"{observation.get('source')}:{observation.get('provider_item_id')}"
-                + (
-                    f"@{observation.get('provider_version')}"
-                    if observation.get("provider_version")
-                    else ""
-                )
+                + (f"@{observation.get('provider_version')}" if observation.get("provider_version") else "")
                 for observation in provider_observations
                 if isinstance(observation, dict) and observation.get("provider_item_id")
             ]
