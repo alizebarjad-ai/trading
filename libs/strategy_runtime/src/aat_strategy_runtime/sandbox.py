@@ -200,10 +200,8 @@ def _sequence_worker(
             raise SandboxError("strategy on_bar must return a mapping or None")
         connection.send(("ok", result))
     except Exception as exc:
-        try:
+        with contextlib.suppress(BrokenPipeError, EOFError, OSError):
             connection.send(("error", f"{type(exc).__name__}: {exc}"))
-        except (BrokenPipeError, EOFError, OSError):
-            pass
     finally:
         connection.close()
 
