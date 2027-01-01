@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
+
+from sqlalchemy import Engine
 
 import pytest
 
@@ -57,7 +59,7 @@ def _row(instrument_id: str, venue: str) -> dict[str, str]:
 
 
 def test_unique_symbol_resolves_without_venue() -> None:
-    result = resolve_instrument(_Engine([_row("instrument-1", "forexer")]), "eur-usd")
+    result = resolve_instrument(cast(Engine, _Engine([_row("instrument-1", "forexer")])), "eur-usd")
     assert result is not None
     assert result.instrument_id == "instrument-1"
     assert result.venue == "forexer"
@@ -66,16 +68,16 @@ def test_unique_symbol_resolves_without_venue() -> None:
 def test_duplicate_symbol_requires_explicit_venue() -> None:
     engine = _Engine([_row("instrument-1", "forexer"), _row("instrument-2", "yahoo")])
     with pytest.raises(ValueError, match="ambiguous instrument.*pass an explicit venue"):
-        resolve_instrument(engine, "EUR-USD")
+        resolve_instrument(cast(Engine, engine), "EUR-USD")
 
 
 def test_explicit_venue_selects_exact_canonical_instrument() -> None:
     engine = _Engine([_row("instrument-1", "forexer"), _row("instrument-2", "yahoo")])
-    result = resolve_instrument(engine, "EUR-USD", venue="FOREXER")
+    result = resolve_instrument(cast(Engine, engine), "EUR-USD", venue="FOREXER")
     assert result is not None
     assert result.instrument_id == "instrument-1"
     assert result.venue == "forexer"
 
 
 def test_missing_symbol_returns_none() -> None:
-    assert resolve_instrument(_Engine([]), "EUR-USD") is None
+    assert resolve_instrument(cast(Engine, _Engine([])), "EUR-USD") is None
