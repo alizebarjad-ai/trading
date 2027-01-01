@@ -155,7 +155,7 @@ def run_strategy_bar(
 def _sequence_worker(
     source: str,
     params: dict[str, Any],
-    bars: list[dict[str, float]],
+    bars: list[dict[str, Any]],
     session_context: dict[str, Any] | None,
     connection: Any,
 ) -> None:
@@ -165,7 +165,7 @@ def _sequence_worker(
         highs: list[float] = []
         lows: list[float] = []
         opens: list[float] = []
-        volumes: list[float] = []
+        volumes: list[float | None] = []
         timestamps: list[float] = []
         state: dict[str, Any] = {}
         result: Any = None
