@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from aat_data.canonical import Bar
-from aat_data.session_patterns import (
+from aat_data.sessions import SessionConfig\nfrom aat_data.session_patterns import (
     SessionStrategyConfig,
     analyze_session_strategies,
 )
@@ -45,6 +45,36 @@ def _history(
 
 def _signals(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(signal["pattern"]): signal for signal in result["signals"]}
+
+
+def test_crypto_session_strategy_uses_utc_calendar_day_for_adr_and_prior_day() -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    bars = [
+        Bar(
+            ts=start + timedelta(hours=index),
+            open=Decimal("100"),
+            high=Decimal(str(101 + (index % 3) * 0.1)),
+            low=Decimal(str(99 - (index % 2) * 0.1)),
+            close=Decimal("100.2"),
+            volume=Decimal("100"),
+        )
+        for index in range(24 * 15 + 3)
+    ]
+    as_of = bars[-1].ts
+    result = analyze_session_strategies(
+        bars,
+        as_of=as_of,
+        session_config=SessionConfig(trading_day_timezone="UTC", trading_day_rollover_hour=0),
+    )
+
+    assert result["trading_day"] == as_of.date().isoformat()
+    assert result["provenance"]["trading_day_timezone"] == "UTC"
+    assert result["provenance"]["trading_day_rollover_hour"] == 0
+    assert result["provenance"]["day_boundary_semantics"] == "utc_calendar_day"
+    assert result["provenance"]["forex_day_rollover"] is None
+    assert result["provenance"]["session_windows_semantics"] == "global_liquidity_windows_for_24x7_market"
+    assert result["adr"] is not None
+    assert result["provenance"]["future_bars_excluded"] is True
 
 
 def test_asia_range_breakout_uses_completed_tokyo_range_and_real_adr() -> None:
