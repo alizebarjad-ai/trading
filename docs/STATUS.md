@@ -6,7 +6,8 @@
 
 - PR #125: رأی جهت‌دار Chief فقط از Direction Model دارای provenance تولید می‌شود؛ CI و ادغام موفق.
 - PR #126: آداپترهای opt-in برای Reuters/LSEG و Bloomberg، provenance نسخه/منبع خبر، lineage اصلاحیه‌ها و فیلتر خبر superseded ادغام شد؛ merge commit `47ffb253c43db9e5e235d38a9a881fa5d8a054c7` و CI روی main موفق.
-- PR #127 (در حال توسعه): Bybit V5 derivatives شامل open interest، long/short account ratio، funding normalization، liquidation parsing، order-book snapshot و storage با فیلتر as_of. فقط synthetic tests؛ هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
+- PR #127: داده مشتقات Bybit شامل funding، OI، long/short account ratio، liquidation و snapshot دفتر سفارش در main ادغام شد؛ CI موفق. هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
+- PR #128: عامل مشتقات فقط-شواهد به گراف تحلیل Crypto متصل شد؛ CI پس از merge روی main در هر سه گروه checks، integration و dashboard موفق بود.
 - تا پایان کدنویسی فازهای غیر بک‌تستی، استخراج داده جدید از Forexer/Bybit/Bloomberg/Reuters ممنوع است. بک‌تست همچنان متوقف است و deployment در Vercel مجاز نیست.
 
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
@@ -385,7 +386,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 تست‌های گراف، تست‌های یکپارچه و CI روی PR و main موفق شدند. هیچ دیپلوی Vercel انجام نشد.
 
 
-## ممیزی فاز خبر — Providerهای حرفه‌ای (PR #126، در حال بازبینی)
+## ممیزی فاز خبر — Providerهای حرفه‌ای (PR #126، ادغام‌شده)
 
 - Adapter واقعی برای LSEG Data Library Python و Reuters headlines اضافه شده است؛ از Eikon قدیمی استفاده نمی‌شود.
 - Bloomberg از BLPAPI SDK پشتیبانی می‌کند، اما service/request schema باید از محصول و مجوز واقعی حساب تأمین شود؛ کد نام سرویس یا request را حدس نمی‌زند.
@@ -395,3 +396,23 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - نسخه اصلاح‌شده یک خبر، نسخه قبلی را supersede می‌کند؛ DataGateway و Event Impact فقط نسخه فعال را می‌خوانند.
 - تست‌های واحد و PostgreSQL با داده ساختگی نوشته شده‌اند. هیچ اتصال زنده، استخراج داده، migration روی DB کاربر، سفارش یا دیپلوی انجام نشده است.
 - اتصال عملیاتی Reuters/Bloomberg هنوز تأیید نشده؛ پس از اتمام کدنویسی و با مجوز حساب باید جداگانه تست شود.
+
+
+## PR #127 — Bybit derivatives market data (merged)
+
+- PR #127 merged to main as `fc2b675aa9d0edb73f3637604390d9d0aa5437d5`.
+- Point-in-time funding, open interest, long/short account ratio, liquidation events and immutable order-book snapshots are represented with explicit venue/product identity, units and source timestamps.
+- Parser, idempotency, schema and integration tests passed in CI. No live extraction, user database migration or order execution was performed.
+
+## PR #128 — Bybit derivatives intelligence integration (merged)
+
+- PR #128 merged to main as `a9301f45f254ac5fcb05d4fc896322acc41781c5`; post-merge checks, integration and dashboard CI jobs all succeeded.
+- Crypto analysis now includes a Bybit derivatives context agent. It requires an exact seeded linear or inverse derivative instrument, uses point-in-time observations and a 300-second order-book freshness limit, and exposes evidence only.
+- Missing/ambiguous derivatives context is visible as optional degradation and does not downgrade a valid spot-market vote. The agent has no trade-signal or execution authority.
+- No new market data was extracted, no Neon migration/upload was run, and no Vercel deployment or backtest was created.
+
+## FX currency-strength context — implementation under review
+
+- The correlation context is being extended with venue-separated FX relative-momentum contributions using only aligned stored Forexer/Yahoo bars and explicit base/quote metadata.
+- Currency scores require at least two observed pairs; single-pair currencies remain explicitly unavailable. The output is contextual evidence, not a directional signal.
+- No provider request, market-data extraction, database write, migration, backtest or deployment is part of this change.
