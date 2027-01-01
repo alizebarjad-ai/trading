@@ -492,6 +492,7 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     assert visible[0].provider_version == "2026-12-26T11:56:00Z"
     assert visible[0].title == "EUR/USD rises after revised ECB guidance"
 
+
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     import aat_news.sync as sync_mod
 
