@@ -100,7 +100,7 @@ class CorrelationAgent:
             for a in instrument_keys
         }
         aligned_closes = {key: [closes[key][ts] for ts in common] for key in instrument_keys}
-        cross_market = cross_market_summary(aligned_closes)
+        cross_market = cross_market_summary(aligned_closes, as_of=ctx.as_of)
         fx_pairs_by_venue: dict[str, list[dict[str, Any]]] = {}
         for instrument_key, instrument in instrument_metadata.items():
             if str(getattr(instrument, "asset_class", "")).casefold() != "forex":

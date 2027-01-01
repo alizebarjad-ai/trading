@@ -48,6 +48,35 @@ def test_cross_market_summary_reports_contagion_and_pairs() -> None:
     assert len(result["divergence"]) == 3
     assert result["contagion"]["total_pairs"] == 3
     assert result["contagion"]["high_corr_pairs"] == 3
+    assert result["as_of"] is None
+
+
+def test_cross_market_summary_carries_timezone_aware_as_of() -> None:
+    from datetime import UTC, datetime
+
+    series = {"A": _prices([0.001] * 20), "B": _prices([0.002] * 20)}
+    cutoff = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
+    result = cross_market_summary(series, as_of=cutoff)
+    assert result["as_of"] == cutoff.isoformat()
+
+
+def test_cross_market_summary_rejects_naive_as_of() -> None:
+    from datetime import datetime
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        cross_market_summary(
+            {"A": _prices([0.001] * 20), "B": _prices([0.002] * 20)}, as_of=datetime(2027, 1, 1)
+        )
+
+
+def test_lead_lag_marks_thin_history_unavailable() -> None:
+    result = lead_lag([100.0, 101.0], [100.0, 102.0])
+    assert result == {
+        "status": "insufficient_data",
+        "lead_lag": None,
+        "correlation": None,
+        "direction": "none",
+    }
 
 
 def test_cross_market_rejects_invalid_values_and_thresholds() -> None:
