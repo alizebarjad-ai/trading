@@ -20,7 +20,7 @@ jobs:
           uv run ruff format --check .
       - name: Type check
         run: |
-          uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/markets/yahoo/src libs/markets/fred/src libs/markets/sec/src libs/markets/news/src libs/markets/forex/src libs/markets/equities/src libs/intelligence/src libs/strategy_lab/src libs/portfolio/src libs/risk_kernel/src libs/ml/src libs/execution/src apps/api/src apps/risk-kernel/src apps/execution/src
+          uv run mypy libs/core/src libs/data/src libs/markets/crypto/src libs/markets/yahoo/src libs/markets/fred/src libs/markets/sec/src libs/markets/news/src libs/markets/forex/src libs/markets/equities/src libs/intelligence/src libs/strategy_runtime/src libs/strategy_lab/src libs/portfolio/src libs/risk_kernel/src libs/ml/src libs/execution/src apps/api/src apps/risk-kernel/src apps/execution/src
       - name: Architecture contracts (import-linter)
         run: uv run lint-imports
       - name: Forbidden AI imports in deterministic services (doc 01 §2)

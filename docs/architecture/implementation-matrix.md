@@ -273,3 +273,14 @@ model was trained or activated, and no backtest or deployment was run.
 | FX currency exposure map | `libs/portfolio/src/aat_portfolio/exposure.py::build_currency_exposure_map` | READ-ONLY DATABASE INTEGRATION IMPLEMENTED; synthetic + integration tests added | `portfolio_currency_exposure` reads scoped open FX positions from `trading.positions` and PIT marks/conversions from already stored `market_data.bars`. Exact pairs on the explicitly selected conversion venue (Forexer by default); no external fetch, migration, venue substitution or triangulation. Missing/stale conversions remain unavailable; stale position marks fail closed. |
 | Cross-market correlation and lead/lag | `libs/data/src/aat_data/cross_market.py`, `libs/intelligence/src/aat_intel/agents/correlation.py` | PIT boundary exposed | Correlation agent supplies the decision cutoff as `as_of` and retains the last common closed-bar timestamp in its matrix reference; insufficient lead/lag history is explicitly unavailable. Venue/instrument identity remains preserved. |
 | FX relative currency strength | `fx_currency_strength` in `aat_data.cross_market` (PR #129) | INTEGRATED | Historical relative momentum only; per-Venue isolation and pair-coverage gate remain. It is not a position exposure measure or trade signal. |
+
+
+## Online analytical Strategy Runtime — implementation
+
+| Capability | Main-branch code target | Status | Boundary / remaining evidence |
+|---|---|---|---|
+| Dependency-light runtime package | `libs/strategy_runtime/src/aat_strategy_runtime` | IMPLEMENTED IN PR | Owns the canonical registry/generator/AST sandbox so Intelligence does not import the backtest/Risk Kernel package. `aat_strategy_lab` keeps compatibility re-exports. |
+| Online family invocation | `aat_strategy_runtime.runtime.evaluate_strategy_runtime`; `aat_intel.service.analyze` | IMPLEMENTED IN PR | Exact instrument/Venue/timeframe; already-stored, received-and-closed bars only; state warmup in a bounded worker; latest-bar output only; no fills, PnL, sizing or orders. FX/Gold/Crypto only. |
+| Session-dependent strategies | `aat_strategy_runtime.runtime._session_requirements_met`; runtime generator templates | FAIL-CLOSED CONTEXT GATE | Requires real session levels/ADR from the same PIT snapshot. Missing ADR remains unavailable; no ATR-derived proxy or UTC-hour substitution. |
+| Candidate evidence and abstention | `StrategyRuntimeCandidate`, `StrategyRuntimeBatch` | IMPLEMENTED IN PR | Deterministic identity, parameters, source/ingest refs, timestamps and snapshot hash. Probability/EV/expiry remain null and every candidate is explicitly non-executable until calibrated economics and later gates exist. |
+| Runtime persistence | `intel.strategy_runtime_runs`, migration `0034_strategy_runtime_runs` | CODE + ISOLATED INTEGRATION TEST IN PR | Idempotent insert-only result keyed to graph run; migration is not applied to any user database. |

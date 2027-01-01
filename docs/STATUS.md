@@ -480,3 +480,13 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - `cross_market_summary` زمان تصمیم timezone-aware را در خروجی ثبت می‌کند. lead/lag با تاریخچه ناکافی، `insufficient_data` و مقادیر `null` می‌دهد، نه correlation صفرِ گمراه‌کننده.
 - خوانش‌گر read-only به جدول موجود `trading.positions`، مشخصات قراردادی نسخه‌دار و تأییدشده از `market_data.instrument_specs` و کندل‌های ذخیره‌شده `market_data.bars` افزوده شد؛ دسترسی با RoleBinding پرتفوی کنترل می‌شود. فقط پوزیشن‌های باز Forex و نرخ‌های تبدیل دقیق روی venue انتخاب‌شده (پیش‌فرض Forexer) از همان پایگاه داده مصرف می‌شوند؛ contract size از مشخصات نسخه‌دار و تأییدشده در زمان تصمیم گرفته می‌شود. اگر mark موجود نباشد/کهنه باشد محاسبه fail-closed است؛ نرخ تبدیل مفقود/کهنه به‌صورت unconverted گزارش می‌شود. هیچ داده بیرونی یا تازه‌ای دریافت نشده است.
 - فقط fixture مصنوعی استفاده شده؛ هیچ داده بازار، DB واقعی، migration، بک‌تست، سفارش یا deployment اجرا نشده است.
+
+
+## Strategy Runtime — online analytical invocation (PR in progress)
+
+- Extracted the deterministic family registry, generator and AST sandbox into dependency-light `aat-strategy-runtime`; the research/backtest package remains a consumer, while Intelligence can invoke the runtime without depending on Risk Kernel or Execution.
+- The analysis service now discovers and evaluates compatible families for the exact instrument, Venue and timeframe using only already-stored bars visible at `as_of`. Each family is warmed on its causal bar history in a process-isolated, AST-allowlisted worker with a hard timeout; only the latest closed-bar output is returned. No position, fill, PnL, sizing or order is simulated.
+- Candidate IDs bind family/template version, parameters, instrument/Venue/timeframe, decision/data timestamps and the source-backed snapshot hash. Source/ingest identity and receipt timestamps are retained.
+- Session families require the exact point-in-time session context and their required levels/ADR. Missing ADR is unavailable; synthetic ATR-derived ADR and UTC-hour substitutions are not accepted.
+- Candidates are persisted with idempotent insert-only writes in `intel.strategy_runtime_runs` via migration `0034_strategy_runtime_runs` and returned by `state_payload`. All candidates remain non-executable: calibrated strategy probability, net expected value, cost/liquidity proof and expiry policy are not inferred. Equity remains outside the current FX/Gold/Crypto runtime scope.
+- No market data was downloaded, no research batch/backtest/training job was run, no user database migration was applied, and no broker or deployment action was performed.
