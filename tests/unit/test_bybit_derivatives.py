@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from aat_crypto.bybit import VenueError
 from aat_crypto.derivatives import (
     fetch_long_short_ratio,
     fetch_open_interest,
@@ -19,7 +20,6 @@ from aat_crypto.derivatives import (
     parse_open_interest,
     parse_orderbook_snapshot,
 )
-from aat_crypto.bybit import VenueError
 
 
 def _response(result: dict[str, Any]) -> dict[str, Any]:
