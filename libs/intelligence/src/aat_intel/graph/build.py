@@ -182,6 +182,13 @@ def _chief_message(
 
     if vote is not None:
         payload = {**vote, "degraded_agents": degraded}
+    else:
+        payload = {
+            "direction": None,
+            "degraded_agents": degraded,
+            "probability_status": "unavailable_no_valid_calibrated_direction_model",
+            "technical_context": _technical_regime_context(results),
+        }
     if optional_degraded:
         payload["optional_degraded_agents"] = optional_degraded
     if derivatives is not None:
@@ -190,13 +197,6 @@ def _chief_message(
             "payload": derivatives.payload,
             "rationale": derivatives.rationale,
             "evidence": [item.model_dump(mode="json") for item in derivatives.evidence],
-        }
-    else:
-        payload = {
-            "direction": None,
-            "degraded_agents": degraded,
-            "probability_status": "unavailable_no_valid_calibrated_direction_model",
-            "technical_context": _technical_regime_context(results),
         }
     corr = results.get(AgentName.CORRELATION.value)
     if corr is not None and corr.status is AgentStatus.OK:
