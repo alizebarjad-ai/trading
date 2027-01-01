@@ -432,9 +432,12 @@ def test_derivatives_ingest_is_idempotent_and_point_in_time(engine: Engine) -> N
     )
     assert second.inserted == 0
     assert second.duplicates == 2
-    assert gateway.get_order_book_snapshot(
-        instrument_id=instrument.instrument_id,
-        venue="bybit",
-        as_of=received_at,
-        max_age_seconds=30,
-    ) is None
+    assert (
+        gateway.get_order_book_snapshot(
+            instrument_id=instrument.instrument_id,
+            venue="bybit",
+            as_of=received_at,
+            max_age_seconds=30,
+        )
+        is None
+    )
