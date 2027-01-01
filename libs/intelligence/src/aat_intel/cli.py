@@ -89,6 +89,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
                 timeframe=args.timeframe,
                 as_of=as_of,
                 persist=not args.no_persist,
+                venue=instrument.venue,
+                asset_class=instrument.asset_class,
             )
         except Exception as exc:
             print(f"[FAIL] {symbol}: {type(exc).__name__}: {exc}", file=sys.stderr)

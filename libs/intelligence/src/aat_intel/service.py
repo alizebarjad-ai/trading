@@ -31,6 +31,7 @@ from sqlalchemy import Engine, text
 from aat_intel.agents.base import AgentContext
 from aat_intel.graph.build import AnalysisGraph, GraphState, default_analysis_graph
 from aat_intel.graph.checkpoint import postgres_checkpointer
+from aat_intel.strategy_candidates import StrategyCandidateBatch, build_session_candidates
 
 CORRELATION_FEATURE_SET = "correlation_v2"
 CORRELATION_FEATURE_VERSION = 2
@@ -59,6 +60,7 @@ class RunReport:
     chief_message: AgentMessage | None
     messages: dict[str, AgentMessage]
     latencies: dict[str, int]
+    strategy_candidates: StrategyCandidateBatch | None = None
 
 
 def resolve_instrument(engine: Engine, symbol: str, *, venue: str | None = None) -> InstrumentRef | None:
@@ -382,6 +384,7 @@ def analyze(
     persist: bool = True,
     graph: AnalysisGraph | None = None,
     asset_class: str | None = None,
+    venue: str | None = None,
     meta_market_context: MetaMarketContext | None = None,
     meta_source_refs: dict[str, Any] | None = None,
 ) -> RunReport:
@@ -429,6 +432,16 @@ def analyze(
 
     chief = state.get("chief_message")
     messages: dict[str, AgentMessage] = dict(state.get("messages") or {})
+    candidate_batch = build_session_candidates(
+        session_message=messages.get(AgentName.SESSION.value),
+        price_action_message=messages.get(AgentName.PRICE_ACTION.value),
+        instrument_id=instrument_id,
+        symbol=symbol,
+        venue=venue,
+        asset_class=resolved_asset_class,
+        timeframe=timeframe,
+        as_of=now_utc,
+    )
     report = RunReport(
         graph_run_id=str(run_id),
         symbol=symbol,
@@ -440,6 +453,7 @@ def analyze(
         chief_message=chief,
         messages=messages,
         latencies=dict(state.get("latencies") or {}),
+        strategy_candidates=candidate_batch,
     )
     if persist:
         _persist(engine, report, instrument_id, timeframe)
@@ -497,6 +511,9 @@ def state_payload(report: RunReport) -> dict[str, Any]:
         "error": report.error,
         "chief": chief.payload if chief is not None else None,
         "agents": {name: msg.status.value for name, msg in report.messages.items()},
+        "strategy_candidates": (
+            report.strategy_candidates.as_dict() if report.strategy_candidates is not None else None
+        ),
     }
 
 

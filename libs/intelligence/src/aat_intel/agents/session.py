@@ -62,6 +62,8 @@ class SessionAgent:
                 strategy_candidates = {
                     "available": True,
                     **candidate_payload,
+                    "reference_price": str(bars[-1].close),
+                    "reference_price_semantics": "latest_closed_bar_close",
                 }
             except (TypeError, ValueError) as exc:
                 strategy_candidates = {

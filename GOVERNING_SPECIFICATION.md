@@ -9,7 +9,7 @@
 >
 > Version 1.1 supersedes version 1.0 for all future development, implementation, testing, phase ordering and acceptance gates. Version 1.0 is retained below as historical source material and must not be used as the current execution plan where it conflicts with version 1.1.
 >
-> **Important current user constraints:** no new market-data extraction until all non-backtest coding is complete; use existing locally stored Forexer and other market data without requiring Neon capacity; Bloomberg, Reuters/LSEG and other professional news sources are in scope subject to actual access and licensing; backtests/research remain deferred until the non-backtest phases pass their exit gates; no unnecessary Vercel deployments; ordinary engineering work proceeds continuously without repeated approval requests; Live trading always requires explicit human authorization.
+> **Important current user constraints:** no new market-data extraction until all non-backtest coding is complete; use existing locally stored Forexer and other market data without requiring Neon capacity; Bloomberg, Reuters/LSEG and other professional news sources are in scope subject to actual access and licensing; backtests/research remain deferred until the non-backtest phases pass their exit gates; Vercel deployments are strictly prohibited while dashboard work is inactive, including preview/test/repeated deployments and deployments for backend, API, library, data, migration, test or documentation changes; preserve deployment quota; ordinary engineering work proceeds continuously without repeated approval requests; Live trading always requires explicit human authorization.
 >
 > ---
 >
