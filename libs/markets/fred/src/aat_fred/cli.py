@@ -43,7 +43,7 @@ def main(argv: list[str] | None = None) -> int:
     sync = sub.add_parser("sync", help="fetch series and write market_data.releases")
     sync.add_argument("--series", default=",".join(DEFAULT_SERIES))
     sub.add_parser(
-        "calendar", help="fetch official Fed, BLS, BEA, BOJ, ECB, BOE, ONS, Eurostat and Japan CPI calendars"
+        "calendar", help="fetch official Fed, BLS, BEA, BOJ, ECB, BOE, ONS, Eurostat and Japan CPI/GDP calendars"
     )
     sub.add_parser("cftc", help="fetch COMEX gold CFTC positioning")
     args = parser.parse_args(argv)
