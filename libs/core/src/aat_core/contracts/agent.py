@@ -96,12 +96,26 @@ class CorrelationPayload(Contract):
     timeframe: str
     window_bars: int = Field(ge=2)
     last_bar_ts: datetime
+    # Matrix keys are stable venue-qualified instrument keys, not bare symbols.
     instruments: list[str] = Field(min_length=2)
+    instrument_ids: dict[str, str] = Field(default_factory=dict)
+    instrument_symbols: dict[str, str] = Field(default_factory=dict)
+    instrument_venues: dict[str, str] = Field(default_factory=dict)
     matrix: dict[str, dict[str, float]]
     top_pairs: list[TopPair] = Field(default_factory=list)
     regime_conditioned: str | None = None
     change_alerts: list[ChangeAlert] = Field(default_factory=list)
     cross_market: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("instrument_ids", "instrument_symbols", "instrument_venues")
+    @classmethod
+    def _instrument_metadata_keys_match(
+        cls, value: dict[str, str], info: Any
+    ) -> dict[str, str]:
+        instruments = info.data.get("instruments")
+        if value and instruments is not None and set(value) != set(instruments):
+            raise ValueError("instrument metadata keys must match instruments")
+        return value
 
     @field_validator("matrix")
     @classmethod
