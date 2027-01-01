@@ -501,7 +501,6 @@ def test_macro_agent_drops_cancelled_latest_calendar_revision() -> None:
     assert payload.upcoming_events == []
 
 
-
 def test_macro_agent_exposes_point_in_time_actual_consensus_surprise_and_revision() -> None:
     old = _release(
         "macro_release_result",
