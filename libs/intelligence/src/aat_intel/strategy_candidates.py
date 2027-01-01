@@ -165,8 +165,15 @@ def build_session_candidates(
     as_of: datetime,
 ) -> StrategyCandidateBatch:
     """Convert session research candidates into auditable, non-executable records."""
-    identity = (instrument_id, symbol, venue, asset_class, timeframe)
-    if any(not isinstance(value, str) or not value.strip() for value in identity):
+    if (
+        not instrument_id.strip()
+        or not symbol.strip()
+        or venue is None
+        or not venue.strip()
+        or asset_class is None
+        or not asset_class.strip()
+        or not timeframe.strip()
+    ):
         return StrategyCandidateBatch(
             status="blocked",
             candidates=(),
