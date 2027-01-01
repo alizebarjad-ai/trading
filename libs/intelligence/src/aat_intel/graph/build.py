@@ -149,6 +149,7 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
 
     return {
         **vote.model_dump(mode="json"),
+        "summary": vote.model_dump(mode="json"),
         "conflicts": conflicts,
         "regime": context["regime"] if context is not None else None,
         "technical_context": context,
@@ -171,194 +172,178 @@ def _chief_message(
 
     if vote is not None:
         payload = {**vote, "degraded_agents": degraded}
-        corr = results.get(AgentName.CORRELATION.value)
-        if corr is not None and corr.status is AgentStatus.OK:
-            symbols = corr.payload.get("instrument_symbols", {})
-            venues = corr.payload.get("instrument_venues", {})
-            instrument_ids = corr.payload.get("instrument_ids", {})
-
-            def pair_identity(key: str, side: str) -> dict[str, Any]:
-                return {
-                    side: symbols.get(key, key),
-                    f"{side}_venue": venues.get(key),
-                    f"{side}_instrument_id": instrument_ids.get(key),
-                }
-
-            top_pairs = []
-            for pair in corr.payload.get("top_pairs", [])[:1]:
-                top_pairs.append(
-                    {
-                        **pair_identity(str(pair["a"]), "a"),
-                        **pair_identity(str(pair["b"]), "b"),
-                        "correlation": pair["correlation"],
-                    }
-                )
-            change_alerts = []
-            for alert in corr.payload.get("change_alerts", []):
-                change_alerts.append(
-                    {
-                        **pair_identity(str(alert["a"]), "a"),
-                        **pair_identity(str(alert["b"]), "b"),
-                        "short_correlation": alert["short_correlation"],
-                        "long_correlation": alert["long_correlation"],
-                        "delta": alert["delta"],
-                    }
-                )
-            payload["correlation"] = {
-                "matrix_ref": corr.payload.get("matrix_ref"),
-                "regime_conditioned": corr.payload.get("regime_conditioned"),
-                "top_pairs": top_pairs,
-                "change_alerts": change_alerts,
-                "cross_market": corr.payload.get("cross_market", {}),
-            }
-        # Macro and fundamental agents add context to the chief summary.
-        macro = results.get(AgentName.MACRO.value)
-        if macro is not None and macro.status is AgentStatus.OK:
-            payload["macro"] = {
-                "regime_bias": macro.payload.get("regime_bias"),
-                "policy_stance": macro.payload.get("policy_stance", {}),
-                "key_rates": macro.payload.get("key_rates", {}),
-                "asset_context": macro.payload.get("asset_context", {}),
-            }
-            bias = macro.payload.get("regime_bias")
-            direction = vote["direction"]
-            if ctx.symbol == "XAU-USD":
-                macro_conflict = (bias == "risk_off" and direction == "down") or (
-                    bias == "risk_on" and direction == "up"
-                )
-            elif ctx.symbol in {"EUR-USD", "GBP-USD", "USD-JPY"}:
-                # Broad risk-on/off is not a reliable directional vote for an FX pair.
-                macro_conflict = False
-            else:
-                macro_conflict = (bias == "risk_off" and direction == "up") or (
-                    bias == "risk_on" and direction == "down"
-                )
-            if macro_conflict:
-                conflicts = list(payload.get("conflicts", []))
-                conflicts.append({"macro": str(bias), "direction": str(direction)})
-                payload["conflicts"] = conflicts
-        fundamental = results.get(AgentName.FUNDAMENTAL.value)
-        if fundamental is not None and fundamental.status is AgentStatus.OK:
-            payload["fundamental"] = {
-                "valuation": fundamental.payload.get("valuation", {}),
-                "growth": fundamental.payload.get("growth", {}),
-                "debt": fundamental.payload.get("debt", {}),
-                "cash_flow": fundamental.payload.get("cash_flow", {}),
-                "sector_rank": fundamental.payload.get("sector_rank"),
-            }
-        event_risk = results.get(AgentName.EVENT_RISK.value)
-        if event_risk is not None and event_risk.status is AgentStatus.OK:
-            payload["event_risk"] = {
-                "policy_version": event_risk.payload.get("policy_version"),
-                "state": event_risk.payload.get("state"),
-                "new_entries_allowed": event_risk.payload.get("new_entries_allowed"),
-                "execution_enforced": event_risk.payload.get("execution_enforced", False),
-                "next_event": event_risk.payload.get("next_event"),
-                "relevant_events": event_risk.payload.get("relevant_events", []),
-                "position_management": event_risk.payload.get("position_management"),
-            }
-        news = results.get(AgentName.NEWS.value)
-        if news is not None and news.status is AgentStatus.OK:
-            events = news.payload.get("events", [])
-            contradictions = news.payload.get("contradictions", [])
-            weighted = [
-                (float(e.get("sentiment", 0.0)), float(e.get("importance", 0.0)))
-                for e in events
-                if isinstance(e, dict)
-            ]
-            weight_sum = sum(weight for _, weight in weighted)
-            news_score = (
-                sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
-            )
-            payload["news"] = {
-                "event_count": len(events),
-                "contradictions": contradictions,
-                "top_event": events[0] if events else None,
-                "importance_weighted_sentiment": round(news_score, 4),
-            }
-            direction = str(payload.get("direction", ""))
-            payload["news"]["sentiment_tone"] = (
-                "positive"
-                if news_score >= 0.25
-                else "negative"
-                if news_score <= -0.25
-                else "mixed_or_neutral"
-            )
-            payload["news"]["is_directional_signal"] = False
-            if contradictions:
-                # docs/04 §6: contradicting important news lowers chief confidence.
-                payload["decision_confidence"] = round(
-                    float(payload.get("decision_confidence", payload["confidence"])) * 0.9,
-                    6,
-                )
-        price_action = results.get(AgentName.PRICE_ACTION.value)
-        if price_action is not None and price_action.status is AgentStatus.OK:
-            payload["price_action"] = {
-                "schema_version": price_action.payload.get("schema_version"),
-                "structure": price_action.payload.get("structure"),
-                "latest_break": price_action.payload.get("latest_break"),
-                "liquidity_sweeps": price_action.payload.get("liquidity_sweeps", []),
-                "equal_levels": price_action.payload.get("equal_levels", []),
-                "fair_value_gaps": price_action.payload.get("fair_value_gaps", []),
-                "order_block": price_action.payload.get("order_block"),
-                "supply_demand_zones": price_action.payload.get("supply_demand_zones", []),
-                "candle_patterns": price_action.payload.get("candle_patterns", []),
-                "directional_vote_input": False,
-            }
-        session = results.get(AgentName.SESSION.value)
-        if session is not None and session.status is AgentStatus.OK:
-            payload["sessions"] = {
-                "schema_version": session.payload.get("schema_version"),
-                "current_trading_day": session.payload.get("current_trading_day"),
-                "active_sessions": session.payload.get("active_sessions", []),
-                "session_overlaps": session.payload.get("session_overlaps", {}),
-                "session_levels": session.payload.get("session_levels", {}),
-                "current_day_range": session.payload.get("current_day_range"),
-                "previous_day": session.payload.get("previous_day"),
-                "adr": session.payload.get("adr"),
-                "adr_samples": session.payload.get("adr_samples", 0),
-                "adr_consumed_fraction": session.payload.get("adr_consumed_fraction"),
-                "remaining_adr": session.payload.get("remaining_adr"),
-                "session_detail_available": session.payload.get("session_detail_available", False),
-                "directional_vote_input": False,
-            }
-        sentiment = results.get(AgentName.SENTIMENT.value)
-        if sentiment is not None and sentiment.status is AgentStatus.OK:
-            payload["sentiment"] = {
-                "score": sentiment.payload.get("score"),
-                "dispersion": sentiment.payload.get("dispersion"),
-                "anomaly": sentiment.payload.get("anomaly"),
-            }
-        return AgentMessage(
-            message_id=uuid4(),
-            graph_run_id=ctx.graph_run_id,
-            agent=AgentName.CHIEF_INTELLIGENCE,
-            agent_version=CHIEF_AGENT_VERSION,
-            as_of=ctx.as_of,
-            status=AgentStatus.OK if not degraded else AgentStatus.DEGRADED,
-            input_refs=InputRefs(
-                as_of=ctx.as_of,
-                upstream_message_ids=[m.message_id for m in results.values()],
-            ),
-            confidence=float(payload.get("decision_confidence", payload["confidence"])),
-            horizon="days",
-            payload=payload,
-            rationale=None,
-            created_at=utc_now(),
-        )
-
-    if failed:
-        status = AgentStatus.FAILED
-    elif degraded or not results:
-        status = AgentStatus.DEGRADED
     else:
-        status = AgentStatus.DEGRADED
-    degraded_payload: dict[str, Any] = {
-        "direction": None,
-        "degraded_agents": degraded,
-        "probability_status": "unavailable_no_valid_calibrated_direction_model",
-        "technical_context": _technical_regime_context(results),
-    }
+        payload = {
+            "direction": None,
+            "degraded_agents": degraded,
+            "probability_status": "unavailable_no_valid_calibrated_direction_model",
+            "technical_context": _technical_regime_context(results),
+        }
+    corr = results.get(AgentName.CORRELATION.value)
+    if corr is not None and corr.status is AgentStatus.OK:
+        symbols = corr.payload.get("instrument_symbols", {})
+        venues = corr.payload.get("instrument_venues", {})
+        instrument_ids = corr.payload.get("instrument_ids", {})
+
+        def pair_identity(key: str, side: str) -> dict[str, Any]:
+            return {
+                side: symbols.get(key, key),
+                f"{side}_venue": venues.get(key),
+                f"{side}_instrument_id": instrument_ids.get(key),
+            }
+
+        top_pairs = []
+        for pair in corr.payload.get("top_pairs", [])[:1]:
+            top_pairs.append(
+                {
+                    **pair_identity(str(pair["a"]), "a"),
+                    **pair_identity(str(pair["b"]), "b"),
+                    "correlation": pair["correlation"],
+                }
+            )
+        change_alerts = []
+        for alert in corr.payload.get("change_alerts", []):
+            change_alerts.append(
+                {
+                    **pair_identity(str(alert["a"]), "a"),
+                    **pair_identity(str(alert["b"]), "b"),
+                    "short_correlation": alert["short_correlation"],
+                    "long_correlation": alert["long_correlation"],
+                    "delta": alert["delta"],
+                }
+            )
+        payload["correlation"] = {
+            "matrix_ref": corr.payload.get("matrix_ref"),
+            "regime_conditioned": corr.payload.get("regime_conditioned"),
+            "top_pairs": top_pairs,
+            "change_alerts": change_alerts,
+            "cross_market": corr.payload.get("cross_market", {}),
+        }
+    # Macro and fundamental agents add context to the chief summary.
+    macro = results.get(AgentName.MACRO.value)
+    if macro is not None and macro.status is AgentStatus.OK:
+        payload["macro"] = {
+            "regime_bias": macro.payload.get("regime_bias"),
+            "policy_stance": macro.payload.get("policy_stance", {}),
+            "key_rates": macro.payload.get("key_rates", {}),
+            "asset_context": macro.payload.get("asset_context", {}),
+        }
+        bias = macro.payload.get("regime_bias")
+        direction = payload.get("direction")
+        if ctx.symbol == "XAU-USD":
+            macro_conflict = (bias == "risk_off" and direction == "down") or (
+                bias == "risk_on" and direction == "up"
+            )
+        elif ctx.symbol in {"EUR-USD", "GBP-USD", "USD-JPY"}:
+            # Broad risk-on/off is not a reliable directional vote for an FX pair.
+            macro_conflict = False
+        else:
+            macro_conflict = (bias == "risk_off" and direction == "up") or (
+                bias == "risk_on" and direction == "down"
+            )
+        if macro_conflict:
+            conflicts = list(payload.get("conflicts", []))
+            conflicts.append({"macro": str(bias), "direction": str(direction)})
+            payload["conflicts"] = conflicts
+    fundamental = results.get(AgentName.FUNDAMENTAL.value)
+    if fundamental is not None and fundamental.status is AgentStatus.OK:
+        payload["fundamental"] = {
+            "valuation": fundamental.payload.get("valuation", {}),
+            "growth": fundamental.payload.get("growth", {}),
+            "debt": fundamental.payload.get("debt", {}),
+            "cash_flow": fundamental.payload.get("cash_flow", {}),
+            "sector_rank": fundamental.payload.get("sector_rank"),
+        }
+    event_risk = results.get(AgentName.EVENT_RISK.value)
+    if event_risk is not None and event_risk.status is AgentStatus.OK:
+        payload["event_risk"] = {
+            "policy_version": event_risk.payload.get("policy_version"),
+            "state": event_risk.payload.get("state"),
+            "new_entries_allowed": event_risk.payload.get("new_entries_allowed"),
+            "execution_enforced": event_risk.payload.get("execution_enforced", False),
+            "next_event": event_risk.payload.get("next_event"),
+            "relevant_events": event_risk.payload.get("relevant_events", []),
+            "position_management": event_risk.payload.get("position_management"),
+        }
+    news = results.get(AgentName.NEWS.value)
+    if news is not None and news.status is AgentStatus.OK:
+        events = news.payload.get("events", [])
+        contradictions = news.payload.get("contradictions", [])
+        weighted = [
+            (float(e.get("sentiment", 0.0)), float(e.get("importance", 0.0)))
+            for e in events
+            if isinstance(e, dict)
+        ]
+        weight_sum = sum(weight for _, weight in weighted)
+        news_score = (
+            sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
+        )
+        payload["news"] = {
+            "event_count": len(events),
+            "contradictions": contradictions,
+            "top_event": events[0] if events else None,
+            "importance_weighted_sentiment": round(news_score, 4),
+        }
+        direction = str(payload.get("direction", ""))
+        payload["news"]["sentiment_tone"] = (
+            "positive"
+            if news_score >= 0.25
+            else "negative"
+            if news_score <= -0.25
+            else "mixed_or_neutral"
+        )
+        payload["news"]["is_directional_signal"] = False
+        if contradictions:
+            # docs/04 §6: contradicting important news lowers chief confidence.
+            payload["decision_confidence"] = round(
+                float(payload.get("decision_confidence", payload.get("confidence", 0.0))) * 0.9,
+                6,
+            )
+    price_action = results.get(AgentName.PRICE_ACTION.value)
+    if price_action is not None and price_action.status is AgentStatus.OK:
+        payload["price_action"] = {
+            "schema_version": price_action.payload.get("schema_version"),
+            "structure": price_action.payload.get("structure"),
+            "latest_break": price_action.payload.get("latest_break"),
+            "liquidity_sweeps": price_action.payload.get("liquidity_sweeps", []),
+            "equal_levels": price_action.payload.get("equal_levels", []),
+            "fair_value_gaps": price_action.payload.get("fair_value_gaps", []),
+            "order_block": price_action.payload.get("order_block"),
+            "supply_demand_zones": price_action.payload.get("supply_demand_zones", []),
+            "candle_patterns": price_action.payload.get("candle_patterns", []),
+            "directional_vote_input": False,
+        }
+    session = results.get(AgentName.SESSION.value)
+    if session is not None and session.status is AgentStatus.OK:
+        payload["sessions"] = {
+            "schema_version": session.payload.get("schema_version"),
+            "current_trading_day": session.payload.get("current_trading_day"),
+            "active_sessions": session.payload.get("active_sessions", []),
+            "session_overlaps": session.payload.get("session_overlaps", {}),
+            "session_levels": session.payload.get("session_levels", {}),
+            "current_day_range": session.payload.get("current_day_range"),
+            "previous_day": session.payload.get("previous_day"),
+            "adr": session.payload.get("adr"),
+            "adr_samples": session.payload.get("adr_samples", 0),
+            "adr_consumed_fraction": session.payload.get("adr_consumed_fraction"),
+            "remaining_adr": session.payload.get("remaining_adr"),
+            "session_detail_available": session.payload.get("session_detail_available", False),
+            "directional_vote_input": False,
+        }
+    sentiment = results.get(AgentName.SENTIMENT.value)
+    if sentiment is not None and sentiment.status is AgentStatus.OK:
+        payload["sentiment"] = {
+            "score": sentiment.payload.get("score"),
+            "dispersion": sentiment.payload.get("dispersion"),
+            "anomaly": sentiment.payload.get("anomaly"),
+        }
+    status = (
+        AgentStatus.FAILED
+        if failed
+        else AgentStatus.OK
+        if vote is not None and not degraded
+        else AgentStatus.DEGRADED
+    )
     return AgentMessage(
         message_id=uuid4(),
         graph_run_id=ctx.graph_run_id,
@@ -370,9 +355,9 @@ def _chief_message(
             as_of=ctx.as_of,
             upstream_message_ids=[m.message_id for m in results.values()],
         ),
-        confidence=0.0,
+        confidence=float(payload.get("decision_confidence", payload["confidence"])),
         horizon="days",
-        payload=degraded_payload,
+        payload=payload,
         rationale=None,
         created_at=utc_now(),
     )
