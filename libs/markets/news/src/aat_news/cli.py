@@ -13,7 +13,12 @@ from pathlib import Path
 from aat_core.db.session import make_engine
 from sqlalchemy import Engine
 
-from aat_news.providers import BloombergNewsProvider, LSEGDataLibraryClient, LSEGNewsProvider
+from aat_news.providers import (
+    BloombergNewsProvider,
+    LSEGDataLibraryClient,
+    LSEGNewsProvider,
+    NewsProvider,
+)
 from aat_news.sync import DEFAULT_LIMIT, DEFAULT_SYMBOLS, sync_news
 
 
@@ -57,8 +62,8 @@ def _provider_queries(name: str) -> dict[str, str]:
     return value
 
 
-def _licensed_providers() -> list[object]:
-    providers: list[object] = []
+def _licensed_providers() -> list[NewsProvider]:
+    providers: list[NewsProvider] = []
     if _enabled("AAT_LSEG_NEWS_ENABLED"):
         providers.append(
             LSEGNewsProvider(
@@ -126,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             now=datetime.now(UTC),
             limit=args.limit,
             finbert=finbert,
-            providers=providers,  # type: ignore[arg-type]
+            providers=providers,
         )
     finally:
         for provider in providers:
