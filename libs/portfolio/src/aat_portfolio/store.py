@@ -341,7 +341,6 @@ def get_portfolio(engine: Engine, *, portfolio_id: UUID, bindings: tuple[RoleBin
     return portfolio
 
 
-
 def _latest_exposure_bar(
     conn: Connection,
     *,
