@@ -280,45 +280,99 @@ def _load_spread(
     )
 
 
-def _latest_close(conn: Connection, instrument_id: str, now: datetime) -> Decimal | None:
-    value = conn.execute(
-        text(
-            "SELECT close FROM market_data.bars WHERE instrument_id = :iid AND ts <= :now "
-            "AND received_at <= :now ORDER BY ts DESC LIMIT 1"
-        ),
-        {"iid": instrument_id, "now": _as_utc(now)},
-    ).scalar()
-    return Decimal(str(value)) if value is not None else None
+FX_RATE_VENUE = "forexer"
+FX_RATE_MAX_AGE_BARS = 2
+
+
+def _latest_close(
+    conn: Connection, instrument_id: str, now: datetime, timeframe: str
+) -> Decimal | None:
+    """Read one exact-timeframe Forexer close and reject stale observations."""
+    interval_seconds = TIMEFRAME_SECONDS.get(timeframe)
+    if interval_seconds is None:
+        raise ContextUnavailable(f"unsupported FX conversion timeframe: {timeframe}")
+    row = (
+        conn.execute(
+            text(
+                "SELECT close, ts FROM market_data.bars WHERE instrument_id = :iid "
+                "AND timeframe = :tf AND ts <= :now AND received_at <= :now "
+                "ORDER BY ts DESC LIMIT 1"
+            ),
+            {"iid": instrument_id, "tf": timeframe, "now": _as_utc(now)},
+        )
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return None
+    observed_at = _as_utc(row["ts"])
+    age_seconds = (_as_utc(now) - observed_at).total_seconds()
+    if age_seconds < 0 or age_seconds > interval_seconds * FX_RATE_MAX_AGE_BARS:
+        raise ContextUnavailable(
+            f"stale FX conversion rate for {instrument_id}/{timeframe}: "
+            f"age={age_seconds:.0f}s, limit={interval_seconds * FX_RATE_MAX_AGE_BARS}s"
+        )
+    value = Decimal(str(row["close"]))
+    return value if value.is_finite() and value > 0 else None
+
+
+def _find_forexer_fx_instrument(
+    conn: Connection, base_currency: str, quote_currency: str
+) -> str | None:
+    rows = (
+        conn.execute(
+            text(
+                "SELECT instrument_id FROM market_data.instruments "
+                "WHERE venue = :venue AND asset_class = 'forex' "
+                "AND base_ccy = :base AND quote_ccy = :quote "
+                "ORDER BY instrument_id LIMIT 2"
+            ),
+            {
+                "venue": FX_RATE_VENUE,
+                "base": base_currency,
+                "quote": quote_currency,
+            },
+        )
+        .scalars()
+        .all()
+    )
+    if len(rows) > 1:
+        raise ContextUnavailable(
+            f"ambiguous Forexer FX instruments for {base_currency}/{quote_currency}"
+        )
+    return str(rows[0]) if rows else None
 
 
 def _fx_rate_quote_to_base(
-    conn: Connection, quote_ccy: str | None, base_currency: str, now: datetime
+    conn: Connection,
+    quote_ccy: str | None,
+    base_currency: str,
+    now: datetime,
+    timeframe: str | None,
 ) -> Decimal:
-    """Convert one quote-currency unit into the portfolio base currency from market_data."""
-    if quote_ccy is None or quote_ccy == base_currency:
+    """Convert quote currency to portfolio currency using fresh, exact-timeframe Forexer FX bars."""
+    target = base_currency.strip().upper()
+    source = quote_ccy.strip().upper() if quote_ccy else None
+    if source is None or source == target:
         return Decimal("1")
-    direct = conn.execute(
-        text(
-            "SELECT instrument_id, base_ccy, quote_ccy FROM market_data.instruments "
-            "WHERE base_ccy = :base AND quote_ccy = :quote"
-        ),
-        {"base": base_currency, "quote": quote_ccy},
-    ).first()
-    if direct is not None:
-        close = _latest_close(conn, str(direct[0]), now)
-        if close is not None and close > 0:
+    if timeframe is None:
+        raise ContextUnavailable(
+            f"cannot convert {source}->{target} without the decision timeframe"
+        )
+    direct_id = _find_forexer_fx_instrument(conn, target, source)
+    if direct_id is not None:
+        close = _latest_close(conn, direct_id, now, timeframe)
+        if close is not None:
             return Decimal("1") / close
-    reverse = conn.execute(
-        text(
-            "SELECT instrument_id FROM market_data.instruments WHERE base_ccy = :base AND quote_ccy = :quote"
-        ),
-        {"base": quote_ccy, "quote": base_currency},
-    ).first()
-    if reverse is not None:
-        close = _latest_close(conn, str(reverse[0]), now)
-        if close is not None and close > 0:
+    reverse_id = _find_forexer_fx_instrument(conn, source, target)
+    if reverse_id is not None:
+        close = _latest_close(conn, reverse_id, now, timeframe)
+        if close is not None:
             return close
-    raise ContextUnavailable(f"no fx rate {quote_ccy}->{base_currency} visible at {now.isoformat()}")
+    raise ContextUnavailable(
+        f"no fresh {FX_RATE_VENUE} FX rate {source}->{target} at "
+        f"{_as_utc(now).isoformat()} for timeframe {timeframe}"
+    )
 
 
 def _load_connectivity(conn: Connection, portfolio_id: UUID, now: datetime) -> bool:
@@ -436,7 +490,11 @@ def _load_reserved_risk(conn: Connection, portfolio_id: UUID) -> Decimal:
 
 
 def _load_open_positions(
-    conn: Connection, portfolio_id: UUID, base_currency: str, now: datetime
+    conn: Connection,
+    portfolio_id: UUID,
+    base_currency: str,
+    now: datetime,
+    timeframe: str | None,
 ) -> tuple[OpenPosition, ...]:
     """Open positions mirrored from execution (trading.positions) for this portfolio."""
     rows = (
@@ -460,7 +518,7 @@ def _load_open_positions(
         contract_size = Decimal(str(row["contract_size"]))
         avg_price = Decimal(str(row["avg_entry_price"]))
         stop_price = Decimal(str(row["stop_price"]))
-        fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now)
+        fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now, timeframe)
         out.append(
             OpenPosition(
                 instrument_id=UUID(str(row["instrument_id"])),
@@ -562,8 +620,10 @@ def load_risk_context(
         fresh = _fresh_snapshot(conn, intent.portfolio_id, now_utc)
         connectivity_ok = _load_connectivity(conn, intent.portfolio_id, now_utc)
         base_currency = str(portfolio["base_currency"])
-        fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
-        open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
+        fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc, timeframe)
+        open_positions = _load_open_positions(
+            conn, intent.portfolio_id, base_currency, now_utc, timeframe
+        )
         reserved_risk = _load_reserved_risk(conn, intent.portfolio_id)
         seen_idempotency_keys = _load_seen_idempotency_keys(conn, intent.portfolio_id)
         correlation_cluster = _load_correlation_cluster(
