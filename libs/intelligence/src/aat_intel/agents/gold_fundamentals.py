@@ -76,9 +76,7 @@ def build_gold_fundamental_context(releases: list[Release]) -> tuple[dict[str, A
     """Return normalized ETF and physical-market observations plus exact lineage."""
     etf = _normalize(releases, "gold_etf_flow")
     supply = _normalize(releases, "gold_supply_demand")
-    selected_ids = {
-        row["release_id"] for row in [*etf, *supply]
-    }
+    selected_ids = {row["release_id"] for row in [*etf, *supply]}
     used = [release for release in releases if release.release_id in selected_ids]
     return (
         {
