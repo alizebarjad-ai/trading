@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from aat_core.db.session import make_engine
 from aat_data.canonical import to_utc
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture
