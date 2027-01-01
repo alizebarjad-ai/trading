@@ -17,6 +17,8 @@ from aat_strategy_lab.blocks import (
     ALLOWED_FAMILIES,
     FAMILY_TO_TEMPLATE,
     PARAM_RANGES,
+    SESSION_CONTEXT_ASSET_CLASSES,
+    SESSION_CONTEXT_FAMILIES,
     param_schema,
 )
 from aat_strategy_lab.sandbox import scan_source
@@ -42,11 +44,9 @@ def spec_from_family(name: str, family: str, asset_class: str, rationale: str = 
         raise ValueError(f"unknown strategy family: {family}")
     if asset_class not in ALLOWED_ASSET_CLASSES:
         raise ValueError(f"unknown asset class: {asset_class}")
-    if family in {"london_momentum", "new_york_continuation", "session_reversal"} and asset_class not in {
-        "forex",
-        "gold",
-    }:
-        raise ValueError(f"{family} supports forex and gold only")
+    if family in SESSION_CONTEXT_FAMILIES and asset_class not in SESSION_CONTEXT_ASSET_CLASSES:
+        supported = ", ".join(sorted(SESSION_CONTEXT_ASSET_CLASSES))
+        raise ValueError(f"{family} requires session context for one of: {supported}")
     template = FAMILY_TO_TEMPLATE[family]
     defaults = {k: v["default"] for k, v in PARAM_RANGES[template].items()}
     return StrategySpec(

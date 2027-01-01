@@ -91,6 +91,18 @@ def test_builds_deterministic_non_tradable_candidate_from_session_agent() -> Non
     assert item["supporting_evidence"] == ["bar_window:instrument:1h:window"]
 
 
+def test_crypto_session_candidate_keeps_venue_identity_and_execution_blockers() -> None:
+    result = _build(asset_class="crypto", symbol="BTC-USD", venue="bybit")
+
+    assert result.status == "ready"
+    candidate = result.candidates[0]
+    assert candidate.asset_class == "crypto"
+    assert candidate.symbol == "BTC-USD"
+    assert candidate.venue == "bybit"
+    assert candidate.execution_blockers
+    assert result.as_dict()["execution_allowed"] is False
+
+
 def test_price_action_confirmation_and_conflict_are_kept_as_evidence() -> None:
     aligned = _message(
         payload={

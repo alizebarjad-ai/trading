@@ -25,6 +25,7 @@ from aat_strategy_lab.fx_conversion import FXConversionError, FXRatePoint, Histo
 from aat_strategy_lab.gates.evaluator import evaluate_gates, load_policy
 from aat_strategy_lab.generator import (
     generate_strategy_code,
+    manifest_for,
     spec_from_family,
     validate_params,
     write_artifact,
@@ -70,6 +71,28 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
         {"lookback": 15, "ema_exit": 15, "risk_per_trade": 0.01, "max_bars": 20},
     )
     return generate_strategy_code(spec), params, spec.template
+
+
+@pytest.mark.parametrize(
+    "family",
+    ["asia_range_breakout", "session_adr", "london_momentum", "new_york_continuation", "session_reversal"],
+)
+def test_session_strategy_families_support_crypto_with_explicit_session_context(family: str) -> None:
+    spec = spec_from_family(f"crypto_{family}", family, "crypto")
+    assert spec.asset_class == "crypto"
+    assert spec.family == family
+    assert manifest_for(spec)["template"] == spec.template
+    manifest = manifest_for(spec)
+    assert manifest["asset_class"] == "crypto"
+
+
+@pytest.mark.parametrize(
+    "family",
+    ["asia_range_breakout", "session_adr", "london_momentum", "new_york_continuation", "session_reversal"],
+)
+def test_session_strategy_families_reject_equity_without_session_profile(family: str) -> None:
+    with pytest.raises(ValueError, match="requires session context"):
+        spec_from_family(f"equity_{family}", family, "equity")
 
 
 def test_adx_trend_family_generates_causal_directional_signals() -> None:
@@ -1739,6 +1762,6 @@ def test_session_reversal_requires_prior_day_sweep_and_reclaim() -> None:
     assert signal["rationale_code"] == "session_reversal_prior_high_sweep"
 
 
-def test_session_strategy_families_reject_non_fx_asset_classes() -> None:
-    with pytest.raises(ValueError, match="supports forex and gold only"):
+def test_session_strategy_families_reject_equity_asset_class() -> None:
+    with pytest.raises(ValueError, match="requires session context"):
         spec_from_family("invalid_session_asset", "london_momentum", "equity")

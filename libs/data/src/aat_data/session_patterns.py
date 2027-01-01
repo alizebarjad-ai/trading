@@ -15,9 +15,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from aat_data.canonical import Bar
-from aat_data.sessions import SessionConfig, active_sessions, analyze_sessions, forex_trading_day
+from aat_data.sessions import SessionConfig, active_sessions, analyze_sessions, trading_day
 
-SESSION_STRATEGY_SCHEMA_VERSION = "1.0.0"
+SESSION_STRATEGY_SCHEMA_VERSION = "1.1.0"
 
 
 @dataclass(frozen=True)
@@ -149,8 +149,9 @@ def _atr(bars: Sequence[Bar], period: int) -> float | None:
 def _session_bars(
     bars: Sequence[Bar],
     *,
-    trading_day: Any,
+    day_key: Any,
     session: str,
+    session_config: SessionConfig,
     before: datetime | None = None,
 ) -> list[Bar]:
     result = []
@@ -158,7 +159,12 @@ def _session_bars(
         ts = bar.ts.astimezone(UTC)
         if before is not None and ts >= before.astimezone(UTC):
             continue
-        if forex_trading_day(ts) == trading_day and session in active_sessions(ts):
+        bar_day = trading_day(
+            ts,
+            timezone=session_config.trading_day_timezone,
+            rollover_hour=session_config.trading_day_rollover_hour,
+        )
+        if bar_day == day_key and session in active_sessions(ts):
             result.append(bar)
     return result
 
@@ -206,6 +212,7 @@ def analyze_session_strategies(
     *,
     as_of: datetime,
     config: SessionStrategyConfig | None = None,
+    session_config: SessionConfig | None = None,
 ) -> dict[str, Any]:
     """Evaluate Asia breakout, sweep reversal, London momentum and NY patterns.
 
@@ -219,7 +226,18 @@ def analyze_session_strategies(
         raise ValueError("insufficient closed bars for Session & ADR strategy analysis")
     latest = visible[-1]
     latest_at = latest.ts.astimezone(UTC)
-    trading_day = forex_trading_day(latest_at)
+    supplied_session_config = session_config or SessionConfig()
+    day_config = SessionConfig(
+        adr_period=cfg.adr_period,
+        history_days=supplied_session_config.history_days,
+        trading_day_timezone=supplied_session_config.trading_day_timezone,
+        trading_day_rollover_hour=supplied_session_config.trading_day_rollover_hour,
+    )
+    day_key = trading_day(
+        latest_at,
+        timezone=day_config.trading_day_timezone,
+        rollover_hour=day_config.trading_day_rollover_hour,
+    )
     active = active_sessions(latest_at)
     atr = _atr(visible, cfg.atr_period)
     if atr is None:
@@ -228,7 +246,7 @@ def analyze_session_strategies(
     session_context = analyze_sessions(
         visible,
         as_of=as_of,
-        config=SessionConfig(adr_period=cfg.adr_period),
+        config=day_config,
         include_intraday_sessions=True,
     )
     adr = session_context["adr"]
@@ -237,7 +255,7 @@ def analyze_session_strategies(
     candle = _candle(latest)
     signals: list[SessionStrategySignal] = []
 
-    asia_bars = _session_bars(visible, trading_day=trading_day, session="asia")
+    asia_bars = _session_bars(visible, day_key=day_key, session="asia", session_config=day_config)
     asia_high = max((float(bar.high) for bar in asia_bars), default=None)
     asia_low = min((float(bar.low) for bar in asia_bars), default=None)
     london_local = latest_at.astimezone(ZoneInfo("Europe/London"))
@@ -393,8 +411,9 @@ def analyze_session_strategies(
     ):
         london_bars = _session_bars(
             visible,
-            trading_day=trading_day,
+            day_key=day_key,
             session="london",
+            session_config=day_config,
             before=latest_at,
         )
         if len(london_bars) >= 3:
@@ -494,7 +513,7 @@ def analyze_session_strategies(
         "schema_version": SESSION_STRATEGY_SCHEMA_VERSION,
         "as_of": as_of.astimezone(UTC).isoformat(),
         "last_bar_at": latest_at.isoformat(),
-        "trading_day": trading_day.isoformat(),
+        "trading_day": day_key.isoformat(),
         "active_sessions": list(active),
         "atr": atr,
         "adr": adr,
@@ -508,7 +527,24 @@ def analyze_session_strategies(
                 "london": "Europe/London",
                 "new_york": "America/New_York",
             },
-            "forex_day_rollover": "17:00 America/New_York",
+            "forex_day_rollover": (
+                "17:00 America/New_York"
+                if day_config.trading_day_timezone == "America/New_York"
+                and day_config.trading_day_rollover_hour == 17
+                else None
+            ),
+            "trading_day_timezone": day_config.trading_day_timezone,
+            "trading_day_rollover_hour": day_config.trading_day_rollover_hour,
+            "day_boundary_semantics": (
+                "utc_calendar_day"
+                if day_config.trading_day_timezone == "UTC" and day_config.trading_day_rollover_hour == 0
+                else "configured_market_trading_day"
+            ),
+            "session_windows_semantics": (
+                "global_liquidity_windows_for_24x7_market"
+                if day_config.trading_day_timezone == "UTC" and day_config.trading_day_rollover_hour == 0
+                else "regional_market_sessions"
+            ),
             "london_reference_excludes_signal_bar": True,
             "directional_probability": False,
             "execution_authority": False,

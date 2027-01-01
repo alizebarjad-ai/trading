@@ -61,7 +61,7 @@ def test_session_agent_emits_context_without_directional_authority() -> None:
     message = SessionAgent()(ctx)
     assert message.agent is AgentName.SESSION
     assert message.status is AgentStatus.OK
-    assert message.model_ref == "session_engine:1.2.0"
+    assert message.model_ref == "session_engine:1.3.0"
     assert message.payload["strategy_candidates"]["available"] is True
     assert message.payload["strategy_candidates"]["reference_price"] == str(ctx.gateway.bars[-1].close)
     assert message.payload["strategy_candidates"]["reference_price_semantics"] == "latest_closed_bar_close"
@@ -71,14 +71,18 @@ def test_session_agent_emits_context_without_directional_authority() -> None:
     assert message.payload["provenance"]["future_bars_excluded"] is True
 
 
-def test_crypto_session_agent_uses_utc_day_and_emits_no_forex_strategy_candidates() -> None:
+def test_crypto_session_agent_emits_utc_day_session_candidates() -> None:
     message = SessionAgent()(_context(asset_class="crypto"))
 
     assert message.status is AgentStatus.OK
+    assert message.model_ref == "session_engine:1.3.0"
     assert message.payload["provenance"]["trading_day_timezone"] == "UTC"
     assert message.payload["provenance"]["trading_day_rollover_hour"] == 0
-    assert message.payload["strategy_candidates"]["available"] is False
-    assert "forex and gold only" in message.payload["strategy_candidates"]["reason"]
+    candidates = message.payload["strategy_candidates"]
+    assert candidates["available"] is True
+    assert candidates["provenance"]["day_boundary_semantics"] == "utc_calendar_day"
+    assert candidates["provenance"]["session_windows_semantics"] == "global_liquidity_windows_for_24x7_market"
+    assert candidates["provenance"]["execution_authority"] is False
 
 
 def test_session_agent_degrades_without_gateway() -> None:

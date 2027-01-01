@@ -363,7 +363,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 ## PR #123 — multi-market session-day semantics
 
 - Crypto is a 24/7 market and must use UTC calendar-day boundaries for ADR, not the Forexer 17:00 New York trading-day rollover.
-- SessionAgent keeps the Forexer rollover for FX/Gold and does not emit Forex session-strategy candidates for Crypto. Crypto-specific strategy families remain a separate unfinished task.
+- SessionAgent preserves the 17:00 New York Forexer trading-day rollover for FX/Gold and uses UTC calendar days for Crypto. PR #140 extends causal Session & ADR candidate generation and session-family profiles to Crypto; session outputs remain non-tradable.
 - This PR uses only existing bars and synthetic tests; it performs no extraction, Neon writes, broker requests or Vercel deployment.
 
 ## PR #124 — observable MetaLearner capture and advisory runtime
@@ -441,3 +441,12 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 
 
 - Added `ingest_economic_release_results`: append-only, idempotent persistence of actual/consensus releases, raw response retention and separate source publication/local receipt timestamps. Validated with an isolated PostgreSQL integration test; no user database was touched.
+
+
+## PR #140 — Multi-market Session & ADR context (implementation)
+
+- The Session & ADR strategy engine now accepts an explicit trading-day configuration. FX/Gold retain the Forexer 17:00 New York rollover; Crypto uses UTC calendar days for ADR, prior-day levels and session range grouping.
+- Crypto SessionAgent analysis emits the same auditable, non-tradable candidate schema as FX/Gold. Tokyo/London/New York windows are explicitly labelled as global liquidity windows for a 24/7 market, not exchange opening hours.
+- Session-dependent generator families (Asia range breakout, Session ADR, London momentum, New York continuation and Session reversal) now accept Crypto profiles. Equity remains excluded from these session-dependent families.
+- Regression tests cover UTC day semantics, existing FX rollover compatibility, Crypto candidate output, supported family profiles and non-execution guarantees.
+- PR CI and post-merge CI are the completion gates. No backtest, research batch, data extraction, DB migration, broker request, order or Vercel deployment is part of this change.

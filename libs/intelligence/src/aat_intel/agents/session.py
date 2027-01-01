@@ -9,7 +9,7 @@ from aat_data.sessions import SessionConfig, analyze_sessions
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars
 
-AGENT_VERSION = "1.2.0"
+AGENT_VERSION = "1.3.0"
 MIN_BARS = 24
 LOOKBACK_BARS = 520
 
@@ -61,13 +61,17 @@ class SessionAgent:
             "reason": (
                 "session pattern evaluation is intraday-only"
                 if ctx.timeframe == "1d"
-                else "session strategy patterns are configured for forex and gold only"
+                else f"session strategy patterns are not configured for {ctx.asset_class}"
             ),
             "signals": [],
         }
-        if ctx.timeframe != "1d" and ctx.asset_class in {"forex", "gold"}:
+        if ctx.timeframe != "1d" and ctx.asset_class in {"forex", "gold", "crypto"}:
             try:
-                candidate_payload = analyze_session_strategies(bars, as_of=ctx.as_of)
+                candidate_payload = analyze_session_strategies(
+                    bars,
+                    as_of=ctx.as_of,
+                    session_config=session_config,
+                )
                 strategy_candidates = {
                     "available": True,
                     **candidate_payload,
@@ -107,5 +111,5 @@ class SessionAgent:
             },
             evidence=evidence,
             rationale=f"active_sessions={','.join(payload['active_sessions']) or 'none'}; adr_samples={adr_samples}",
-            model_ref="session_engine:1.2.0",
+            model_ref="session_engine:1.3.0",
         )

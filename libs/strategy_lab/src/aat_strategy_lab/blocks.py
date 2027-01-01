@@ -24,6 +24,16 @@ ALLOWED_FAMILIES = (
     "adx_trend",
 )
 ALLOWED_ASSET_CLASSES = ("forex", "equity", "crypto", "gold")
+SESSION_CONTEXT_FAMILIES = frozenset(
+    {
+        "asia_range_breakout",
+        "session_adr",
+        "london_momentum",
+        "new_york_continuation",
+        "session_reversal",
+    }
+)
+SESSION_CONTEXT_ASSET_CLASSES = frozenset({"forex", "gold", "crypto"})
 ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
     "trend_following": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
     "momentum": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
