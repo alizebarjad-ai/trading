@@ -22,7 +22,12 @@ from aat_news.analysis import (
     untrusted_block,
     validate_llm_fields,
 )
-from aat_news.providers import BloombergBLPAPIClient, BloombergNewsProvider, LSEGNewsProvider
+from aat_news.providers import (
+    BloombergBLPAPIClient,
+    BloombergNewsProvider,
+    LSEGDataLibraryClient,
+    LSEGNewsProvider,
+)
 from aat_news.rss import clean_text, parse_rss
 from aat_news.sync import hamming, simhash
 
@@ -185,6 +190,46 @@ def test_lseg_story_storage_requires_explicit_authorization() -> None:
     assert client.story_calls == ["urn:newsml:reuters.com:20270101:story-1:1"]
 
 
+def test_lseg_data_library_client_opens_and_closes_session_once() -> None:
+    from types import SimpleNamespace
+
+    class FakeNews:
+        Format = SimpleNamespace(TEXT="text")
+
+        def __init__(self) -> None:
+            self.story_format: str | None = None
+
+        def get_headlines(self, **kwargs: Any) -> list[dict[str, Any]]:
+            return [{"headline": "Reuters headline", **kwargs}]
+
+        def get_story(self, story_id: str, *, format: str) -> str:
+            self.story_format = format
+            return f"story:{story_id}"
+
+    class FakeLibrary:
+        def __init__(self) -> None:
+            self.news = FakeNews()
+            self.opened = 0
+            self.closed = 0
+
+        def open_session(self) -> None:
+            self.opened += 1
+
+        def close_session(self) -> None:
+            self.closed += 1
+
+    library = FakeLibrary()
+    client = LSEGDataLibraryClient(library=library)
+    headlines = client.get_headlines(query="R:EUR=", count=5, start=None, end=AS_OF)
+    story = client.get_story("story-1")
+    client.close()
+    assert headlines[0]["headline"] == "Reuters headline"
+    assert story == "story:story-1"
+    assert library.news.story_format == "text"
+    assert library.opened == 1
+    assert library.closed == 1
+
+
 def test_bloomberg_blpapi_client_uses_explicit_product_schema_callbacks() -> None:
     from types import SimpleNamespace
 
@@ -196,7 +241,7 @@ def test_bloomberg_blpapi_client_uses_explicit_product_schema_callbacks() -> Non
         def eventType(self) -> int:
             return self._event_type
 
-        def __iter__(self):
+        def __iter__(self) -> Any:
             return iter(self._messages)
 
     class FakeService:
@@ -228,6 +273,10 @@ def test_bloomberg_blpapi_client_uses_explicit_product_schema_callbacks() -> Non
             self.stopped = True
 
     class FakeOptions:
+        def __init__(self) -> None:
+            self.host = ""
+            self.port = 0
+
         def setServerHost(self, host: str) -> None:
             self.host = host
 
