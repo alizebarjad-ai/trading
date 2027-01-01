@@ -176,6 +176,7 @@ class DerivativesAgent:
             if taker_flow_item is not None
             else {"status": "missing", "value": None}
         )
+        taker_flow_coverage_item = taker_flow_item if taker_flow_fresh else None
         coverage = sum(
             value is not None
             for value in (
@@ -183,7 +184,7 @@ class DerivativesAgent:
                 observation_payload("open_interest"),
                 observation_payload("long_short_ratio"),
                 snapshot,
-                taker_flow_fresh,
+                taker_flow_coverage_item,
             )
         )
         payload = {
@@ -232,7 +233,7 @@ class DerivativesAgent:
             version=AGENT_VERSION,
             ctx=ctx,
             status=AgentStatus.OK,
-            confidence=round(coverage / 4.0, 4),
+            confidence=round(coverage / 5.0, 4),
             horizon="intraday",
             payload=payload,
             evidence=evidence,

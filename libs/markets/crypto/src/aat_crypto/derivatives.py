@@ -25,6 +25,7 @@ DERIVATIVES_INTERVALS = ("5min", "15min", "30min", "1h", "4h", "1d")
 MAX_OPEN_INTEREST_LIMIT = 200
 MAX_ACCOUNT_RATIO_LIMIT = 500
 MAX_ORDERBOOK_LIMIT = 1000
+MAX_RECENT_TRADE_LIMIT = 1000
 ORDERBOOK_CATEGORIES = ("spot", "linear", "inverse")
 
 
@@ -267,8 +268,8 @@ def fetch_recent_trades(
     """Fetch the latest public trades; Bybit documents side as the taker side."""
     if category not in DERIVATIVES_CATEGORIES:
         raise ValueError("recent-trade category must be linear or inverse")
-    if not 1 <= limit <= MAX_ORDERBOOK_LIMIT:
-        raise ValueError(f"recent-trade limit must be in [1, {MAX_ORDERBOOK_LIMIT}]")
+    if not 1 <= limit <= MAX_RECENT_TRADE_LIMIT:
+        raise ValueError(f"recent-trade limit must be in [1, {MAX_RECENT_TRADE_LIMIT}]")
     return _fetch(
         "/v5/market/recent-trade",
         {"category": category, "symbol": symbol.upper(), "limit": str(limit)},
@@ -290,8 +291,8 @@ def parse_recent_taker_flow(
     """
     if not quantity_unit.strip():
         raise ValueError("taker-flow quantity unit must be explicitly supplied")
-    if not 1 <= limit <= MAX_ORDERBOOK_LIMIT:
-        raise ValueError(f"recent-trade limit must be in [1, {MAX_ORDERBOOK_LIMIT}]")
+    if not 1 <= limit <= MAX_RECENT_TRADE_LIMIT:
+        raise ValueError(f"recent-trade limit must be in [1, {MAX_RECENT_TRADE_LIMIT}]")
 
     result = _result(payload)
     category = str(result.get("category") or "").strip().lower()
