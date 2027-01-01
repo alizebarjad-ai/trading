@@ -272,8 +272,9 @@ def run_strategy_sequence(
     violations = scan_source(source)
     if violations:
         raise SandboxError("; ".join(violations))
-    parent, child = multiprocessing.Pipe(duplex=False)
-    process = multiprocessing.Process(
+    process_context = multiprocessing.get_context("spawn")
+    parent, child = process_context.Pipe(duplex=False)
+    process = process_context.Process(
         target=_sequence_worker,
         args=(source, params, bars, session_context, child),
         daemon=True,
