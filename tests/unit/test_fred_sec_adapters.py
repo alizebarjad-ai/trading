@@ -490,7 +490,8 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
     assert result["sources"]["fed"] == 1
     assert result["sources"]["bls:2027"] == 1
     assert result["sources"]["bea:2027"] == 1
-    assert result["sources"]["boj"] == 4\n    assert result["sources"]["japan_cpi"] == 2
+    assert result["sources"]["boj"] == 4
+    assert result["sources"]["japan_cpi"] == 2
     assert result["sources"]["ecb:2027"] == 1
     assert result["sources"]["boe"] == 1
     assert result["sources"]["ons:type-upcoming:1"] == 1
