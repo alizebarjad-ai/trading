@@ -30,8 +30,13 @@ class _Connection:
     def __enter__(self) -> _Connection:
         return self
 
-    def __exit__(self, *args: object) -> None:
-        return None
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        del exc_type, exc_value, traceback
 
     def execute(self, statement: object, params: Mapping[str, str]) -> _Result:
         del statement
