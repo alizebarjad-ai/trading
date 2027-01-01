@@ -33,6 +33,7 @@ class AgentContext:
     model_store: ModelStore | None = None
     asset_class: str | None = None
     symbol: str | None = None
+    venue: str | None = None
 
 
 class AgentCallable(Protocol):
