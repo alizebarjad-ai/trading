@@ -20,6 +20,11 @@ class FXPosition:
     side: str
     quantity: Decimal
     contract_size: Decimal
+    contract_spec_source: str
+    contract_spec_observation_id: str
+    contract_spec_effective_from: datetime
+    contract_spec_observed_at: datetime
+    contract_spec_received_at: datetime
     base_currency: str
     quote_currency: str
     mark_price: Decimal
@@ -131,6 +136,13 @@ def build_currency_exposure_map(
             raise ValueError("position base and quote currencies must differ")
         if not position.mark_source.strip() or not position.mark_observation_id.strip():
             raise ValueError("position mark provenance is required")
+        if not position.contract_spec_source.strip() or not position.contract_spec_observation_id.strip():
+            raise ValueError("verified contract specification provenance is required")
+        spec_effective = _aware(position.contract_spec_effective_from, "contract_spec_effective_from")
+        spec_observed = _aware(position.contract_spec_observed_at, "contract_spec_observed_at")
+        spec_received = _aware(position.contract_spec_received_at, "contract_spec_received_at")
+        if spec_effective > cutoff or spec_observed > spec_received or spec_received > cutoff:
+            raise ValueError(f"contract specification is not point-in-time eligible: {position.position_id}")
         observed = _aware(position.mark_observed_at, "mark_observed_at")
         received = _aware(position.mark_received_at, "mark_received_at")
         if observed > received or received > cutoff:
@@ -153,6 +165,12 @@ def build_currency_exposure_map(
                 "symbol": position.symbol,
                 "side": side,
                 "base_units": str(signed_units),
+                "contract_size": str(contract_size),
+                "contract_spec_source": position.contract_spec_source,
+                "contract_spec_observation_id": position.contract_spec_observation_id,
+                "contract_spec_effective_from": spec_effective.isoformat(),
+                "contract_spec_observed_at": spec_observed.isoformat(),
+                "contract_spec_received_at": spec_received.isoformat(),
                 "mark_price": str(mark_price),
                 "mark_source": position.mark_source,
                 "mark_observation_id": position.mark_observation_id,
