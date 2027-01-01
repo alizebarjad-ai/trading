@@ -15,6 +15,7 @@ from aat_portfolio.store import (
     get_portfolio,
     list_portfolios,
     portfolio_detail,
+    portfolio_currency_exposure,
     snapshot_from_daily_state,
 )
 from sqlalchemy import Engine, text
@@ -200,3 +201,94 @@ def test_snapshot_from_daily_state_uses_nav_formula(engine: Engine) -> None:
     missing = uuid4()
     with pytest.raises(LookupError):
         snapshot_from_daily_state(engine, portfolio_id=missing, trading_day=NOW.date(), as_of=NOW)
+
+
+
+def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(engine: Engine) -> None:
+    ids = _seed(engine)
+    portfolio_id = UUID(ids["a1"])
+    instrument_id = uuid4()
+    position_id = uuid4()
+    ingest_run_id = uuid4()
+    account_id = uuid4()
+    strategy_id = uuid4()
+    bar_ts = NOW - timedelta(minutes=1)
+    received_at = NOW - timedelta(seconds=30)
+
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.instruments "
+                "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, contract_size, "
+                "tick_size, lot_step, min_notional, tradable, venue_symbol) "
+                "VALUES (:iid, 'EUR-USD', 'forex', 'forexer', 'EUR', 'USD', 100000, "
+                "0.00001, 0.01, 1000, TRUE, 'EURUSD')"
+            ),
+            {"iid": str(instrument_id)},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.ingest_runs "
+                "(ingest_run_id, dataset, source, started_at, finished_at, rows_written, data_version, status) "
+                "VALUES (:rid, 'bars', 'synthetic_fixture', :started, :finished, 1, 'fixture-v1', 'success')"
+            ),
+            {
+                "rid": str(ingest_run_id),
+                "started": NOW - timedelta(minutes=2),
+                "finished": received_at,
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.bars "
+                "(instrument_id, timeframe, ts, open, high, low, close, volume, source, ingest_run_id, received_at) "
+                "VALUES (:iid, '1h', :ts, 1.09, 1.11, 1.08, 1.10, 100, "
+                "'synthetic_fixture', :rid, :received)"
+            ),
+            {
+                "iid": str(instrument_id),
+                "ts": bar_ts,
+                "rid": str(ingest_run_id),
+                "received": received_at,
+            },
+        )
+        conn.execute(
+            text(
+                "INSERT INTO trading.positions "
+                "(position_id, portfolio_id, account_id, instrument_id, strategy_id, strategy_version, "
+                "side, quantity, avg_entry_price, stop_price, take_profit_price, trailing_config, "
+                "state, opened_at, closed_at, realized_pnl) "
+                "VALUES (:pid, :portfolio, :account, :instrument, :strategy, 1, 'long', 1, "
+                "1.09, 1.08, NULL, NULL, 'OPEN_PROTECTED', :opened, NULL, 0)"
+            ),
+            {
+                "pid": str(position_id),
+                "portfolio": str(portfolio_id),
+                "account": str(account_id),
+                "instrument": str(instrument_id),
+                "strategy": str(strategy_id),
+                "opened": NOW - timedelta(days=1),
+            },
+        )
+
+    exposure = portfolio_currency_exposure(
+        engine,
+        portfolio_id=portfolio_id,
+        bindings=COMPLIANCE,
+        as_of=NOW,
+    )
+    assert exposure["status"] == "complete"
+    assert exposure["portfolio_id"] == str(portfolio_id)
+    assert exposure["position_count"] == 1
+    assert exposure["currencies"]["EUR"]["net_amount"] == "100000"
+    assert exposure["currencies"]["EUR"]["converted_net"] == "110000.00"
+    assert exposure["currencies"]["USD"]["net_amount"] == "-110000.00"
+    assert exposure["currencies"]["EUR"]["conversion_provenance"]["venue"] == "forexer"
+
+    with pytest.raises(AccessDenied):
+        portfolio_currency_exposure(
+            engine,
+            portfolio_id=portfolio_id,
+            bindings=(RoleBinding(role="trader", scope_portfolio=UUID(ids["a2"])),),
+            as_of=NOW,
+        )
