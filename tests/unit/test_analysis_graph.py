@@ -281,6 +281,18 @@ def test_chief_includes_macro_and_fundamental_context() -> None:
             0.6,
         ),
         _FixedAgent(
+            AgentName.DIRECTION_MODEL.value,
+            {
+                "direction": "up",
+                "probability_up": 0.6,
+                "probability_down": 0.2,
+                "probability_flat": 0.2,
+                "confidence": 0.6,
+            },
+            0.6,
+            model_ref="direction-model:test",
+        ),
+        _FixedAgent(
             AgentName.FUNDAMENTAL.value,
             {
                 "valuation": {"fair_value": "200.0", "margin_of_safety": 0.1},
