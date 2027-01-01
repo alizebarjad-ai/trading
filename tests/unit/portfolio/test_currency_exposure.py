@@ -14,6 +14,7 @@ AS_OF = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
 
 def _position(*, side: str = "buy", observed_at: datetime = AS_OF) -> FXPosition:
     return FXPosition(
+        portfolio_id="portfolio-1",
         position_id="position-1",
         instrument_id="instrument-eurusd",
         venue="forexer",
@@ -48,6 +49,7 @@ def test_long_fx_position_builds_signed_base_and_quote_exposure() -> None:
     result = build_currency_exposure_map(
         [_position()],
         [_conversion("EUR", "1.10")],
+        portfolio_id="portfolio-1",
         portfolio_currency="USD",
         as_of=AS_OF,
     )
@@ -106,6 +108,26 @@ def test_duplicate_currency_pair_and_invalid_contract_inputs_fail_closed() -> No
         build_currency_exposure_map(
             [FXPosition(**{**_position().__dict__, "contract_size": Decimal("0")})],
             [_conversion("EUR", "1.10")],
+            portfolio_currency="USD",
+            as_of=AS_OF,
+        )
+
+
+def test_stale_marks_and_cross_portfolio_positions_fail_closed() -> None:
+    stale_mark = _position(observed_at=AS_OF - timedelta(minutes=10))
+    with pytest.raises(ValueError, match="mark is stale"):
+        build_currency_exposure_map(
+            [stale_mark],
+            [_conversion("EUR", "1.10")],
+            portfolio_id="portfolio-1",
+            portfolio_currency="USD",
+            as_of=AS_OF,
+        )
+    with pytest.raises(ValueError, match="requested portfolio"):
+        build_currency_exposure_map(
+            [_position()],
+            [_conversion("EUR", "1.10")],
+            portfolio_id="another-portfolio",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
