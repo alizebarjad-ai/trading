@@ -225,11 +225,42 @@ def _chief_message(
         payload = {**vote, "degraded_agents": degraded}
         corr = results.get(AgentName.CORRELATION.value)
         if corr is not None and corr.status is AgentStatus.OK:
+            symbols = corr.payload.get("instrument_symbols", {})
+            venues = corr.payload.get("instrument_venues", {})
+            instrument_ids = corr.payload.get("instrument_ids", {})
+
+            def pair_identity(key: str, side: str) -> dict[str, Any]:
+                return {
+                    side: symbols.get(key, key),
+                    f"{side}_venue": venues.get(key),
+                    f"{side}_instrument_id": instrument_ids.get(key),
+                }
+
+            top_pairs = []
+            for pair in corr.payload.get("top_pairs", [])[:1]:
+                top_pairs.append(
+                    {
+                        **pair_identity(str(pair["a"]), "a"),
+                        **pair_identity(str(pair["b"]), "b"),
+                        "correlation": pair["correlation"],
+                    }
+                )
+            change_alerts = []
+            for alert in corr.payload.get("change_alerts", []):
+                change_alerts.append(
+                    {
+                        **pair_identity(str(alert["a"]), "a"),
+                        **pair_identity(str(alert["b"]), "b"),
+                        "short_correlation": alert["short_correlation"],
+                        "long_correlation": alert["long_correlation"],
+                        "delta": alert["delta"],
+                    }
+                )
             payload["correlation"] = {
                 "matrix_ref": corr.payload.get("matrix_ref"),
                 "regime_conditioned": corr.payload.get("regime_conditioned"),
-                "top_pairs": corr.payload.get("top_pairs", [])[:1],
-                "change_alerts": corr.payload.get("change_alerts", []),
+                "top_pairs": top_pairs,
+                "change_alerts": change_alerts,
                 "cross_market": corr.payload.get("cross_market", {}),
             }
         # Macro and fundamental agents add context to the chief summary.
