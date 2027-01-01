@@ -6,8 +6,6 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-import pytest
-
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import HistoricalAnalog, NewsPayload, SentimentPayload
 from aat_data.gateway import EventImpact, NewsRecord
@@ -181,6 +179,8 @@ def test_lseg_provider_normalizes_reuters_headlines_without_fetching_story_text(
 
 
 def test_lseg_story_storage_requires_explicit_authorization() -> None:
+    import pytest
+
     client = _FakeLSEGClient()
     with pytest.raises(ValueError, match="license/retention authorization"):
         LSEGNewsProvider(
@@ -377,7 +377,7 @@ def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body
     assert client.calls == 1
 
 
-def test_licensed_news_providers_are_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_licensed_news_providers_are_disabled_by_default(monkeypatch: Any) -> None:
     for name in (
         "AAT_LSEG_NEWS_ENABLED",
         "AAT_BLOOMBERG_NEWS_ENABLED",
