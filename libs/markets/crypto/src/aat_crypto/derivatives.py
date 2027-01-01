@@ -285,7 +285,11 @@ def parse_orderbook_snapshot(payload: Mapping[str, Any], *, category: str) -> Or
         metadata={
             "symbol": result.get("s") or result.get("symbol"),
             "timestamp_field": (
-                "cts" if result.get("cts") is not None else "ts" if result.get("ts") is not None else "envelope"
+                "cts"
+                if result.get("cts") is not None
+                else "ts"
+                if result.get("ts") is not None
+                else "envelope"
             ),
             "depth_levels": min(len(bids), len(asks)),
             "depth_unit": depth_unit,
