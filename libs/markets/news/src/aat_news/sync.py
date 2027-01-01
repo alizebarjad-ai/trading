@@ -207,6 +207,14 @@ def _insert_items(
                     if observations:
                         merged_metadata["provider_observations"] = observations
                     higher_trust = item.trust_score > float(duplicate["trust_score"])
+                    replace_provider = bool(
+                        item.provider_item_id
+                        and (
+                            higher_trust
+                            or not duplicate["provider_item_id"]
+                            or item.provider_item_id == duplicate["provider_item_id"]
+                        )
+                    )
                     conn.execute(
                         text(
                             "UPDATE intel.news_items SET "
@@ -221,8 +229,8 @@ def _insert_items(
                             "source": item.source if higher_trust else duplicate["source"],
                             "url": item.source_url if higher_trust else duplicate["source_url"],
                             "trust": max(item.trust_score, float(duplicate["trust_score"])),
-                            "provider_item_id": item.provider_item_id,
-                            "provider_version": item.provider_version,
+                            "provider_item_id": item.provider_item_id if replace_provider else None,
+                            "provider_version": item.provider_version if replace_provider else None,
                             "language": item.language or duplicate["language"],
                             "content_type": item.content_type if higher_trust or not duplicate["provider_item_id"] else duplicate["content_type"],
                             "metadata": json.dumps(merged_metadata, sort_keys=True),
