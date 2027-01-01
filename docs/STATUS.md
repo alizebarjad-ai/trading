@@ -9,6 +9,7 @@
 - PR #127: داده مشتقات Bybit شامل funding، OI، long/short account ratio، liquidation و snapshot دفتر سفارش در main ادغام شد؛ CI موفق. هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
 - PR #128: عامل مشتقات فقط-شواهد به گراف تحلیل Crypto متصل شد؛ CI پس از merge روی main در هر سه گروه checks، integration و dashboard موفق بود.
 - PR #129: قدرت نسبی ارزها از کندل‌های ذخیره‌شده، با جداسازی Venue و حداقل دو جفت‌ارز برای هر امتیاز، به تحلیل بین‌بازاری افزوده شد؛ ادغام و CI پس از merge موفق.
+- PR #144 (در انتظار CI/ادغام): نقشه مواجهه ارزی FX بر مبنای واحدهای قراردادی و تبدیل‌های FX دارای provenance و زمان‌بندی PIT؛ تحلیل cross-market نیز `as_of` صریح دارد و داده ناکافی را به‌جای همبستگی صفر، unavailable اعلام می‌کند.
 - تا پایان کدنویسی فازهای غیر بک‌تستی، استخراج داده جدید از Forexer/Bybit/Bloomberg/Reuters ممنوع است. بک‌تست همچنان متوقف است و deployment در Vercel مجاز نیست.
 
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
@@ -470,3 +471,12 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Provider connectivity is not claimed. No ETF or physical-market data was fetched, no credentials were configured, and no external source is considered available until an actual provider adapter and entitled account are configured.
 - Synthetic unit tests cover valid ETF/supply observations, point-in-time revision selection, required provenance and rejection of invalid records.
 - No database migration or user database write, market-data extraction, backtest, training, broker request, order or Vercel deployment was performed.
+
+
+## نقشه مواجهه ارزی و تحلیل بین‌بازاری — PR #144
+
+- `aat_portfolio.exposure.build_currency_exposure_map` دو لگ پایه/مظنه هر پوزیشن FX را با quantity و contract size واقعی محاسبه می‌کند؛ جهت خرید/فروش، Venue، instrument ID، قیمت mark و شناسه مشاهده حفظ می‌شود.
+- تبدیل هر ارز به ارز پایه پرتفوی فقط با نرخ صریح دارای source, observation ID, venue, instrument ID, observed_at و received_at انجام می‌شود. هیچ triangulation، جایگزینی Venue، نرخ کهنه یا مقدار صفر ساختگی وجود ندارد؛ تبدیل مفقود/کهنه با مقدار تبدیل‌شده `null` و وضعیت partial گزارش می‌شود.
+- `cross_market_summary` زمان تصمیم timezone-aware را در خروجی ثبت می‌کند. lead/lag با تاریخچه ناکافی، `insufficient_data` و مقادیر `null` می‌دهد، نه correlation صفرِ گمراه‌کننده.
+- محدودیت عملیاتی: مدل/خوانش‌گر پوزیشن باز هنوز در لایه Portfolio وجود ندارد؛ بنابراین این PR قرارداد محاسبه خالص و تست‌شده را فراهم می‌کند، نه اتصال زنده به پوزیشن‌های حساب. اتصال به منبع واقعی پوزیشن و FX conversion observations پس از فراهم شدن feed معتبر جداگانه لازم است. هیچ منبع داده‌ای فعال یا فراخوانی نشده است.
+- فقط fixture مصنوعی استفاده شده؛ هیچ داده بازار، DB واقعی، migration، بک‌تست، سفارش یا deployment اجرا نشده است.
