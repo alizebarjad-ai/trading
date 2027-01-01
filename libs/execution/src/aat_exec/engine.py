@@ -1086,7 +1086,8 @@ class ExecutionEngine:
                         "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
                         "WHERE d.intent_type = 'flatten' AND (d.signal ->> 'position_id' = :pid "
                         "OR d.idempotency_key = :base_key OR d.signal ->> 'base_idempotency_key' = :base_key) "
-                        "ORDER BY d.created_at DESC, d.decision_id DESC"
+                        "ORDER BY COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) DESC, "
+                        "d.created_at DESC, d.decision_id DESC"
                     ),
                     {"pid": str(position_id), "base_key": base_key},
                 )
