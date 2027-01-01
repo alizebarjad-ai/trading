@@ -458,6 +458,8 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
             return 200, bea
         if url == calendar.BOJ_URL:
             return 200, boj
+        if url == calendar.JP_CPI_URL:
+            return 200, jp_cpi
         if url.startswith(calendar.ECB_URL):
             return 200, ecb
         if url == calendar.BOE_URL:
@@ -480,8 +482,10 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
         object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,)
     )
     codes = {event["event_code"] for event in persisted["events"]}
-    assert {"US_FOMC", "US_EMPLOYMENT_SITUATION", "US_GDP", "BOJ_MPM_DECISION",
-            "ECB_MONETARY_POLICY_DECISION", "BOE_MPC_DECISION", "UK_CPI", "JP_CPI"} <= codes
+    assert {
+        "US_FOMC", "US_EMPLOYMENT_SITUATION", "US_GDP", "BOJ_MPM_DECISION",
+        "ECB_MONETARY_POLICY_DECISION", "BOE_MPC_DECISION", "UK_CPI", "JP_CPI"
+    } <= codes
     assert result["errors"] == {}
     assert result["sources"]["fed"] == 1
     assert result["sources"]["bls:2027"] == 1
