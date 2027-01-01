@@ -294,7 +294,7 @@ def _session_family_context_status(
             return "unavailable_context"
         return "ready"
     if family == "new_york_continuation":
-        if "new_york" not in active or "london" in active:
+        if "new_york" not in active:
             return "not_applicable"
         if not (
             has_level("london", "high")
