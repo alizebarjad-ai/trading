@@ -15,8 +15,8 @@ from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from aat_data.ingest import DerivativeObservationCapture, OrderBookCapture
 from aat_data.canonical import to_utc
+from aat_data.ingest import DerivativeObservationCapture, OrderBookCapture
 
 from aat_crypto.bybit import BASE_URL, FetchResult, HttpGet, VenueError, http_get
 
@@ -324,7 +324,7 @@ def parse_liquidation_message(
         price = _decimal(item.get("p"), field="liquidation price", positive=True)
         quantity = _decimal(item.get("v"), field="liquidation size", positive=True)
         timestamp = _timestamp_ms(item.get("T") or payload.get("ts"), field="liquidation")
-        event_key = "|".join((symbol, side, str(timestamp.timestamp()), str(price), str(quantity)))
+        event_key = "|".join((symbol, side, timestamp.isoformat(), str(price), str(quantity)))
         event_id = hashlib.sha256(event_key.encode("utf-8")).hexdigest()
         observations.append(
             DerivativeObservationCapture(
