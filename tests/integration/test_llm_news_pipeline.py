@@ -328,6 +328,58 @@ def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Eng
     assert raw_count == 0
 
 
+def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engine: Engine) -> None:
+    title = "AAPL earnings outlook improves"
+    body = rss_xml(
+        [
+            {
+                "title": title,
+                "description": "",
+                "pubDate": "Sat, 26 Dec 2026 11:58:00 GMT",
+            }
+        ]
+    )
+
+    class FakeProvider:
+        name = "bloomberg"
+        queries = {"AAPL": "AAPL"}
+
+        def fetch_for_instrument(
+            self, symbol: str, *, start: datetime | None, end: datetime, limit: int
+        ) -> list[FeedItem]:
+            return [
+                FeedItem(
+                    source="bloomberg",
+                    source_url="bloomberg://same-story",
+                    title=title,
+                    body="",
+                    published_at=end - timedelta(minutes=2),
+                    trust_score=0.9,
+                )
+            ]
+
+    def get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        return 200, body if "news.google.com" in url else rss_xml([])
+
+    result = sync_news(
+        engine,
+        symbols=["AAPL"],
+        now=NOW,
+        get=get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert result.inserted == 1
+    assert result.duplicates_exact == 1
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT source, source_url, trust_score FROM intel.news_items")
+        ).one()
+    assert row[0] == "bloomberg"
+    assert row[1] == "bloomberg://same-story"
+    assert float(row[2]) == 0.9
+
+
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     import aat_news.sync as sync_mod
 
