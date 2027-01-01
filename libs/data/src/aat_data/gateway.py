@@ -272,6 +272,7 @@ class DataGateway:
             "(n.superseded_by_news_id IS NULL OR NOT EXISTS ("
             "SELECT 1 FROM intel.news_items replacement "
             "WHERE replacement.news_id = n.superseded_by_news_id "
+            "AND replacement.published_at <= :as_of "
             "AND replacement.received_at <= :as_of))",
         ]
         params: dict[str, Any] = {"as_of": as_of_utc, "limit": limit}
