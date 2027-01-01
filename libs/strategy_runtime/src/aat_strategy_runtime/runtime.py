@@ -238,11 +238,7 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
     def has_level(session: str, key: str) -> bool:
         section = levels.get(session)
         value = section.get(key) if isinstance(section, dict) else None
-        return (
-            isinstance(value, int | float)
-            and not isinstance(value, bool)
-            and math.isfinite(float(value))
-        )
+        return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(float(value))
 
     if family == "asia_range_breakout":
         return (
