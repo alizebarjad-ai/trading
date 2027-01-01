@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -24,8 +24,9 @@ from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
 from aat_ml.features import feature_frame
 from aat_ml.meta_features import MetaMarketContext
+from aat_ml.meta_inference import predict_meta_advisory
 from aat_ml.meta_training_data import persist_meta_training_snapshot
-from aat_ml.registry import ModelStore
+from aat_ml.registry import ModelStore, load_active_model, load_meta_learner_candidate
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
@@ -49,6 +50,38 @@ class InstrumentRef:
 
 
 @dataclass(frozen=True)
+class MetaSnapshotReport:
+    status: str
+    row_id: str | None = None
+    snapshot_sha256: str | None = None
+    reason: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "row_id": self.row_id,
+            "snapshot_sha256": self.snapshot_sha256,
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True)
+class MetaAdvisoryReport:
+    status: str
+    output: dict[str, Any] | None = None
+    reason: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "output": self.output,
+            "reason": self.reason,
+            "execution_allowed": False,
+            "decision_authority": "advisory_only",
+        }
+
+
+@dataclass(frozen=True)
 class RunReport:
     graph_run_id: str
     symbol: str
@@ -61,6 +94,8 @@ class RunReport:
     messages: dict[str, AgentMessage]
     latencies: dict[str, int]
     strategy_candidates: StrategyCandidateBatch | None = None
+    meta_snapshot: MetaSnapshotReport | None = None
+    meta_advisory: MetaAdvisoryReport | None = None
 
 
 def resolve_instrument(engine: Engine, symbol: str, *, venue: str | None = None) -> InstrumentRef | None:
@@ -455,10 +490,25 @@ def analyze(
         latencies=dict(state.get("latencies") or {}),
         strategy_candidates=candidate_batch,
     )
+    meta_snapshot = MetaSnapshotReport(
+        status="not_attempted",
+        reason="analysis persistence is disabled" if not persist else None,
+    )
+    meta_advisory = MetaAdvisoryReport(
+        status="not_attempted",
+        reason="analysis persistence is disabled" if not persist else None,
+    )
     if persist:
         _persist(engine, report, instrument_id, timeframe)
         _persist_correlation(engine, report, timeframe)
-        if report.status == AgentStatus.OK.value:
+        if report.status != AgentStatus.OK.value:
+            meta_snapshot = MetaSnapshotReport(
+                status="skipped", reason="analysis graph did not complete successfully"
+            )
+            meta_advisory = MetaAdvisoryReport(
+                status="skipped", reason="no successful graph snapshot is available"
+            )
+        else:
             required_messages = (
                 AgentName.TECHNICAL.value,
                 AgentName.MARKET_REGIME.value,
@@ -467,7 +517,14 @@ def analyze(
             snapshot_messages = [
                 report.messages[name] for name in required_messages if name in report.messages
             ]
-            if len(snapshot_messages) == len(required_messages):
+            if len(snapshot_messages) != len(required_messages):
+                meta_snapshot = MetaSnapshotReport(
+                    status="skipped", reason="one or more required base-agent envelopes are missing"
+                )
+                meta_advisory = MetaAdvisoryReport(
+                    status="skipped", reason="required base-agent envelopes are missing"
+                )
+            else:
                 try:
                     snapshot_inputs = (
                         (meta_market_context, meta_source_refs or {})
@@ -482,19 +539,97 @@ def analyze(
                             as_of=now_utc,
                         )
                     )
-                    if snapshot_inputs is not None:
-                        market_context, source_refs = snapshot_inputs
-                        persist_meta_training_snapshot(
-                            engine,
-                            messages=snapshot_messages,
-                            market=market_context,
-                            source_refs=source_refs,
+                    if snapshot_inputs is None:
+                        meta_snapshot = MetaSnapshotReport(
+                            status="skipped",
+                            reason="point-in-time volatility/source observations are unavailable",
                         )
-                except Exception:
+                        meta_advisory = MetaAdvisoryReport(
+                            status="skipped", reason="no trusted MetaLearner snapshot was persisted"
+                        )
+                    else:
+                        market_context, source_refs = snapshot_inputs
+                        try:
+                            persisted_snapshot = persist_meta_training_snapshot(
+                                engine,
+                                messages=snapshot_messages,
+                                market=market_context,
+                                source_refs=source_refs,
+                            )
+                            meta_snapshot = MetaSnapshotReport(
+                                status="persisted",
+                                row_id=persisted_snapshot.row_id,
+                                snapshot_sha256=persisted_snapshot.snapshot_sha256,
+                            )
+                        except Exception as exc:
+                            logging.getLogger("aat.intel.meta_snapshot").exception(
+                                "MetaLearner snapshot persistence failed for graph run %s",
+                                report.graph_run_id,
+                            )
+                            meta_snapshot = MetaSnapshotReport(
+                                status="failed", reason=f"{type(exc).__name__}: {exc}"
+                            )
+                            meta_advisory = MetaAdvisoryReport(
+                                status="skipped", reason="trusted MetaLearner snapshot persistence failed"
+                            )
+
+                        if meta_snapshot.status == "persisted":
+                            try:
+                                active_model = load_active_model(
+                                    engine,
+                                    name="meta_learner",
+                                    instrument_id=instrument_id,
+                                    timeframe=timeframe,
+                                )
+                                if active_model is None:
+                                    meta_advisory = MetaAdvisoryReport(
+                                        status="unavailable_no_active_model",
+                                        reason="no active MetaLearner exists for this instrument/timeframe",
+                                    )
+                                else:
+                                    active_record, _artifact = active_model
+                                    if (
+                                        active_record.instrument_id != instrument_id
+                                        or active_record.timeframe != timeframe
+                                    ):
+                                        meta_advisory = MetaAdvisoryReport(
+                                            status="unavailable_scope_mismatch",
+                                            reason="active MetaLearner is not scoped to this exact instrument/timeframe",
+                                        )
+                                    else:
+                                        record, learner = load_meta_learner_candidate(
+                                            engine, model_id=active_record.model_id
+                                        )
+                                        prediction = predict_meta_advisory(
+                                            record=record,
+                                            learner=learner,
+                                            messages=snapshot_messages,
+                                            market=market_context,
+                                        )
+                                        meta_advisory = MetaAdvisoryReport(
+                                            status="available",
+                                            output=asdict(prediction),
+                                        )
+                            except Exception as exc:
+                                logging.getLogger("aat.intel.meta_advisory").exception(
+                                    "MetaLearner advisory inference failed for graph run %s",
+                                    report.graph_run_id,
+                                )
+                                meta_advisory = MetaAdvisoryReport(
+                                    status="failed", reason=f"{type(exc).__name__}: {exc}"
+                                )
+                except Exception as exc:
                     logging.getLogger("aat.intel.meta_snapshot").exception(
-                        "MetaLearner snapshot persistence skipped for graph run %s",
+                        "MetaLearner snapshot assembly failed for graph run %s",
                         report.graph_run_id,
                     )
+                    meta_snapshot = MetaSnapshotReport(
+                        status="failed", reason=f"{type(exc).__name__}: {exc}"
+                    )
+                    meta_advisory = MetaAdvisoryReport(
+                        status="skipped", reason="trusted MetaLearner snapshot assembly failed"
+                    )
+    report = replace(report, meta_snapshot=meta_snapshot, meta_advisory=meta_advisory)
     return report
 
 
@@ -514,6 +649,8 @@ def state_payload(report: RunReport) -> dict[str, Any]:
         "strategy_candidates": (
             report.strategy_candidates.as_dict() if report.strategy_candidates is not None else None
         ),
+        "meta_snapshot": report.meta_snapshot.as_dict() if report.meta_snapshot is not None else None,
+        "meta_advisory": report.meta_advisory.as_dict() if report.meta_advisory is not None else None,
     }
 
 

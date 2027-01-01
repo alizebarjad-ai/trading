@@ -56,6 +56,8 @@ class AgentMessage(BaseModel):
 
 **مرز فعلی Candidate و Signal:** پس از اجرای Analysis Graph، سرویس تحلیل از خروجی SessionAgent یک `StrategyCandidateBatch` با instrument ID/Venue دقیق و شواهد Price Action می‌سازد. این خروجی `execution_allowed=false` است و probability، expected value یا expiry ندارد. بنابراین Candidate هنوز StrategySignal نیست و نباید به aggregator، Risk Kernel یا Execution ارسال شود. قراردادهای Signal و Coordinator venue-aware شده‌اند، اما اتصال runtime کامل هنوز انجام نشده است.
 
+**MetaLearner runtime boundary:** پس از ذخیره موفق Graph، سرویس در صورت وجود سه AgentMessage موفق و market observationهای دارای provenance، یک MetaTrainingRow تغییرناپذیر ذخیره می‌کند و وضعیت/row ID/hash آن را در خروجی گزارش می‌دهد. اگر MetaLearner فعال با instrument ID و timeframe دقیق وجود داشته باشد، inference فقط به‌صورت advisory اجرا می‌شود؛ خروجی به Candidate، Aggregator، Risk یا Execution متصل نیست و `execution_allowed=false` باقی می‌ماند. نبود داده معتبر یا نبود مدل فعال، وضعیت صریح skipped/unavailable تولید می‌کند؛ مقدار فرضی جایگزین نمی‌شود.
+
 قاعدهٔ کالیبراسیون: `probability_up + probability_down + probability_flat = 1` با تلورانس ۱e-6؛ `confidence` کالیبره‌شده از مدل ML می‌آید، نه تخمین LLM. تست `tests/contract/test_agent_schemas.py` این‌ها را بررسی می‌کند.
 
 ## ۴. گراف LangGraph
@@ -77,7 +79,7 @@ START → data_freshness_check
 END
 ```
 
-**وضعیت پیاده‌سازی فعلی:** نمودار بالا معماری هدف است. گراف عملیاتی فعلی پس از `chief_intelligence_agent` خاتمه می‌یابد؛ سرویس تحلیل فقط گزارش Candidate غیرقابل‌معامله می‌سازد. اتصال Strategy Runtime به Signal Aggregator و Coordinator هنوز یک کار باقیمانده است و تا ارائهٔ شواهد اقتصادی معتبر نباید با دادهٔ فرضی دور زده شود.
+**وضعیت پیاده‌سازی فعلی:** نمودار بالا معماری هدف است. گراف عملیاتی فعلی پس از `chief_intelligence_agent` خاتمه می‌یابد؛ سرویس تحلیل گزارش Candidate غیرقابل‌معامله می‌سازد و MetaLearner فقط snapshot را ثبت می‌کند یا خروجی advisory مستقل می‌دهد. اتصال Strategy Runtime به Signal Aggregator و Coordinator هنوز یک کار باقیمانده است و تا ارائهٔ شواهد اقتصادی معتبر نباید با دادهٔ فرضی دور زده شود.
 
 قواعد گراف:
 

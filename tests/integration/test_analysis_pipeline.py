@@ -26,6 +26,7 @@ from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
 from aat_intel.service import analyze, resolve_instrument, state_payload
+from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_training_data import load_persisted_meta_agent_messages
 from aat_ml.registry import activate_model
 from aat_ml.train import train_symbol
@@ -62,7 +63,7 @@ def engine() -> Iterator[Engine]:
     with eng.begin() as conn:
         conn.execute(
             text(
-                "DELETE FROM intel.agent_runs; DELETE FROM intel.graph_runs; "
+                "DELETE FROM ml.meta_training_rows; DELETE FROM intel.agent_runs; DELETE FROM intel.graph_runs; "
                 "DELETE FROM checkpoints; DELETE FROM checkpoint_writes; DELETE FROM checkpoint_blobs;"
             )
         )
@@ -167,16 +168,48 @@ def seeded(engine: Engine) -> dict[str, str]:
 def test_analysis_produces_structured_output_for_each_market(
     engine: Engine, seeded: dict[str, str], symbol: str
 ) -> None:
+    instrument_ref = resolve_instrument(engine, symbol, venue=SYMBOL_VENUES[symbol])
+    assert instrument_ref is not None
+    decision_as_of = AS_OF + timedelta(minutes=1)
+    market_context = MetaMarketContext(
+        instrument=symbol,
+        instrument_id=seeded[symbol],
+        asset_class=instrument_ref.asset_class,
+        timeframe=TF,
+        volatility=0.01,
+    )
+    source_refs = {
+        "volatility": {
+            "source": "tests.synthetic_bars.rolling_volatility",
+            "observation_id": f"synthetic-volatility:{symbol}:{AS_OF.isoformat()}",
+            "venue": instrument_ref.venue,
+            "instrument_id": seeded[symbol],
+            "unit": "fractional_return",
+            "value": 0.01,
+            "observed_at": AS_OF,
+            "received_at": AS_OF,
+            "metadata": {"fixture": "synthetic_bars"},
+        }
+    }
     report = analyze(
         engine,
         instrument_id=seeded[symbol],
         symbol=symbol,
         venue=SYMBOL_VENUES[symbol],
         timeframe=TF,
-        as_of=AS_OF + timedelta(minutes=1),
+        as_of=decision_as_of,
+        meta_market_context=market_context,
+        meta_source_refs=source_refs,
     )
     assert report.status == AgentStatus.OK.value
     assert report.stale_bars == 0
+    assert report.meta_snapshot is not None
+    assert report.meta_snapshot.status == "persisted"
+    assert report.meta_snapshot.row_id is not None
+    assert report.meta_snapshot.snapshot_sha256 is not None
+    assert report.meta_advisory is not None
+    assert report.meta_advisory.status == "unavailable_no_active_model"
+    assert report.meta_advisory.execution_allowed is False
     assert report.strategy_candidates is not None
     session_payload = report.messages[AgentName.SESSION.value].payload["strategy_candidates"]
     candidate_payload = state_payload(report)["strategy_candidates"]
@@ -186,6 +219,30 @@ def test_analysis_produces_structured_output_for_each_market(
         assert report.strategy_candidates.status == "blocked"
     assert candidate_payload["execution_allowed"] is False
     assert all(item["execution_allowed"] is False for item in candidate_payload["candidates"])
+    payload = state_payload(report)
+    assert payload["meta_snapshot"]["status"] == "persisted"
+    assert payload["meta_advisory"]["execution_allowed"] is False
+    persisted_messages = load_persisted_meta_agent_messages(
+        engine,
+        graph_run_id=report.graph_run_id,
+        instrument_id=seeded[symbol],
+        timeframe=TF,
+        as_of=report.as_of,
+    )
+    assert {message.agent.value for message in persisted_messages} == {
+        AgentName.TECHNICAL.value,
+        AgentName.MARKET_REGIME.value,
+        AgentName.DIRECTION_MODEL.value,
+    }
+    with engine.connect() as conn:
+        stored_snapshot = conn.execute(
+            text(
+                "SELECT snapshot_sha256 FROM ml.meta_training_rows "
+                "WHERE graph_run_id = :graph_run_id AND instrument_id = :instrument_id AND timeframe = :timeframe"
+            ),
+            {"graph_run_id": report.graph_run_id, "instrument_id": seeded[symbol], "timeframe": TF},
+        ).scalar_one()
+    assert stored_snapshot == report.meta_snapshot.snapshot_sha256
     expected_agents = {
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
