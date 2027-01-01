@@ -255,7 +255,9 @@ def _session_family_context_status(
     if family == "asia_range_breakout":
         if "london" not in active or "new_york" in active:
             return "not_applicable"
-        if not (has_level("asia", "high") and has_level("asia", "low") and valid_number("adr", positive=True)):
+        if not (
+            has_level("asia", "high") and has_level("asia", "low") and valid_number("adr", positive=True)
+        ):
             return "unavailable_context"
         return "ready"
     if family == "session_adr":
