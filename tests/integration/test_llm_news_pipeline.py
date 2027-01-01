@@ -18,6 +18,7 @@ from aat_core.config.constants import AgentStatus
 from aat_data.canonical import Bar
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
+from aat_news.rss import FeedItem
 from aat_fred.calendar import sync_calendar
 from aat_fred.sync import sync_series
 from aat_intel.agents.base import AgentContext
@@ -276,6 +277,56 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
             text("SELECT count(*) FROM market_data.raw_payloads WHERE source = 'google_news'")
         ).scalar_one()
     assert raw >= 1
+
+
+def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Engine) -> None:
+    class FakeProvider:
+        name = "bloomberg"
+        queries = {"AAPL": "AAPL"}
+
+        def fetch_for_instrument(
+            self, symbol: str, *, start: datetime | None, end: datetime, limit: int
+        ) -> list[FeedItem]:
+            assert symbol == "AAPL"
+            return [
+                FeedItem(
+                    source="bloomberg",
+                    source_url="bloomberg://fixture-story-1",
+                    title="AAPL earnings outlook improves",
+                    body="",
+                    published_at=end - timedelta(minutes=2),
+                    trust_score=0.9,
+                )
+            ]
+
+    def empty_get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        return 200, rss_xml([])
+
+    result = sync_news(
+        engine,
+        symbols=["AAPL"],
+        now=NOW,
+        get=empty_get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert result.feeds == 8
+    assert result.inserted == 1
+    with engine.connect() as conn:
+        item = conn.execute(
+            text(
+                "SELECT source, source_url, body, trust_score FROM intel.news_items "
+                "WHERE source = 'bloomberg'"
+            )
+        ).one()
+        raw_count = conn.execute(
+            text("SELECT count(*) FROM market_data.raw_payloads WHERE source = 'bloomberg'")
+        ).scalar_one()
+    assert item[0] == "bloomberg"
+    assert item[1] == "bloomberg://fixture-story-1"
+    assert item[2] == ""
+    assert float(item[3]) == 0.9
+    assert raw_count == 0
 
 
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
