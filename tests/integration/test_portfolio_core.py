@@ -203,7 +203,6 @@ def test_snapshot_from_daily_state_uses_nav_formula(engine: Engine) -> None:
         snapshot_from_daily_state(engine, portfolio_id=missing, trading_day=NOW.date(), as_of=NOW)
 
 
-
 def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
     engine: Engine,
 ) -> None:
