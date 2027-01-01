@@ -242,3 +242,11 @@ model was trained or activated, and no backtest or deployment was run.
 | Flatten retry idempotency | `libs/execution/src/aat_exec/engine.py::flatten_position`, `flatten_key`; position/order state machines | FIX IN PROGRESS | A repeated request returns an unresolved/active order; unknown outcomes are reconciled; only confirmed terminal rejection/cancellation permits a distinct retry key. Repeated EXIT_SENT while EXITING is a safe idempotent state transition. |
 | R018 on risk-reducing exits | `libs/risk_kernel/src/aat_risk/rules.py::evaluate_rules`; `docs/06-risk-kernel.md` | FIX IN PROGRESS | R018 rejects entry only. Exit/reduce/flatten retain spread telemetry but missing/stale/wide spread must not block reducing exposure. |
 
+
+
+## 2027-01-01 Phase 1 venue identity audit
+
+| Capability | Current code evidence | Status | Required behavior / gate |
+|---|---|---|---|
+| Analysis instrument resolution | `libs/intelligence/src/aat_intel/service.py::resolve_instrument`; `aat_intel.cli` | FIX IN PROGRESS | Bare symbols resolve only when unique; duplicates require explicit Venue. CLI defaults must identify intended Forexer/Bybit Venue and never fall back to Yahoo silently. |
+| Correlation identity and persistence | `libs/intelligence/src/aat_intel/agents/correlation.py`; `CorrelationPayload`; `_persist_correlation` | FIX IN PROGRESS | Matrix keys retain Venue, symbol and canonical instrument_id; feature rows persist against the exact instrument_id that produced the bars. Duplicate symbols across venues remain separate. |

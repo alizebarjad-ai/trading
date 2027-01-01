@@ -47,6 +47,7 @@ TF = "1h"
 AS_OF = datetime(2026, 11, 10, 12, 30, 0, tzinfo=UTC)
 N_BARS = 150
 SYMBOLS = ("BTC-USD", "EUR-USD", "AAPL")
+SYMBOL_VENUES = {"BTC-USD": "bybit", "EUR-USD": "yahoo", "AAPL": "yahoo"}
 
 
 @pytest.fixture(scope="module")
@@ -68,7 +69,7 @@ def engine() -> Iterator[Engine]:
         conn.execute(
             text(
                 "DELETE FROM feature_store.feature_values WHERE timeframe = :tf AND feature_set_id IN "
-                "(SELECT feature_set_id FROM feature_store.feature_sets WHERE name = 'correlation_v1')"
+                "(SELECT feature_set_id FROM feature_store.feature_sets WHERE name = 'correlation_v2')"
             ),
             {"tf": TF},
         )
@@ -106,7 +107,7 @@ def seeded(engine: Engine) -> dict[str, str]:
             {"tf": TF, "start": AS_OF - timedelta(days=60)},
         )
     for symbol, step in zip(SYMBOLS, (0.4, 0.2, -0.3), strict=True):
-        ref = resolve_instrument(engine, symbol)
+        ref = resolve_instrument(engine, symbol, venue=SYMBOL_VENUES[symbol])
         assert ref is not None, symbol
         ids[symbol] = ref.instrument_id
         bars = _bars(step)
@@ -129,7 +130,7 @@ def seeded(engine: Engine) -> dict[str, str]:
     # Train and register HMM + calibrated LightGBM for the seeded instruments so
     # the analysis graph runs with real models.
     for symbol in SYMBOLS:
-        ref = resolve_instrument(engine, symbol)
+        ref = resolve_instrument(engine, symbol, venue=SYMBOL_VENUES[symbol])
         assert ref is not None, symbol
         entry = train_symbol(
             engine,
@@ -220,6 +221,18 @@ def test_analysis_produces_structured_output_for_each_market(
     assert "direction_model" in chief.payload["sources"]
     assert chief.payload["model_ref"] == dir_msg.model_ref
     assert chief.payload["event_risk"]["execution_enforced"] is False
+    correlation_context = chief.payload["correlation"]
+    assert (
+        correlation_context["matrix_ref"]
+        == report.messages[AgentName.CORRELATION.value].payload["matrix_ref"]
+    )
+    for pair in correlation_context["top_pairs"]:
+        assert pair["a"] in {"BTC-USD", "EUR-USD", "AAPL"}
+        assert pair["b"] in {"BTC-USD", "EUR-USD", "AAPL"}
+        assert pair["a_instrument_id"] in seeded.values()
+        assert pair["b_instrument_id"] in seeded.values()
+        assert pair["a_venue"] in {"bybit", "yahoo"}
+        assert pair["b_venue"] in {"bybit", "yahoo"}
     if symbol == "BTC-USD":
         assert tech.trend_direction == "up"
     if symbol == "AAPL":
@@ -327,21 +340,24 @@ def test_correlation_matrix_is_stored_in_feature_store(engine: Engine, seeded: d
     corr = CorrelationPayload.model_validate(report.messages[AgentName.CORRELATION.value].payload)
     assert report.chief_message is not None
     assert report.chief_message.payload["correlation"]["matrix_ref"] == corr.matrix_ref
-    for symbol in corr.instruments:
+    assert set(corr.instrument_ids.values()) == set(seeded.values())
+    assert set(corr.instrument_symbols) == set(corr.instruments)
+    assert set(corr.instrument_venues) == set(corr.instruments)
+    for instrument_key in corr.instruments:
         rows = get_features(
             engine,
-            instrument_id=seeded[symbol],
+            instrument_id=corr.instrument_ids[instrument_key],
             timeframe=TF,
             as_of=AS_OF + timedelta(minutes=5),
-            name="correlation_v1",
-            version=1,
+            name="correlation_v2",
+            version=2,
         )
         matching = [r for r in rows if r["ts"].astimezone(UTC) == AS_OF]
         assert len(matching) == 1
         stored = matching[0]["values"]
-        for other in corr.instruments:
-            if other != symbol:
-                assert stored[f"corr:{other}"] == corr.matrix[symbol][other]
+        for other_key in corr.instruments:
+            if other_key != instrument_key:
+                assert stored[f"corr:{other_key}"] == corr.matrix[instrument_key][other_key]
 
 
 def test_freshness_gate_from_real_data(engine: Engine, seeded: dict[str, str]) -> None:

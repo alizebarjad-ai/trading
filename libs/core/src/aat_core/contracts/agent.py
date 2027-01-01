@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from aat_core import SCHEMA_VERSION
 from aat_core.config.constants import AgentName, AgentStatus, MarketRegime
@@ -96,12 +96,47 @@ class CorrelationPayload(Contract):
     timeframe: str
     window_bars: int = Field(ge=2)
     last_bar_ts: datetime
+    # Matrix keys are stable venue-qualified instrument keys, not bare symbols.
     instruments: list[str] = Field(min_length=2)
+    instrument_ids: dict[str, str] = Field(default_factory=dict)
+    instrument_symbols: dict[str, str] = Field(default_factory=dict)
+    instrument_venues: dict[str, str] = Field(default_factory=dict)
     matrix: dict[str, dict[str, float]]
     top_pairs: list[TopPair] = Field(default_factory=list)
     regime_conditioned: str | None = None
     change_alerts: list[ChangeAlert] = Field(default_factory=list)
     cross_market: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("instrument_ids", "instrument_symbols", "instrument_venues")
+    @classmethod
+    def _instrument_metadata_keys_match(cls, value: dict[str, str], info: Any) -> dict[str, str]:
+        instruments = info.data.get("instruments")
+        if value and instruments is not None and set(value) != set(instruments):
+            raise ValueError("instrument metadata keys must match instruments")
+        if info.field_name == "instrument_ids" and len(set(value.values())) != len(value):
+            raise ValueError("instrument_ids must be unique")
+        if any(not item.strip() for item in value.values()):
+            raise ValueError("instrument metadata values must not be blank")
+        return value
+
+    @model_validator(mode="after")
+    def _correlation_identity_is_complete(self) -> CorrelationPayload:
+        metadata_present = (
+            bool(self.instrument_ids),
+            bool(self.instrument_symbols),
+            bool(self.instrument_venues),
+        )
+        if any(metadata_present) and not all(metadata_present):
+            raise ValueError(
+                "instrument_ids, instrument_symbols and instrument_venues must be supplied together"
+            )
+        for pair in self.top_pairs:
+            if pair.a not in self.instruments or pair.b not in self.instruments:
+                raise ValueError("top_pairs must reference canonical instrument keys")
+        for alert in self.change_alerts:
+            if alert.a not in self.instruments or alert.b not in self.instruments:
+                raise ValueError("change_alerts must reference canonical instrument keys")
+        return self
 
     @field_validator("matrix")
     @classmethod

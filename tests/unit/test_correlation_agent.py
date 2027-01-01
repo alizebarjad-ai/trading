@@ -24,6 +24,10 @@ INSTRUMENT_IDS = {
 }
 
 
+def _key(symbol: str) -> str:
+    return f"test:{symbol}:{INSTRUMENT_IDS[symbol]}"
+
+
 def _bars(start_price: float, drift: float, noise: float, count: int = 90) -> list[Bar]:
     """Bars whose 1-bar returns are drift + noise*sin(i), so shapes are controllable."""
     first_open = AS_OF - timedelta(hours=count)
@@ -128,23 +132,110 @@ def test_correlation_matrix_and_top_pairs() -> None:
     msg = CorrelationAgent()(ctx)
     assert msg.status is AgentStatus.OK
     payload = CorrelationPayload.model_validate(msg.payload)
-    assert payload.instruments == ["A", "B", "C"]
-    assert payload.matrix["A"]["A"] == 1.0
-    assert payload.matrix["A"]["B"] > 0.8
-    assert payload.matrix["A"]["C"] < -0.8
-    assert abs(payload.matrix["A"]["B"] - payload.matrix["B"]["A"]) < 1e-9
+    keys = [_key(symbol) for symbol in ("A", "B", "C")]
+    assert payload.instruments == keys
+    assert payload.instrument_ids == {
+        key: INSTRUMENT_IDS[symbol] for key, symbol in zip(keys, ("A", "B", "C"), strict=True)
+    }
+    assert payload.instrument_symbols == {
+        key: symbol for key, symbol in zip(keys, ("A", "B", "C"), strict=True)
+    }
+    assert payload.instrument_venues == {key: "test" for key in keys}
+    assert payload.matrix[keys[0]][keys[0]] == 1.0
+    assert payload.matrix[keys[0]][keys[1]] > 0.8
+    assert payload.matrix[keys[0]][keys[2]] < -0.8
+    assert abs(payload.matrix[keys[0]][keys[1]] - payload.matrix[keys[1]][keys[0]]) < 1e-9
     assert payload.top_pairs
-    assert {payload.top_pairs[0].a, payload.top_pairs[0].b} == {"A", "B"}
+    assert {payload.top_pairs[0].a, payload.top_pairs[0].b} == {keys[0], keys[1]}
     assert payload.top_pairs[0].correlation > 0.8
     assert "lead_lag" in payload.cross_market
     assert "divergence" in payload.cross_market
     assert payload.cross_market["contagion"]["total_pairs"] == 3
     assert payload.window_bars == 60  # 90 bars -> 60-return window
     assert payload.last_bar_ts == AS_OF
-    assert payload.matrix_ref.startswith("corr:v2:1h:")
+    assert payload.matrix_ref.startswith("corr:v3:1h:")
     assert 0.0 < msg.confidence <= 1.0
     assert msg.evidence[0].kind == "correlation_matrix"
-    assert msg.model_ref == "correlation_pearson_cross_market:v2"
+    assert msg.model_ref == "correlation_pearson_cross_market:v3"
+
+
+def test_duplicate_symbols_remain_distinct_by_venue_and_instrument_id() -> None:
+    first_id = "0194a0b1-0000-7000-8000-000000000301"
+    second_id = "0194a0b1-0000-7000-8000-000000000302"
+    third_id = "0194a0b1-0000-7000-8000-000000000303"
+    instruments = (
+        Instrument(
+            instrument_id=first_id,
+            symbol="EUR-USD",
+            asset_class="forex",
+            venue="forexer",
+            venue_symbol="EURUSD",
+            tick_size=Decimal("0.00001"),
+            lot_step=Decimal("0.01"),
+            contract_size=Decimal("100000"),
+            min_notional=Decimal("1000"),
+            base_ccy="EUR",
+            quote_ccy="USD",
+        ),
+        Instrument(
+            instrument_id=second_id,
+            symbol="EUR-USD",
+            asset_class="forex",
+            venue="yahoo",
+            venue_symbol="EURUSD=X",
+            tick_size=Decimal("0.0001"),
+            lot_step=Decimal("0.01"),
+            contract_size=Decimal("100000"),
+            min_notional=Decimal("1000"),
+            base_ccy="EUR",
+            quote_ccy="USD",
+        ),
+        Instrument(
+            instrument_id=third_id,
+            symbol="GBP-USD",
+            asset_class="forex",
+            venue="forexer",
+            venue_symbol="GBPUSD",
+            tick_size=Decimal("0.00001"),
+            lot_step=Decimal("0.01"),
+            contract_size=Decimal("100000"),
+            min_notional=Decimal("1000"),
+            base_ccy="GBP",
+            quote_ccy="USD",
+        ),
+    )
+    data = {
+        first_id: _bars(100.0, 0.001, 0.003),
+        second_id: _bars(200.0, 0.002, 0.006),
+        third_id: _bars(300.0, -0.001, -0.003),
+    }
+
+    class DuplicateVenueGateway:
+        def list_instruments(self) -> list[Instrument]:
+            return list(instruments)
+
+        def get_bars(
+            self,
+            *,
+            instrument_id: str,
+            timeframe: str,
+            as_of: datetime,
+            start: datetime | None = None,
+            end: datetime | None = None,
+        ) -> list[Bar]:
+            del timeframe
+            return [
+                bar
+                for bar in data[instrument_id]
+                if bar.ts <= as_of and (start is None or bar.ts >= start) and (end is None or bar.ts <= end)
+            ]
+
+    payload = CorrelationPayload.model_validate(CorrelationAgent()(_ctx(DuplicateVenueGateway())).payload)
+    assert len(payload.instruments) == 3
+    assert len(set(payload.instrument_ids.values())) == 3
+    assert set(payload.instrument_symbols.values()) == {"EUR-USD", "GBP-USD"}
+    assert set(payload.instrument_venues.values()) == {"forexer", "yahoo"}
+    assert len(payload.matrix) == 3
 
 
 def test_regime_conditioned_comes_from_upstream_regime_agent() -> None:
