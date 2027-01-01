@@ -25,7 +25,7 @@ from aat_data.features import get_features
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
 from aat_intel.graph.checkpoint import postgres_checkpointer
-from aat_intel.service import analyze, resolve_instrument
+from aat_intel.service import analyze, resolve_instrument, state_payload
 from aat_ml.meta_training_data import load_persisted_meta_agent_messages
 from aat_ml.registry import activate_model
 from aat_ml.train import train_symbol
@@ -168,10 +168,20 @@ def test_analysis_produces_structured_output_for_each_market(
     engine: Engine, seeded: dict[str, str], symbol: str
 ) -> None:
     report = analyze(
-        engine, instrument_id=seeded[symbol], symbol=symbol, timeframe=TF, as_of=AS_OF + timedelta(minutes=1)
+        engine,
+        instrument_id=seeded[symbol],
+        symbol=symbol,
+        venue=SYMBOL_VENUES[symbol],
+        timeframe=TF,
+        as_of=AS_OF + timedelta(minutes=1),
     )
     assert report.status == AgentStatus.OK.value
     assert report.stale_bars == 0
+    assert report.strategy_candidates is not None
+    assert report.strategy_candidates.status in {"ready", "empty"}
+    candidate_payload = state_payload(report)["strategy_candidates"]
+    assert candidate_payload["execution_allowed"] is False
+    assert all(item["execution_allowed"] is False for item in candidate_payload["candidates"])
     expected_agents = {
         AgentName.TECHNICAL.value,
         AgentName.MARKET_REGIME.value,
