@@ -1,6 +1,6 @@
 # Derivatives and Order-Book Market Data
 
-**Status:** PRs #127–#128 integrated; taker-flow extension in PR #131. No live data retrieval has been performed.  
+**Status:** PRs #127–#128 and #131 integrated. Migration `0033_taker_flow_kind` is in main; no live data retrieval or user-database migration has been performed.  
 **Governing authority:** `GOVERNING_SPECIFICATION_v1.2.md`.
 
 ## Scope
@@ -48,7 +48,7 @@ Migration `0032_derivatives_market_observations` adds the observation and order-
 - Unique keys for provider event IDs and same-timestamp observations to make retries idempotent.
 - Source, venue, source version, market observation time, receipt time and metadata for lineage.
 
-`ingest_derivatives_for_instrument` orchestrates the five REST requests, parses optional already-received liquidation WebSocket messages, and passes the raw evidence to `ingest_derivative_observations`. It requires an explicitly seeded derivative instrument under `bybit_linear` or `bybit_inverse`; the existing `bybit` spot instrument is rejected rather than reused for a perpetual contract. `ingest_derivative_observations` writes raw payload captures, normalized observations and the ingest-run record in one transaction. `DataGateway` exposes only records whose observed and received timestamps are both visible at `as_of`. Order-book reads can enforce a maximum age.
+`ingest_derivatives_for_instrument` orchestrates the five REST requests, parses optional already-received liquidation WebSocket messages, and passes the raw evidence to `ingest_derivative_observations`. PR #131 adds the recent-trade sample as a fifth REST request and stores `taker_flow_imbalance` through migration `0033_taker_flow_kind`. It requires an explicitly seeded derivative instrument under `bybit_linear` or `bybit_inverse`; the existing `bybit` spot instrument is rejected rather than reused for a perpetual contract. `ingest_derivative_observations` writes raw payload captures, normalized observations and the ingest-run record in one transaction. `DataGateway` exposes only records whose observed and received timestamps are both visible at `as_of`. Order-book reads can enforce a maximum age.
 
 ## Deliberate non-actions
 

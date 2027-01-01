@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `91f502a66948a5bc8f5591c3f61f8e2450975923`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `222d3cd420b66c486e242e3d585cdde964c09cd6`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -11,7 +11,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEG
 | Instrument metadata by venue | `gateway.py::get_instrument(symbol, venue)`, `aat_intel.service.resolve_instrument`, correlation and signal contracts | INTEGRATED (PR #120 exact-ID correlation; PR #122 exact-ID coordinator resolution and venue verification) | audit remaining consumers and provide production resolver wiring for every runtime caller |
 | Bybit historical ingestion | `libs/markets/crypto` | VERIFIED (historical repo status) | confirm current local coverage read-only |
 | Bybit derivatives market data | `aat_crypto/derivatives.py`, `aat_crypto/derivatives_ingest.py`, migration `0032_derivatives_market_observations`, `DataGateway.get_derivative_observations` | INTEGRATED (PR #127, merge `fc2b675`): funding, OI, long/short account ratio, liquidation events, immutable order-book snapshots, explicit product/Venue identity and point-in-time storage | no live extraction or user DB migration; verify account permissions and actual coverage only after all non-backtest coding phases |
-| Bybit taker flow | `aat_crypto.derivatives.fetch_recent_trades`, `parse_recent_taker_flow`, `DerivativesAgent`; PR #131 | IN_REVIEW: official recent-trade page, taker-side imbalance, explicit quantity unit, sample hash/boundaries/truncation, 300s freshness gate and additive migration 0033 | sample is not a fixed-time volume series; verify source availability and unit per contract before any live ingestion |
+| Bybit taker flow | `aat_crypto.derivatives.fetch_recent_trades`, `parse_recent_taker_flow`, `DerivativesAgent`; PR #131 | INTEGRATED (merge `222d3cd`): official recent-trade page, taker-side imbalance, explicit quantity unit, sample hash/boundaries/truncation, 300s freshness gate and additive migration 0033 | sample is not a fixed-time volume series; verify source availability and unit per contract before any live ingestion |
 | Bybit order-book depth | `aat_crypto/derivatives.py::parse_orderbook_snapshot`, `market_data.order_book_snapshots`, `DataGateway.get_order_book_snapshot` | INTEGRATED (PR #127): immutable quote-depth, spread, imbalance, update/sequence IDs and freshness gate | no delta reconstruction or historical-depth claims; operational coverage remains unverified |
 
 | Derivatives intelligence agent | `aat_intel/agents/derivatives.py`, crypto-only graph wiring; PR #128 | INTEGRATED (evidence-only; exact Bybit derivative instrument, PIT observations, order-book freshness and optional degradation) | add new source-backed derivative features only when their contract and storage semantics are verified |
