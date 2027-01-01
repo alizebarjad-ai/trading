@@ -22,14 +22,14 @@ from aat_crypto.derivatives import (
     fetch_funding_history,
     fetch_long_short_ratio,
     fetch_open_interest,
-    fetch_recent_trades,
     fetch_orderbook_snapshot,
+    fetch_recent_trades,
     parse_funding_history,
     parse_liquidation_message,
     parse_long_short_ratio,
     parse_open_interest,
-    parse_recent_taker_flow,
     parse_orderbook_snapshot,
+    parse_recent_taker_flow,
 )
 
 

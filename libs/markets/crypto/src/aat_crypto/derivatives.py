@@ -345,7 +345,7 @@ def parse_recent_taker_flow(
         raise VenueError("Bybit recent-trade sample has no positive taker volume")
     ordered_ids = "|".join(sorted(seen_ids))
     sample_hash = hashlib.sha256(
-        f"{category}|{symbol}|{quantity_unit}|{ordered_ids}".encode("utf-8")
+        f"{category}|{symbol}|{quantity_unit}|{ordered_ids}".encode()
     ).hexdigest()
     sample_start = min(timestamps)
     sample_end = max(timestamps)
