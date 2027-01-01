@@ -85,7 +85,11 @@ def test_stale_or_missing_data_fails_run_without_analysis() -> None:
 
 
 def _fixed_message(
-    agent: AgentName, ctx: AgentContext, payload: dict[str, Any], confidence: float
+    agent: AgentName,
+    ctx: AgentContext,
+    payload: dict[str, Any],
+    confidence: float,
+    model_ref: str | None = None,
 ) -> AgentMessage:
     return AgentMessage(
         message_id=uuid4(),
@@ -98,49 +102,93 @@ def _fixed_message(
         confidence=confidence,
         horizon="days",
         payload=payload,
+        model_ref=model_ref,
         created_at=utc_now(),
     )
 
 
 class _FixedAgent:
-    def __init__(self, name: str, payload: dict[str, Any], confidence: float) -> None:
+    def __init__(
+        self, name: str, payload: dict[str, Any], confidence: float, model_ref: str | None = None
+    ) -> None:
         self.name = name
         self.version = "test"
         self._payload = payload
         self._confidence = confidence
+        self._model_ref = model_ref
 
     def __call__(self, ctx: AgentContext) -> AgentMessage:
-        return _fixed_message(AgentName(self.name), ctx, self._payload, self._confidence)
+        return _fixed_message(AgentName(self.name), ctx, self._payload, self._confidence, self._model_ref)
 
 
-def test_chief_aggregates_ok_agents_into_directional_vote() -> None:
+def test_chief_does_not_turn_technical_and_regime_heuristics_into_probabilities() -> None:
     ctx = make_ctx(stale_bars=0)
     agents: list[Any] = [
         _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.8),
         _FixedAgent(
             AgentName.MARKET_REGIME.value,
-            {"regime": "bull", "regime_probabilities": {"bull": 1.0}, "model_ref": "test"},
+            {"regime": "bull", "regime_probabilities": {"bull": 1.0}, "model_ref": "test-regime"},
             0.7,
         ),
     ]
-    graph = build_graph(agents, ctx)
-    result = graph.invoke({"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-ok")
+    result = build_graph(agents, ctx).invoke(
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-heuristic-only"
+    )
+    chief = result["chief_message"]
+    assert chief is not None and chief.status is AgentStatus.DEGRADED
+    assert chief.payload["direction"] is None
+    assert chief.payload["probability_status"] == "unavailable_no_valid_calibrated_direction_model"
+    assert chief.payload["technical_context"] == {
+        "trend_direction": "up",
+        "regime": "bull",
+        "regime_model_ref": "test-regime",
+        "conflict": None,
+        "directional_probability_contribution": False,
+    }
+    assert "probability_up" not in chief.payload
+
+
+def test_chief_uses_direction_model_probabilities_without_heuristic_blending() -> None:
+    ctx = make_ctx(stale_bars=0)
+    model_probs = {
+        "direction": "down",
+        "probability_up": 0.2,
+        "probability_down": 0.7,
+        "probability_flat": 0.1,
+        "confidence": 0.7,
+    }
+    agents: list[Any] = [
+        _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.99),
+        _FixedAgent(
+            AgentName.MARKET_REGIME.value,
+            {"regime": "bull", "regime_probabilities": {"bull": 1.0}, "model_ref": "test-regime"},
+            0.99,
+        ),
+        _FixedAgent(
+            AgentName.DIRECTION_MODEL.value,
+            model_probs,
+            0.7,
+            model_ref="direction-model:v1",
+        ),
+    ]
+    result = build_graph(agents, ctx).invoke(
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-calibrated-model"
+    )
     chief = result["chief_message"]
     assert chief is not None and chief.status is AgentStatus.OK
-    payload = chief.payload
-    assert payload["direction"] == "up"
-    assert (
-        abs(payload["probability_up"] + payload["probability_down"] + payload["probability_flat"] - 1.0)
-        < 1e-6
-    )
-    assert payload["probability_up"] > payload["probability_down"]
-    assert payload["regime"] == "bull"
-    assert payload["conflicts"] == []
-    assert payload["degraded_agents"] == []
-    assert chief.confidence == payload["confidence"] > 0.0
+    assert chief.payload["direction"] == "down"
+    assert chief.payload["probability_up"] == 0.2
+    assert chief.payload["probability_down"] == 0.7
+    assert chief.payload["probability_flat"] == 0.1
+    assert chief.payload["confidence"] == 0.7
+    assert chief.payload["probability_status"] == "calibrated_model_output"
+    assert chief.payload["model_ref"] == "direction-model:v1"
+    assert chief.payload["sources"] == ["direction_model"]
+    assert {"direction_model": "down", "technical": "up"} in chief.payload["conflicts"]
+    assert {"direction_model": "down", "regime": "bull"} in chief.payload["conflicts"]
 
 
-def test_chief_records_conflict_between_trend_and_regime() -> None:
+def test_chief_keeps_technical_regime_conflict_as_context_not_probability() -> None:
     ctx = make_ctx(stale_bars=0)
     agents: list[Any] = [
         _FixedAgent(AgentName.TECHNICAL.value, {"trend_direction": "up", "timeframe": "1h"}, 0.6),
@@ -151,12 +199,15 @@ def test_chief_records_conflict_between_trend_and_regime() -> None:
         ),
     ]
     result = build_graph(agents, ctx).invoke(
-        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-conflict"
+        {"graph_run_id": str(ctx.graph_run_id), "stale_bars": 0}, thread_id="t-context-conflict"
     )
     chief = result["chief_message"]
-    assert chief is not None and chief.status is AgentStatus.OK
-    assert chief.payload["conflicts"] == [{"technical": "up", "regime": "bear"}]
-    assert abs(chief.payload["probability_up"] - chief.payload["probability_down"]) < 1e-6
+    assert chief is not None and chief.status is AgentStatus.DEGRADED
+    assert chief.payload["direction"] is None
+    assert chief.payload["technical_context"]["conflict"] == {
+        "technical": "up",
+        "regime": "bear",
+    }
 
 
 def test_one_degraded_agent_blocks_direction() -> None:
@@ -228,6 +279,27 @@ def test_chief_includes_macro_and_fundamental_context() -> None:
             0.6,
         ),
         _FixedAgent(
+            AgentName.DIRECTION_MODEL.value,
+            {
+                "direction": "up",
+                "probability_up": 0.6,
+                "probability_down": 0.2,
+                "probability_flat": 0.2,
+                "confidence": 0.6,
+            },
+            0.6,
+            model_ref="direction-model:test",
+        ),
+        _FixedAgent(
+            AgentName.NEWS.value,
+            {
+                "events": [{"sentiment": -0.5, "importance": 0.8}],
+                "contradictions": ["news-a", "news-b"],
+            },
+            0.7,
+            model_ref="news-agent:test",
+        ),
+        _FixedAgent(
             AgentName.FUNDAMENTAL.value,
             {
                 "valuation": {"fair_value": "200.0", "margin_of_safety": 0.1},
@@ -248,5 +320,10 @@ def test_chief_includes_macro_and_fundamental_context() -> None:
     assert chief.payload["fundamental"]["sector_rank"] is None
     assert chief.payload["fundamental"]["valuation"]["margin_of_safety"] == 0.1
     assert {"macro": "risk_off", "direction": "up"} in chief.payload["conflicts"]
-    # the numeric vote itself is unchanged by macro/fundamental context
+    # News contradictions affect contextual decision confidence, not calibrated probabilities.
     assert chief.payload["direction"] == "up"
+    assert chief.payload["confidence"] == 0.6
+    assert chief.payload["probability_confidence"] == 0.6
+    assert chief.payload["decision_confidence"] == 0.54
+    assert chief.confidence == 0.54
+    assert chief.payload["probability_up"] == 0.6

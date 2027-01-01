@@ -363,3 +363,16 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - When an exact instrument/timeframe MetaLearner is active, the service can emit an advisory-only prediction. It is never fed into StrategyCandidate, SignalAggregator, Risk Kernel or Execution; `execution_allowed=false` is part of the output contract.
 - The integration test uses synthetic, timestamped source references to verify actual envelope persistence and exact-scope retrieval. It also verifies the no-active-MetaLearner path.
 - No model is trained or activated by this change; OOF labels, walk-forward acceptance and after-cost economic validation remain deferred until the non-backtest prerequisites are complete.
+
+
+## ممیزی تکمیلی — رأی جهت‌دار Chief و کالیبراسیون (در PR)
+
+ممیزی کد گراف تحلیل یک نقص معنایی را مشخص کرد: نسخه قبلی با lookupهای ثابت برای برچسب‌های Technical و Market Regime، احتمال‌های عددی می‌ساخت و آن‌ها را با خروجی مدل جهت ترکیب می‌کرد. این اعداد خروجی مدل کالیبره‌شده نبودند. اصلاح در شاخه feat/meta-learner-artifact-runtime در حال بازبینی است:
+
+- فقط پیام موفق Direction Model دارای model_ref معتبر می‌تواند احتمال جهت‌دار Chief تولید کند.
+- Technical و Regime صرفاً context و conflict قابل توضیح هستند؛ confidence آن‌ها به احتمال تبدیل یا با احتمال مدل مخلوط نمی‌شود.
+- در نبود مدل معتبر، Chief با وضعیت DEGRADED و direction: null پاسخ می‌دهد و علت نبود احتمال را صریح ثبت می‌کند.
+- تضاد خبر، decision_confidence را تعدیل می‌کند، نه احتمال کالیبره‌شده یا probability_confidence را.
+- این اصلاح بک‌تست، استخراج داده، migration، سفارش یا Deployment ایجاد نمی‌کند.
+
+پذیرش نهایی این اصلاح منوط به تست‌های مرتبط، CI و ادغام در main است.
