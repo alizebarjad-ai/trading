@@ -115,6 +115,10 @@ class CorrelationPayload(Contract):
         instruments = info.data.get("instruments")
         if value and instruments is not None and set(value) != set(instruments):
             raise ValueError("instrument metadata keys must match instruments")
+        if info.field_name == "instrument_ids" and len(set(value.values())) != len(value):
+            raise ValueError("instrument_ids must be unique")
+        if any(not item.strip() for item in value.values()):
+            raise ValueError("instrument metadata values must not be blank")
         return value
 
     @field_validator("matrix")
