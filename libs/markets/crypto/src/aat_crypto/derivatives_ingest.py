@@ -28,7 +28,7 @@ from aat_crypto.derivatives import (
     parse_orderbook_snapshot,
 )
 from aat_data.gateway import DataGateway
-from aat_data.ingest import RawCapture, ingest_derivative_observations, IngestResult
+from aat_data.ingest import IngestResult, RawCapture, ingest_derivative_observations
 
 
 @dataclass(frozen=True)
@@ -128,11 +128,10 @@ def ingest_derivatives_for_instrument(
     ratio_payload = json.loads(ratio_result.body)
     funding_payload = json.loads(funding_result.body)
     orderbook_payload = json.loads(orderbook_result.body)
-    observations = [
-        *parse_open_interest(oi_payload, unit=open_interest_unit),
-        *parse_long_short_ratio(ratio_payload),
-        *parse_funding_history(funding_payload),
-    ]
+    oi_observations = parse_open_interest(oi_payload, unit=open_interest_unit)
+    ratio_observations = parse_long_short_ratio(ratio_payload)
+    funding_rows = parse_funding_history(funding_payload)
+    observations = [*oi_observations, *ratio_observations, *funding_rows]
     books = [parse_orderbook_snapshot(orderbook_payload, category=category)]
     raw_captures = [
         RawCapture(url=full_url(result), body=result.body, fetched_at=fetched_at)
@@ -140,10 +139,13 @@ def ingest_derivatives_for_instrument(
     ]
 
     ws_messages = liquidation_messages or []
+    liquidation_rows = []
     for message in ws_messages:
-        observations.extend(
-            parse_liquidation_message(message, quantity_unit=liquidation_quantity_unit)
+        parsed_liquidations = parse_liquidation_message(
+            message, quantity_unit=liquidation_quantity_unit
         )
+        liquidation_rows.extend(parsed_liquidations)
+        observations.extend(parsed_liquidations)
         raw_captures.append(
             RawCapture(
                 url=f"wss://stream.bybit.com/v5/public/{category}",
@@ -167,13 +169,10 @@ def ingest_derivatives_for_instrument(
         venue=expected_venue,
         venue_symbol=symbol,
         category=category,
-        open_interest_rows=len(parse_open_interest(oi_payload, unit=open_interest_unit)),
-        long_short_rows=len(parse_long_short_ratio(ratio_payload)),
-        funding_rows=len(parse_funding_history(funding_payload)),
-        liquidation_rows=sum(
-            len(parse_liquidation_message(message, quantity_unit=liquidation_quantity_unit))
-            for message in ws_messages
-        ),
+        open_interest_rows=len(oi_observations),
+        long_short_rows=len(ratio_observations),
+        funding_rows=len(funding_rows),
+        liquidation_rows=len(liquidation_rows),
         order_book_levels=min(len(books[0].bids), len(books[0].asks)),
         result=result,
     )
