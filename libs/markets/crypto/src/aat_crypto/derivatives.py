@@ -344,9 +344,7 @@ def parse_recent_taker_flow(
     if total_volume <= 0 or symbol is None:
         raise VenueError("Bybit recent-trade sample has no positive taker volume")
     ordered_ids = "|".join(sorted(seen_ids))
-    sample_hash = hashlib.sha256(
-        f"{category}|{symbol}|{quantity_unit}|{ordered_ids}".encode()
-    ).hexdigest()
+    sample_hash = hashlib.sha256(f"{category}|{symbol}|{quantity_unit}|{ordered_ids}".encode()).hexdigest()
     sample_start = min(timestamps)
     sample_end = max(timestamps)
     imbalance = (buy_volume - sell_volume) / total_volume

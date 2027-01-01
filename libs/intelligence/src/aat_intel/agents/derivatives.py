@@ -149,13 +149,10 @@ class DerivativesAgent:
 
         taker_flow_item = latest.get("taker_flow_imbalance")
         taker_flow_age_seconds = (
-            (ctx.as_of - taker_flow_item.observed_at).total_seconds()
-            if taker_flow_item is not None
-            else None
+            (ctx.as_of - taker_flow_item.observed_at).total_seconds() if taker_flow_item is not None else None
         )
         taker_flow_fresh = (
-            taker_flow_age_seconds is not None
-            and 0 <= taker_flow_age_seconds <= TAKER_FLOW_MAX_AGE_SECONDS
+            taker_flow_age_seconds is not None and 0 <= taker_flow_age_seconds <= TAKER_FLOW_MAX_AGE_SECONDS
         )
         taker_flow_payload = (
             {
