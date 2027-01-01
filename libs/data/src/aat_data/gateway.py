@@ -269,7 +269,10 @@ class DataGateway:
         clauses = [
             "n.published_at <= :as_of",
             "n.received_at <= :as_of",
-            "n.superseded_by_news_id IS NULL",
+            "(n.superseded_by_news_id IS NULL OR NOT EXISTS ("
+            "SELECT 1 FROM intel.news_items replacement "
+            "WHERE replacement.news_id = n.superseded_by_news_id "
+            "AND replacement.received_at <= :as_of))",
         ]
         params: dict[str, Any] = {"as_of": as_of_utc, "limit": limit}
         if symbol is not None:
