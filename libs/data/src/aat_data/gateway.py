@@ -888,10 +888,7 @@ class DataGateway:
         if row is None:
             return None
         observed_at = to_utc(row["observed_at"])
-        if (
-            max_age_seconds is not None
-            and (as_of_utc - observed_at).total_seconds() > max_age_seconds
-        ):
+        if max_age_seconds is not None and (as_of_utc - observed_at).total_seconds() > max_age_seconds:
             return None
         return OrderBookSnapshot(
             snapshot_id=str(row["snapshot_id"]),
