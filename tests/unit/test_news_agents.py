@@ -121,6 +121,7 @@ def _ctx(gateway: Any, *, symbol: str | None = "AAPL", as_of: datetime = AS_OF) 
         symbol=symbol,
     )
 
+
 class _FakeLSEGClient:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
