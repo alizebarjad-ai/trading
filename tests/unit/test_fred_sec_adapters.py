@@ -441,7 +441,8 @@ def test_official_calendar_sync_routes_all_sources_and_persists_one_snapshot(mon
     ecb = """<dl><dt>04/02/2027</dt><dd>Monetary policy meeting (Day 2)</dd></dl>"""
     boe = """<h2>2027 confirmed dates</h2><table>
 <tr><td>Thursday 4 February</td><td>February MPC Summary and minutes</td></tr></table>"""
-    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""\n    jp_gdp = """<table><tr><td>Oct.-Dec. 2026 (The First Preliminary)</td><td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>\n<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td><td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr></table>"""
+    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""
+    jp_gdp = """<table><tr><td>Oct.-Dec. 2026 (The First Preliminary)</td><td>Monday, February 15, 2027</td><td>8:50AM (JST)</td></tr>\n<tr><td>Oct.-Dec. 2026 (The Second Preliminary)</td><td>Tuesday, March 9, 2027</td><td>8:50AM (JST)</td></tr></table>"""
     ons = """<ol><li><a href="/releases/consumer-price-inflation-uk-june-2027"
 data-gtm-release-title="Consumer price inflation, UK: June 2027"
 data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
