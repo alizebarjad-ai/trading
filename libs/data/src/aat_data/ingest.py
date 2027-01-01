@@ -130,7 +130,6 @@ def ingest_bars(
     )
 
 
-
 @dataclass(frozen=True)
 class EconomicReleaseCapture:
     """One official or licensed economic result with source publication time."""
@@ -183,7 +182,9 @@ def ingest_economic_release_results(
         if published_at > received_at:
             raise ValueError("source publication timestamp cannot be later than receipt time")
 
-        def decimal_value(value: Decimal | None, field_name: str, *, required_value: bool = False) -> str | None:
+        def decimal_value(
+            value: Decimal | None, field_name: str, *, required_value: bool = False
+        ) -> str | None:
             if value is None:
                 if required_value:
                     raise ValueError(f"{field_name} is required")

@@ -68,7 +68,9 @@ def engine() -> Iterator[Engine]:
 def _clean(eng: Engine) -> None:
     with eng.begin() as conn:
         conn.execute(
-            text("DELETE FROM market_data.releases WHERE kind IN ('fred_series','sec_fundamentals','macro_release_result')")
+            text(
+                "DELETE FROM market_data.releases WHERE kind IN ('fred_series','sec_fundamentals','macro_release_result')"
+            )
         )
         conn.execute(text("DELETE FROM market_data.raw_payloads WHERE source IN ('sec','economic_fixture')"))
         conn.execute(
@@ -255,7 +257,6 @@ def test_graph_wires_macro_and_fundamental_for_equities(engine: Engine) -> None:
     assert agents[AgentName.MACRO.value] == "ok"
     assert agents[AgentName.FUNDAMENTAL.value] == "ok"
     assert agents[AgentName.TECHNICAL.value] == "ok"
-
 
 
 def test_economic_release_result_ingest_is_idempotent_and_point_in_time(engine: Engine) -> None:

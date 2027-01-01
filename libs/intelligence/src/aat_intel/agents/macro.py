@@ -528,6 +528,7 @@ def _recent_economic_releases(
         )
     return results, selected
 
+
 class MacroAgent:
     name = AgentName.MACRO.value
     version = AGENT_VERSION
