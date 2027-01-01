@@ -455,7 +455,11 @@ def analyze(
     run_id = uuid4()
     resolved_asset_class = asset_class or _instrument_asset_class(engine, instrument_id)
     resolved_venue = _instrument_venue(engine, instrument_id)
-    if venue is not None and resolved_venue is not None and venue.strip().casefold() != resolved_venue.strip().casefold():
+    if (
+        venue is not None
+        and resolved_venue is not None
+        and venue.strip().casefold() != resolved_venue.strip().casefold()
+    ):
         raise ValueError(f"venue mismatch for instrument {instrument_id}: expected {resolved_venue!r}")
     ctx = AgentContext(
         graph_run_id=run_id,
