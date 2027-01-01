@@ -683,6 +683,7 @@ def _seed_fx_rate_bars(
                 },
             )
 
+
 def test_fx_conversion_uses_forexer_instead_of_same_pair_yahoo(engine: Engine) -> None:
     _seed_fx_rate_bars(
         engine,
