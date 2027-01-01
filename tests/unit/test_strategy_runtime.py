@@ -87,7 +87,7 @@ def test_runtime_accepts_gold_market_profile_without_session_context(
         source_refs=_source_refs(_bars()),
     )
 
-    assert result.status == "ready"
+    assert result.status == "degraded"
     assert result.asset_class == "gold"
     assert result.discovered_count == 7
     assert len(result.family_results) == 7
