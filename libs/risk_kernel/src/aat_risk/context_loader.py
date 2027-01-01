@@ -285,9 +285,7 @@ FX_RATE_TIMEFRAME = "1h"
 FX_RATE_MAX_AGE_BARS = 2
 
 
-def _latest_close(
-    conn: Connection, instrument_id: str, now: datetime, timeframe: str
-) -> Decimal | None:
+def _latest_close(conn: Connection, instrument_id: str, now: datetime, timeframe: str) -> Decimal | None:
     """Read one exact-timeframe Forexer close and reject stale observations."""
     interval_seconds = TIMEFRAME_SECONDS.get(timeframe)
     if interval_seconds is None:
@@ -317,9 +315,7 @@ def _latest_close(
     return value if value.is_finite() and value > 0 else None
 
 
-def _find_forexer_fx_instrument(
-    conn: Connection, base_currency: str, quote_currency: str
-) -> str | None:
+def _find_forexer_fx_instrument(conn: Connection, base_currency: str, quote_currency: str) -> str | None:
     rows = (
         conn.execute(
             text(
@@ -338,9 +334,7 @@ def _find_forexer_fx_instrument(
         .all()
     )
     if len(rows) > 1:
-        raise ContextUnavailable(
-            f"ambiguous Forexer FX instruments for {base_currency}/{quote_currency}"
-        )
+        raise ContextUnavailable(f"ambiguous Forexer FX instruments for {base_currency}/{quote_currency}")
     return str(rows[0]) if rows else None
 
 
