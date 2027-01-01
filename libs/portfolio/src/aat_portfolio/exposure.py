@@ -12,6 +12,7 @@ from typing import Any
 class FXPosition:
     """An open FX position expressed in broker contract units."""
 
+    portfolio_id: str
     position_id: str
     instrument_id: str
     venue: str
@@ -65,6 +66,7 @@ def build_currency_exposure_map(
     positions: list[FXPosition],
     conversions: list[FXConversion],
     *,
+    portfolio_id: str,
     portfolio_currency: str,
     as_of: datetime,
     max_observation_age: timedelta = timedelta(minutes=5),
@@ -77,6 +79,8 @@ def build_currency_exposure_map(
     """
     cutoff = _aware(as_of, "as_of")
     base_ccy = _currency(portfolio_currency, "portfolio_currency")
+    if not portfolio_id.strip():
+        raise ValueError("portfolio_id is required")
     if max_observation_age < timedelta(0):
         raise ValueError("max_observation_age must not be negative")
 
@@ -108,6 +112,8 @@ def build_currency_exposure_map(
     native: dict[str, dict[str, Decimal]] = {}
     position_rows: list[dict[str, Any]] = []
     for position in positions:
+        if position.portfolio_id != portfolio_id:
+            raise ValueError("all positions must belong to the requested portfolio")
         if not position.position_id.strip() or position.position_id in seen_positions:
             raise ValueError("position IDs must be non-empty and unique")
         seen_positions.add(position.position_id)
@@ -129,6 +135,8 @@ def build_currency_exposure_map(
         received = _aware(position.mark_received_at, "mark_received_at")
         if observed > received or received > cutoff:
             raise ValueError(f"position mark is not point-in-time eligible: {position.position_id}")
+        if cutoff - observed > max_observation_age:
+            raise ValueError(f"position mark is stale: {position.position_id}")
 
         signed_units = quantity * contract_size * (Decimal("1") if side == "buy" else Decimal("-1"))
         legs = ((base, signed_units), (quote, -signed_units * mark_price))
@@ -138,6 +146,7 @@ def build_currency_exposure_map(
             bucket["gross"] += abs(amount)
         position_rows.append(
             {
+                "portfolio_id": position.portfolio_id,
                 "position_id": position.position_id,
                 "instrument_id": position.instrument_id,
                 "venue": position.venue,
@@ -209,6 +218,7 @@ def build_currency_exposure_map(
     return {
         "status": status,
         "as_of": cutoff.isoformat(),
+        "portfolio_id": portfolio_id,
         "portfolio_currency": base_ccy,
         "position_count": len(position_rows),
         "currencies": currencies,
