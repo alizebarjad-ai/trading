@@ -223,7 +223,7 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
                 "INSERT INTO market_data.instruments "
                 "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, contract_size, "
                 "tick_size, lot_step, min_notional, tradable, venue_symbol) "
-                "VALUES (:iid, 'EUR-USD', 'forex', 'forexer', 'EUR', 'USD', 100000, "
+                "VALUES (:iid, 'EUR-USD-EXPOSURE-FIXTURE', 'forex', 'forexer_exposure_fixture', 'EUR', 'USD', 100000, "
                 "0.00001, 0.01, 1000, TRUE, 'EURUSD')"
             ),
             {"iid": str(instrument_id)},
@@ -294,6 +294,7 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
         portfolio_id=portfolio_id,
         bindings=COMPLIANCE,
         as_of=NOW,
+        conversion_venue="forexer_exposure_fixture",
     )
     assert exposure["status"] == "complete"
     assert exposure["portfolio_id"] == str(portfolio_id)
@@ -301,7 +302,7 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
     assert exposure["currencies"]["EUR"]["net_amount"] == "100000"
     assert exposure["currencies"]["EUR"]["converted_net"] == "110000.00"
     assert exposure["currencies"]["USD"]["net_amount"] == "-110000.00"
-    assert exposure["currencies"]["EUR"]["conversion_provenance"]["venue"] == "forexer"
+    assert exposure["currencies"]["EUR"]["conversion_provenance"]["venue"] == "forexer_exposure_fixture"
 
     with pytest.raises(AccessDenied):
         portfolio_currency_exposure(
