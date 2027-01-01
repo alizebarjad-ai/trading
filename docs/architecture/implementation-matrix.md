@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `fbfb919512f2762a8db6b9b354b9e7f65c815dcf`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.1.md`.
+**Snapshot:** main commit `b7a587e6852351a4ef5d75be7a4d3d7dc24c69f8`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.1.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -16,6 +16,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEG
 | Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
 | Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED (PR #35 training resolves explicit venue and stores inactive candidates) | full rolling OOS report, economic gate and controlled promotion/inference evidence |
 | Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED | broader specialist fan-out, explicit abstention and horizon-aware conflict handling |
+| Chief directional probability semantics | `aat_intel/graph/build.py::_vote`, `_technical_regime_context`, `tests/unit/test_analysis_graph.py` | IN_REVIEW (PR pending): only a successful Direction Model with model provenance can produce numeric probabilities; technical/regime are context-only; news contradictions adjust decision confidence separately | CI and merge proof pending; retain strict distinction between calibrated probability and contextual confidence |
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context; official Fed/BLS/BEA/BOJ/ECB/BOE/ONS/Eurostat calendars with point-in-time revisions) | CPI/NFP/GDP/PCE actual-surprise ingestion, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
 | News / sentiment | `agents/news.py`, `sentiment.py`, `aat_news.finbert`, migration 0021 | INTEGRATED (optional local FinBERT inference, explicit sentiment confidence and coverage; deterministic fallback retained) | calibrate confidence against labeled news, improve event impact validation and source freshness/quality |
