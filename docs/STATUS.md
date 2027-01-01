@@ -1,4 +1,4 @@
-> **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.1.md](../GOVERNING_SPECIFICATION_v1.1.md) — نسخه ۱.۱، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
+> **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.2.md](../GOVERNING_SPECIFICATION_v1.2.md) — نسخه ۱.۲، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
 
 # وضعیت تحویل
 
