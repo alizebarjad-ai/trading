@@ -93,12 +93,24 @@ def test_runtime_preserves_missing_adr_as_unavailable_session_context() -> None:
         session_context=session,
     )
 
-    session_results = [item for item in result.family_results if item.family in result.excluded_families or item.family in {
-        "asia_range_breakout", "session_adr", "london_momentum", "new_york_continuation", "session_reversal"
-    }]
+    session_results = [
+        item
+        for item in result.family_results
+        if item.family in result.excluded_families
+        or item.family
+        in {
+            "asia_range_breakout",
+            "session_adr",
+            "london_momentum",
+            "new_york_continuation",
+            "session_reversal",
+        }
+    ]
     assert len(session_results) == 5
     assert all(item.status == "unavailable_context" for item in session_results)
-    assert all("ADR" in (item.reason or "") or "session levels" in (item.reason or "") for item in session_results)
+    assert all(
+        "ADR" in (item.reason or "") or "session levels" in (item.reason or "") for item in session_results
+    )
 
 
 def test_runtime_rejects_source_receipt_after_decision_time() -> None:
@@ -115,7 +127,9 @@ def test_runtime_rejects_source_receipt_after_decision_time() -> None:
     assert "point-in-time" in (result.reason or "")
 
 
-def test_runtime_candidate_identity_is_deterministic_and_non_executable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_runtime_candidate_identity_is_deterministic_and_non_executable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import aat_strategy_runtime.runtime as runtime
 
     bars = _bars()
@@ -173,9 +187,7 @@ class TradingStrategy:
 
 def test_sequence_sandbox_rejects_unsafe_imports() -> None:
     source = "import os\nclass TradingStrategy:\n    pass\n"
-    bars = [
-        {"timestamp": 1.0, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 10.0}
-    ]
+    bars = [{"timestamp": 1.0, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 10.0}]
 
     with pytest.raises(SandboxError, match="import not allowed"):
         run_strategy_sequence(source, {}, bars)
