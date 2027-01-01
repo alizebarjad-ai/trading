@@ -450,3 +450,12 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Session-dependent generator families (Asia range breakout, Session ADR, London momentum, New York continuation and Session reversal) now accept Crypto profiles. Equity remains excluded from these session-dependent families.
 - Regression tests cover UTC day semantics, existing FX rollover compatibility, Crypto candidate output, supported family profiles and non-execution guarantees.
 - PR #140 merged to `main` as `b1564f518f9e6484af4a75a836f5f5d3b203e040`. PR CI run `53190670270` and post-merge `main` CI run `53190842097` both passed all three groups (`checks`, `integration`, `dashboard`). No backtest, research batch, data extraction, DB migration, broker request, order or Vercel deployment was performed.
+
+
+## PR #141 — Strategy family registry and independent Momentum (merged)
+
+- Momentum is now an independent ATR-normalized impulse strategy family with its own parameter schema, threshold-crossing entries, ATR stop/target distances, maximum holding period and momentum-reversal exit. It no longer aliases the EMA-cross Trend Following template.
+- Added deterministic strategy discovery keyed by exact instrument UUID, symbol, venue, asset class and canonical timeframe. Discovery returns each family’s unique template, required context, parameter schema and defaults.
+- Session-dependent families are exposed only for intraday Forex/Gold/Crypto profiles when an explicit `session_context` is available; they are excluded for Equity and daily profiles. Missing context is never inferred.
+- PR #141 merged to `main` as `d2417bb25845eeedc3226a2980477aed3ada8f4e`. PR CI run `53192105757` and post-merge `main` CI run `53192268187` passed all three groups (`checks`, `integration`, `dashboard`). The PR checks passed 716 unit/contract/property/golden tests.
+- No backtest, research batch, training, market-data extraction, database migration, broker request, order or Vercel deployment was performed. Strategy evaluation remains paused.
