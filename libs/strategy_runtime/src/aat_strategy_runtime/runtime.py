@@ -184,6 +184,7 @@ def _parse_aware(value: Any, field: str) -> datetime:
 def _source_refs_valid(source_refs: tuple[dict[str, Any], ...], as_of: datetime) -> bool:
     if not source_refs:
         return False
+    total_rows = 0
     for item in source_refs:
         if not isinstance(item, dict):
             return False
@@ -195,9 +196,13 @@ def _source_refs_valid(source_refs: tuple[dict[str, Any], ...], as_of: datetime)
             received = _parse_aware(item["received_at"], "source.received_at")
         except (TypeError, ValueError):
             return False
+        row_count = item.get("row_count")
+        if type(row_count) is not int or row_count < 1:
+            return False
+        total_rows += row_count
         if first > last or last > as_of or received > as_of:
             return False
-    return True
+    return total_rows > 0
 
 
 def _session_context_valid(
@@ -230,13 +235,20 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
 
     def has_level(session: str, key: str) -> bool:
         section = levels.get(session)
-        return isinstance(section, dict) and isinstance(section.get(key), int | float)
+        value = section.get(key) if isinstance(section, dict) else None
+        return (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+        )
 
     if family == "asia_range_breakout":
         return (
             has_level("asia", "high")
             and has_level("asia", "low")
             and isinstance(context.get("adr"), int | float)
+            and not isinstance(context.get("adr"), bool)
+            and math.isfinite(float(context["adr"]))
             and float(context["adr"]) > 0
             and "london" in active
             and "new_york" not in active
@@ -246,6 +258,8 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
             isinstance(context.get("adr"), int | float)
             and float(context["adr"]) > 0
             and isinstance(context.get("adr_consumed_fraction"), int | float)
+            and not isinstance(context.get("adr_consumed_fraction"), bool)
+            and math.isfinite(float(context["adr_consumed_fraction"]))
             and (
                 ("london" in active and "new_york" not in active and has_level("asia", "high") and has_level("asia", "low"))
                 or ("new_york" in active and has_level("london", "high") and has_level("london", "low"))
@@ -258,6 +272,8 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
             and has_level("london", "high")
             and has_level("london", "low")
             and isinstance(context.get("adr_consumed_fraction"), int | float)
+            and not isinstance(context.get("adr_consumed_fraction"), bool)
+            and math.isfinite(float(context["adr_consumed_fraction"]))
             and "london" in active
             and "new_york" not in active
         )
@@ -266,6 +282,8 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
             has_level("london", "high")
             and has_level("london", "low")
             and isinstance(context.get("adr_consumed_fraction"), int | float)
+            and not isinstance(context.get("adr_consumed_fraction"), bool)
+            and math.isfinite(float(context["adr_consumed_fraction"]))
             and "new_york" in active
             and "london" not in active
         )
@@ -273,13 +291,17 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
         return (
             isinstance(previous, dict)
             and isinstance(previous.get("high"), int | float)
+            and not isinstance(previous.get("high"), bool)
+            and math.isfinite(float(previous["high"]))
             and isinstance(previous.get("low"), int | float)
+            and not isinstance(previous.get("low"), bool)
+            and math.isfinite(float(previous["low"]))
             and "new_york" in active
         )
     return True
 
 
-def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, float]]:
+def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
     result: list[dict[str, float]] = []
     previous_ts: datetime | None = None
     for bar in bars:
@@ -291,15 +313,17 @@ def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, float]]:
             "high": float(bar.high),
             "low": float(bar.low),
             "close": float(bar.close),
-            "volume": float(bar.volume or 0),
+            "volume": float(bar.volume) if bar.volume is not None else None,
         }
-        if any(not math.isfinite(value) for value in values.values()):
+        if any(not math.isfinite(value) for key, value in values.items() if key != "volume") or (
+            values["volume"] is not None and not math.isfinite(values["volume"])
+        ):
             raise ValueError("bar contains a non-finite OHLCV value")
         if (
             min(values["open"], values["close"]) < values["low"]
             or max(values["open"], values["close"]) > values["high"]
             or values["low"] <= 0
-            or values["volume"] < 0
+            or (values["volume"] is not None and values["volume"] < 0)
         ):
             raise ValueError("bar violates OHLCV invariants")
         result.append({**values, "timestamp": ts.timestamp()})
