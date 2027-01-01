@@ -415,35 +415,56 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
         def fetch_for_instrument(
             self, symbol: str, *, start: datetime | None, end: datetime, limit: int
         ) -> list[FeedItem]:
-            return [
-                FeedItem(
-                    source="reuters",
-                    source_url=provider_item_id,
-                    title="EUR/USD rises after ECB decision",
-                    body="Initial headline text.",
-                    published_at=end - timedelta(minutes=5),
-                    trust_score=0.9,
-                    provider_item_id=provider_item_id,
-                    provider_version="2026-12-26T11:55:00Z",
-                    language="en",
-                ),
-                FeedItem(
-                    source="reuters",
-                    source_url=provider_item_id,
-                    title="EUR/USD rises after revised ECB guidance",
-                    body="Updated headline text.",
-                    published_at=end - timedelta(minutes=4),
-                    trust_score=0.9,
-                    provider_item_id=provider_item_id,
-                    provider_version="2026-12-26T11:56:00Z",
-                    language="en",
-                ),
-            ]
+            initial = FeedItem(
+                source="reuters",
+                source_url=provider_item_id,
+                title="EUR/USD rises after ECB decision",
+                body="Initial headline text.",
+                published_at=NOW - timedelta(minutes=5),
+                trust_score=0.9,
+                provider_item_id=provider_item_id,
+                provider_version="2026-12-26T11:55:00Z",
+                language="en",
+            )
+            if end < NOW:
+                return [initial]
+            revised = FeedItem(
+                source="reuters",
+                source_url=provider_item_id,
+                title="EUR/USD rises after revised ECB guidance",
+                body="Updated headline text.",
+                published_at=NOW - timedelta(minutes=4),
+                trust_score=0.9,
+                provider_item_id=provider_item_id,
+                provider_version="2026-12-26T11:56:00Z",
+                language="en",
+            )
+            return [initial, revised]
 
     def empty_get(url: str, params: dict[str, object]) -> tuple[int, str]:
         return 200, rss_xml([])
 
-    result = sync_news(
+    first_received_at = NOW - timedelta(minutes=2)
+    first = sync_news(
+        engine,
+        symbols=["EUR-USD"],
+        now=first_received_at,
+        get=empty_get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert first.inserted == 1
+    assert first.analyzed == 1
+
+    # A decision made before the provider revision must continue to see the old version.
+    before_revision = DataGateway(engine).get_news(
+        as_of=first_received_at + timedelta(seconds=1)
+    )
+    assert len(before_revision) == 1
+    assert before_revision[0].provider_version == "2026-12-26T11:55:00Z"
+    assert before_revision[0].title == "EUR/USD rises after ECB decision"
+
+    revised = sync_news(
         engine,
         symbols=["EUR-USD"],
         now=NOW,
@@ -451,8 +472,9 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
         providers=[FakeProvider()],
         throttle_s=0,
     )
-    assert result.inserted == 2
-    assert result.analyzed == 1
+    assert revised.inserted == 1
+    assert revised.analyzed == 1
+
     with engine.connect() as conn:
         versions = conn.execute(
             text(
@@ -465,11 +487,12 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     assert len(versions) == 2
     assert versions[0][3] == versions[1][0]
     assert versions[1][3] is None
+
+    # After the revision arrives, only the replacement version is visible.
     visible = DataGateway(engine).get_news(as_of=NOW)
     assert len(visible) == 1
     assert visible[0].provider_version == "2026-12-26T11:56:00Z"
     assert visible[0].title == "EUR/USD rises after revised ECB guidance"
-
 
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
     import aat_news.sync as sync_mod
