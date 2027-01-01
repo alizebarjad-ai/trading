@@ -37,6 +37,13 @@ class DerivativesAgent:
                 ctx=ctx,
                 reason="derivatives context is currently supported only for identified crypto instruments",
             )
+        if (ctx.venue or "").strip().casefold() not in {"bybit", "bybit_spot"}:
+            return degraded_message(
+                agent=AgentName.DERIVATIVES,
+                version=AGENT_VERSION,
+                ctx=ctx,
+                reason="Bybit derivatives context requires a Bybit spot analysis venue",
+            )
 
         candidates = [
             item
