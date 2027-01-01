@@ -421,3 +421,8 @@ class BloombergNewsProvider:
             )
         items.sort(key=lambda item: item.published_at, reverse=True)
         return items[:limit]
+
+    def close(self) -> None:
+        close = getattr(self.client, "close", None)
+        if callable(close):
+            close()
