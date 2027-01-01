@@ -36,6 +36,7 @@ the strategy, risk-kernel or execution controls.
   publication timestamp is conservatively estimated as Saturday 00:00 UTC.
   The actual local ingestion timestamp is retained separately, so historical
   backfills fetched today cannot leak into historical backtests.
+- **Economic release result contract**: `macro_release_result` snapshots carry an immutable event key, reference period, actual, consensus, previous, revised previous, explicit unit, publication/receipt timestamps and source lineage. The Macro Agent selects the latest revision visible at `as_of` and exposes raw `actual - consensus` surprise with an above/below/in-line label. This is a storage/analysis contract only; no actual/consensus provider adapter is claimed connected by this change.
 - **Official economic calendars**: the Federal Reserve FOMC calendar, BLS annual
   release schedule (CPI, Employment Situation/NFP, PPI, JOLTS and related releases),
   BEA schedule (GDP estimates and Personal Income and Outlays/PCE), Eurostat euro-indicator calendar (HICP flash/final inflation, GDP, unemployment, producer prices, industrial production and retail trade), and BOJ meeting,
@@ -101,7 +102,7 @@ journalctl -u aat-market-macro-sync.service -n 100 --no-pager
 
 ## Explicit limitations / next integrations
 
-- Official US, Japan, ECB, BOE, ONS and Eurostat calendars are connected. The Eurostat parser retains dataset codes and reference periods; all-day entries are not assigned invented release minutes. Actual-value and market-consensus surprise ingestion remains a separate integration.
+- Official US, Japan, ECB, BOE, ONS and Eurostat calendars are connected. The Eurostat parser retains dataset codes and reference periods; all-day entries are not assigned invented release minutes. Actual-value and market-consensus source ingestion remains a separate integration; the downstream point-in-time result contract and surprise calculation are implemented, but no provider is marked connected.
 - The UK and Japan series are short-term rate proxies, not official policy-rate
   target series. They must be labeled as proxies in every report.
 - News coverage uses Google News RSS queries; source-quality scoring and
