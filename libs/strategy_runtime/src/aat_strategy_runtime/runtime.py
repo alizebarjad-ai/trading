@@ -368,26 +368,26 @@ def evaluate_strategy_runtime(
     """
     cutoff = _utc(as_of, "as_of")
     if profile.asset_class not in {"forex", "gold", "crypto"}:
-        return blocked_strategy_runtime(profile, as_of=cutoff, "asset class is outside the current FX/Gold/Crypto scope")
+        return blocked_strategy_runtime(profile, as_of=cutoff, reason="asset class is outside the current FX/Gold/Crypto scope")
     if type(max_history_bars) is not int or max_history_bars < 100:
         raise ValueError("max_history_bars must be an integer >= 100")
     visible = tuple(bar for bar in bars if _utc(bar.ts, "bar.ts") <= cutoff)
     if not visible:
-        return _blocked(profile, cutoff, "no closed bars are visible at the decision timestamp")
+        return blocked_strategy_runtime(profile, as_of=cutoff, reason="no closed bars are visible at the decision timestamp")
     if len(visible) > max_history_bars:
         visible = visible[-max_history_bars:]
     payload = _bar_payload(visible)
     data_ts = _utc(visible[-1].ts, "bar.ts")
     refs = tuple(dict(item) for item in source_refs)
     if not _source_refs_valid(refs, cutoff):
-        return _blocked(profile, cutoff, "source/ingest/timestamp provenance is missing or not point-in-time eligible")
+        return blocked_strategy_runtime(profile, as_of=cutoff, reason="source/ingest/timestamp provenance is missing or not point-in-time eligible")
     if not _session_context_valid(session_context, as_of=cutoff, data_ts=data_ts):
         session_context = None
     available_contexts = ("session_context",) if session_context is not None else ()
     descriptors = discover_strategy_families(profile, available_contexts=available_contexts)
     excluded = tuple(sorted(SESSION_CONTEXT_FAMILIES - {item.family for item in descriptors}))
     if not descriptors:
-        return _blocked(profile, cutoff, "no compatible strategy families were discovered")
+        return blocked_strategy_runtime(profile, as_of=cutoff, reason="no compatible strategy families were discovered")
     snapshot_hash = _snapshot_hash(profile, as_of=cutoff, bars=visible, source_refs=refs)
 
     candidates: list[StrategyRuntimeCandidate] = []
