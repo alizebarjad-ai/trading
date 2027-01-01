@@ -18,6 +18,7 @@ from aat_fred.calendar import (
     parse_ecb_calendar,
     parse_eurostat_calendar,
     parse_fomc_calendar,
+    parse_japan_cpi_calendar,
     parse_ons_calendar,
     sync_official_calendars,
 )
@@ -530,3 +531,21 @@ def test_official_calendar_sync_fails_when_every_source_is_unavailable() -> None
         sync_official_calendars(
             object(), get=unavailable, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,)
         )
+
+
+def test_japan_cpi_calendar_parses_national_and_tokyo_dates_across_year_boundary() -> None:
+    html = """<table>
+<tr><th colspan="2">Japan</th><th colspan="2">Ku-area of Tokyo (preliminary)</th><th>Remarks</th></tr>
+<tr><th>Survey month</th><th>Date of release</th><th>Survey month</th><th>Date of release</th><th>Remarks</th></tr>
+<tr><td>November, 2026</td><td>December 18, 2026</td><td>December, 2026</td><td>December 25, 2026</td><td></td></tr>
+<tr><td>December</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr>
+<tr><td>January, 2027</td><td>February 19</td><td>February</td><td>February 26</td><td></td></tr>
+</table>"""
+    events = parse_japan_cpi_calendar(html)
+    national = [event for event in events if event["event_code"] == "JP_CPI"]
+    tokyo = [event for event in events if event["event_code"] == "JP_TOKYO_CPI_PRELIMINARY"]
+    assert [event["date"] for event in national] == ["2026-12-18", "2027-01-22", "2027-02-19"]
+    assert [event["date"] for event in tokyo] == ["2026-12-25", "2027-01-29", "2027-02-26"]
+    assert all(event["scheduled_at"] is None for event in events)
+    assert all(event["time_precision"] == "date" for event in events)
+    assert all(event["currency"] == "JPY" for event in events)
