@@ -457,9 +457,7 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     assert first.analyzed == 1
 
     # A decision made before the provider revision must continue to see the old version.
-    before_revision = DataGateway(engine).get_news(
-        as_of=first_received_at + timedelta(seconds=1)
-    )
+    before_revision = DataGateway(engine).get_news(as_of=first_received_at + timedelta(seconds=1))
     assert len(before_revision) == 1
     assert before_revision[0].provider_version == "2026-12-26T11:55:00Z"
     assert before_revision[0].title == "EUR/USD rises after ECB decision"
