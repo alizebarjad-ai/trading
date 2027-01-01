@@ -33,7 +33,8 @@ from langgraph.graph import END, START, StateGraph
 
 from aat_intel.agents.base import AgentCallable, AgentContext
 
-CHIEF_AGENT_VERSION = "0.3.0"
+CHIEF_AGENT_VERSION = "0.4.0"
+
 
 def _merge_messages(
     left: dict[str, AgentMessage] | None, right: dict[str, AgentMessage] | None
