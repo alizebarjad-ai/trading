@@ -72,6 +72,28 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
     return generate_strategy_code(spec), params, spec.template
 
 
+@pytest.mark.parametrize(
+    "family",
+    ["asia_range_breakout", "session_adr", "london_momentum", "new_york_continuation", "session_reversal"],
+)
+def test_session_strategy_families_support_crypto_with_explicit_session_context(family: str) -> None:
+    spec = spec_from_family(f"crypto_{family}", family, "crypto")
+    assert spec.asset_class == "crypto"
+    assert spec.family == family
+    assert spec.template == family
+    manifest = __import__("aat_strategy_lab.generator", fromlist=["manifest_for"]).manifest_for(spec)
+    assert manifest["asset_class"] == "crypto"
+
+
+@pytest.mark.parametrize(
+    "family",
+    ["asia_range_breakout", "session_adr", "london_momentum", "new_york_continuation", "session_reversal"],
+)
+def test_session_strategy_families_reject_equity_without_session_profile(family: str) -> None:
+    with pytest.raises(ValueError, match="requires session context"):
+        spec_from_family(f"equity_{family}", family, "equity")
+
+
 def test_adx_trend_family_generates_causal_directional_signals() -> None:
     spec = spec_from_family("adx_trend_test", "adx_trend", "forex")
     assert spec.template == "adx_trend"
