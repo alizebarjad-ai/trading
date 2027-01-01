@@ -49,6 +49,8 @@ def _utc(value: datetime) -> datetime:
 
 def trading_day(ts: datetime, *, timezone: str, rollover_hour: int) -> date:
     """Return a venue-appropriate trading day; rollover_hour=0 means UTC/local midnight."""
+    if not 0 <= rollover_hour <= 23:
+        raise ValueError("trading-day rollover hour must be between 0 and 23")
     local = _utc(ts).astimezone(ZoneInfo(timezone))
     if rollover_hour > 0 and local.time() >= time(rollover_hour, 0):
         return (local + timedelta(days=1)).date()
