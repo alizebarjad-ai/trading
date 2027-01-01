@@ -1,6 +1,6 @@
 """Persist point-in-time derivatives and order-book observations.
 
-Revision ID: 0032_derivatives_market_observations
+Revision ID: 0032_derivatives_market
 Revises: 0031_news_provider_provenance
 """
 
