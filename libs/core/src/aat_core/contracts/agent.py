@@ -129,7 +129,9 @@ class CorrelationPayload(Contract):
             bool(self.instrument_venues),
         )
         if any(metadata_present) and not all(metadata_present):
-            raise ValueError("instrument_ids, instrument_symbols and instrument_venues must be supplied together")
+            raise ValueError(
+                "instrument_ids, instrument_symbols and instrument_venues must be supplied together"
+            )
         for pair in self.top_pairs:
             if pair.a not in self.instruments or pair.b not in self.instruments:
                 raise ValueError("top_pairs must reference canonical instrument keys")
