@@ -178,27 +178,29 @@ def parse_fomc_calendar(html: str) -> list[dict[str, Any]]:
             if month is None:
                 continue
             try:
-                day = date(year, month, int(match.group(3) or match.group(2)))
+                meeting_start = date(year, month, int(match.group(2)))
+                meeting_end = date(year, month, int(match.group(3) or match.group(2)))
             except ValueError:
                 continue
-            events.append(
-                _base_event(
-                    source="fed",
-                    source_url=FOMC_URL,
-                    event_key=f"fed:fomc:{year}-{month:02d}",
-                    event_code="US_FOMC",
-                    name="FOMC meeting",
-                    day=day,
-                    impact="high",
-                    country="US",
-                    currency="USD",
-                    category="monetary_policy",
-                    timezone="America/New_York",
-                    time_precision="date",
-                    reference_period=f"{year}-{month:02d}",
-                    related_indicators=["federal_funds_rate", "policy_statement", "dot_plot"],
-                )
+            event = _base_event(
+                source="fed",
+                source_url=FOMC_URL,
+                event_key=f"fed:fomc:{year}-{month:02d}",
+                event_code="US_FOMC",
+                name="FOMC meeting",
+                day=meeting_end,
+                impact="high",
+                country="US",
+                currency="USD",
+                category="monetary_policy",
+                timezone="America/New_York",
+                time_precision="date",
+                reference_period=f"{year}-{month:02d}",
+                related_indicators=["federal_funds_rate", "policy_statement", "dot_plot"],
             )
+            event["meeting_start_date"] = meeting_start.isoformat()
+            event["meeting_end_date"] = meeting_end.isoformat()
+            events.append(event)
     unique = {event["event_key"]: event for event in events}
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
