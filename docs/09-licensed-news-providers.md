@@ -17,8 +17,9 @@ The normalizer reads the documented headline fields:
 - `sourceCode`
 - `versionCreated` (fallback: `firstCreated`)
 
-A source code containing `NS:RTRS` is recorded as Reuters. The story ID is
-retained as a URI in `source_url`; it is not treated as a public HTTP URL.
+A source code containing `NS:RTRS` is recorded as Reuters. The story ID is retained in `provider_item_id` and as a URI in `source_url`;
+it is not treated as a public HTTP URL. Provider version, language, content
+type and safe metadata are persisted separately.
 The Access-layer request is capped at 100 headlines per symbol/query. The
 Access-layer method does not expose cursor pagination; deeper retrieval must
 use the documented Content-layer pagination interface in a later extension.
