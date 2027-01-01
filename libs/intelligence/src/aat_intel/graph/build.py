@@ -330,6 +330,31 @@ def _chief_message(
             "dispersion": sentiment.payload.get("dispersion"),
             "anomaly": sentiment.payload.get("anomaly"),
         }
+    derivatives = results.get(AgentName.DERIVATIVES.value)
+    if derivatives is not None and derivatives.status is AgentStatus.OK:
+        payload["derivatives"] = {
+            "venue": derivatives.payload.get("venue"),
+            "category": derivatives.payload.get("category"),
+            "funding_rate": derivatives.payload.get("funding_rate"),
+            "open_interest": derivatives.payload.get("open_interest"),
+            "open_interest_change_pct": derivatives.payload.get("open_interest_change_pct"),
+            "open_interest_change_window_hours": derivatives.payload.get(
+                "open_interest_change_window_hours"
+            ),
+            "long_short_account_ratio": derivatives.payload.get("long_short_account_ratio"),
+            "orderbook_size_imbalance": derivatives.payload.get("orderbook_size_imbalance"),
+            "orderbook_notional_imbalance": derivatives.payload.get("orderbook_notional_imbalance"),
+            "orderbook_spread_bps": derivatives.payload.get("orderbook_spread_bps"),
+            "taker_buy_volume": derivatives.payload.get("taker_buy_volume"),
+            "taker_sell_volume": derivatives.payload.get("taker_sell_volume"),
+            "taker_net_volume": derivatives.payload.get("taker_net_volume"),
+            "liquidation_buy_order_size": derivatives.payload.get("liquidation_buy_order_size"),
+            "liquidation_sell_order_size": derivatives.payload.get("liquidation_sell_order_size"),
+            "coverage": derivatives.payload.get("coverage", {}),
+            "latest_observed_at": derivatives.payload.get("latest_observed_at"),
+            "advisory_only": True,
+            "directional_vote_input": False,
+        }
     status = (
         AgentStatus.FAILED
         if failed
@@ -432,8 +457,10 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     """Phase 2 wired agents.
 
     technical, regime (HMM), direction model (LightGBM) and macro (FRED) run for
-    every asset class; fundamental (SEC) is added for equities only (docs/04 §4).
+    every asset class; fundamental (SEC) is added for equities and derivatives
+    context (Bybit linear) for crypto only (docs/04 §4).
     """
+    from aat_intel.agents.derivatives import DerivativesAgent
     from aat_intel.agents.direction import DirectionModelAgent
     from aat_intel.agents.event_risk import EventRiskAgent
     from aat_intel.agents.fundamental import FundamentalAgent
@@ -458,6 +485,8 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     ]
     if asset_class == "equity":
         agents.append(FundamentalAgent())
+    if asset_class == "crypto":
+        agents.append(DerivativesAgent())
     return agents
 
 
