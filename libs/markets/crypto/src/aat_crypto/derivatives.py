@@ -256,8 +256,6 @@ def parse_funding_history(payload: Mapping[str, Any]) -> list[DerivativeObservat
     return observations
 
 
-
-
 def fetch_recent_trades(
     symbol: str,
     *,
