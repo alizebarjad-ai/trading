@@ -73,7 +73,8 @@ def compute_event_impact(
                     "a.event_class, a.sentiment, a.instruments "
                     "FROM intel.news_analysis a JOIN intel.news_items n ON n.news_id = a.news_id "
                     "WHERE cardinality(a.instruments) > 0 AND n.published_at <= :as_of "
-                    "AND n.received_at <= :as_of AND a.created_at <= :as_of ORDER BY n.published_at"
+                    "AND n.received_at <= :as_of AND n.superseded_by_news_id IS NULL "
+                    "AND a.created_at <= :as_of ORDER BY n.published_at"
                 ),
                 {"as_of": now_utc},
             )

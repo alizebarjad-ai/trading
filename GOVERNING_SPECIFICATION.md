@@ -1,15 +1,15 @@
-> **CURRENT GOVERNING SPECIFICATION — VERSION 1.1**
+> **CURRENT GOVERNING SPECIFICATION — VERSION 1.2**
 >
-> The authoritative and latest AAT development instructions are now maintained in [GOVERNING_SPECIFICATION_v1.1.md](GOVERNING_SPECIFICATION_v1.1.md).
+> The authoritative and latest AAT development instructions are maintained in [GOVERNING_SPECIFICATION_v1.2.md](GOVERNING_SPECIFICATION_v1.2.md).
 >
 > - Status: **CURRENT / AUTHORITATIVE**
-> - Version: **1.1**
+> - Version: **1.2**
 > - Effective date: **2027-01-01**
-> - Baseline main commit: `4306ba51b3f896554bc014b3e8989848622852c9`
+> - Baseline main commit: `8eb217206161f12198bbfe38ff1e3fb35af93e50`
 >
-> Version 1.1 supersedes version 1.0 for all future development, implementation, testing, phase ordering and acceptance gates. Version 1.0 is retained below as historical source material and must not be used as the current execution plan where it conflicts with version 1.1.
+> Version 1.2 supersedes version 1.1 for all future development, implementation, testing, phase ordering, deployment control and acceptance gates. Version 1.1 and version 1.0 are retained as historical source material and must not be used where they conflict with version 1.2.
 >
-> **Important current user constraints:** no new market-data extraction until all non-backtest coding is complete; use existing locally stored Forexer and other market data without requiring Neon capacity; Bloomberg, Reuters/LSEG and other professional news sources are in scope subject to actual access and licensing; backtests/research remain deferred until the non-backtest phases pass their exit gates; Vercel deployments are strictly prohibited while dashboard work is inactive, including preview/test/repeated deployments and deployments for backend, API, library, data, migration, test or documentation changes; preserve deployment quota; ordinary engineering work proceeds continuously without repeated approval requests; Live trading always requires explicit human authorization.
+> **Critical current constraints:** no new market/news/broker data extraction until non-backtest coding is complete; use existing local Forexer and market data without requiring new Neon capacity; Bloomberg and Reuters/LSEG adapters are in scope subject to actual account entitlements and retention rights; backtests/research remain deferred; no Vercel deployment while dashboard development is inactive, including preview/test/backend/API/library/data/migration/documentation deployments; preserve Vercel quota; ordinary coding, testing and PR work proceeds without repeated user approval; Live orders always require explicit human authorization.
 >
 > ---
 >

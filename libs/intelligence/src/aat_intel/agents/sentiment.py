@@ -17,8 +17,8 @@ from aat_core.contracts.agent import AgentMessage, EvidenceRef, SentimentPayload
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.0.0"
-MODEL_REF = "sentiment_lexicon:v1"
+AGENT_VERSION = "1.1.0"
+MODEL_REF = "sentiment_lexicon:v1.1"
 WINDOW_DAYS = 7
 ANOMALY_SCORE = 0.5
 ANOMALY_DISPERSION = 0.6
@@ -63,7 +63,20 @@ class SentimentAgent:
         dispersion = math.sqrt(max(0.0, variance))
         score = round(max(-1.0, min(1.0, score)), 4)
         dispersion = round(dispersion, 4)
-        sources = sorted({r.source for r in scored})
+        sources = sorted(
+            {
+                source
+                for record in scored
+                for source in [
+                    record.source,
+                    *[
+                        str(observation["source"])
+                        for observation in record.provider_metadata.get("provider_observations", [])
+                        if isinstance(observation, dict) and observation.get("source")
+                    ],
+                ]
+            }
+        )
         anomaly = abs(score) >= ANOMALY_SCORE or dispersion >= ANOMALY_DISPERSION
         coverage = min(1.0, len(scored) / 10.0)
         confidence = round(0.2 + 0.6 * coverage, 4)
@@ -83,7 +96,15 @@ class SentimentAgent:
                 kind="news",
                 ref=r.news_id,
                 published_at=r.published_at,
-                note=r.source[:200],
+                note=(
+                    r.source
+                    + "; "
+                    + ", ".join(
+                        str(observation.get("provider_item_id"))
+                        for observation in r.provider_metadata.get("provider_observations", [])
+                        if isinstance(observation, dict) and observation.get("provider_item_id")
+                    )
+                )[:200],
             )
             for r in scored[:10]
         ]

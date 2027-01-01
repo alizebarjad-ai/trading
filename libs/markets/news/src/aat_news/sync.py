@@ -1,4 +1,4 @@
-"""News pipeline sync: fetch RSS -> dedupe -> store -> analyze -> contradictions.
+"""News pipeline sync: fetch public and licensed providers -> dedupe -> store -> analyze.
 
 De-duplication (docs/04 §6):
   1. exact: `content_hash = sha256(normalized title + '\\n' + normalized body)`
@@ -6,17 +6,20 @@ De-duplication (docs/04 §6):
   2. near-duplicate: 64-bit SimHash of token bigrams; an item is skipped when its
      Hamming distance to an item received in the last 24 hours is <= 3.
 
-Raw RSS bodies are stored in `market_data.raw_payloads` under a `news:<feed>`
-ingest run. All rows carry `published_at` and `received_at` (look-ahead filter).
+Public RSS bodies are stored in `market_data.raw_payloads`. Licensed provider
+responses are normalized to permitted metadata and are not copied as raw payloads.
+All rows carry `published_at` and `received_at` (look-ahead filter).
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import itertools
+import json
 import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -33,6 +36,7 @@ from aat_news.analysis import (
     untrusted_block,
     validate_llm_fields,
 )
+from aat_news.providers import NewsProvider
 from aat_news.rss import (
     TRUST,
     FeedItem,
@@ -70,6 +74,24 @@ def seed_hash(text_value: str) -> str:
     return content_hash(f"{normalize(text_value)}")
 
 
+def _provider_metadata(item: FeedItem, existing: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    metadata = dict(existing or {})
+    metadata.update(item.provider_metadata)
+    if item.provider_item_id:
+        observations = list(metadata.get("provider_observations", []))
+        observation = {
+            "source": item.source,
+            "provider_item_id": item.provider_item_id,
+            "provider_version": item.provider_version,
+            "source_url": item.source_url,
+            "trust_score": item.trust_score,
+        }
+        if observation not in observations:
+            observations.append(observation)
+        metadata["provider_observations"] = observations
+    return metadata
+
+
 def simhash(text_value: str) -> int:
     tokens = normalize(text_value).split()
     bigrams = [f"{a} {b}" for a, b in itertools.pairwise(tokens)] or tokens
@@ -103,7 +125,8 @@ def _recent_simhashes(engine: Engine, now: datetime) -> list[int]:
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT title, body FROM intel.news_items WHERE received_at >= :since AND published_at <= :now"
+                "SELECT title, body FROM intel.news_items WHERE received_at >= :since AND published_at <= :now "
+                "AND superseded_by_news_id IS NULL"
             ),
             {"since": since, "now": now},
         ).all()
@@ -158,27 +181,134 @@ def _insert_items(
                 },
             )
         for item in items:
+            previous_provider = None
+            if item.provider_item_id:
+                previous_provider = (
+                    conn.execute(
+                        text(
+                            "SELECT news_id, title, body, provider_metadata FROM intel.news_items "
+                            "WHERE superseded_by_news_id IS NULL AND ("
+                            "(source = :source AND provider_item_id = :provider_item_id) "
+                            "OR provider_metadata @> CAST(:provider_lookup AS jsonb)) "
+                            "ORDER BY received_at DESC LIMIT 1"
+                        ),
+                        {
+                            "source": item.source,
+                            "provider_item_id": item.provider_item_id,
+                            "provider_lookup": json.dumps(
+                                {
+                                    "provider_observations": [
+                                        {
+                                            "source": item.source,
+                                            "provider_item_id": item.provider_item_id,
+                                        }
+                                    ]
+                                },
+                                sort_keys=True,
+                            ),
+                        },
+                    )
+                    .mappings()
+                    .first()
+                )
             chash = seed_hash(f"{item.title}\n{item.body}")
-            duplicate = conn.execute(
-                text("SELECT 1 FROM intel.news_items WHERE content_hash = :h"), {"h": chash}
-            ).scalar()
+            duplicate = (
+                conn.execute(
+                    text(
+                        "SELECT news_id, source, source_url, trust_score, provider_item_id, "
+                        "provider_version, language, content_type, provider_metadata "
+                        "FROM intel.news_items WHERE content_hash = :h"
+                    ),
+                    {"h": chash},
+                )
+                .mappings()
+                .one_or_none()
+            )
             if duplicate is not None:
                 exact_dup += 1
+                if item.provider_item_id or item.trust_score > float(duplicate["trust_score"]):
+                    current_metadata = dict(duplicate["provider_metadata"] or {})
+                    incoming_metadata = _provider_metadata(item)
+                    observations = list(current_metadata.get("provider_observations", []))
+                    for observation in incoming_metadata.get("provider_observations", []):
+                        if observation not in observations:
+                            observations.append(observation)
+                    merged_metadata = {
+                        **current_metadata,
+                        **{k: v for k, v in incoming_metadata.items() if k != "provider_observations"},
+                    }
+                    if observations:
+                        merged_metadata["provider_observations"] = observations
+                    higher_trust = item.trust_score > float(duplicate["trust_score"])
+                    replace_provider = bool(
+                        item.provider_item_id
+                        and (
+                            higher_trust
+                            or not duplicate["provider_item_id"]
+                            or item.provider_item_id == duplicate["provider_item_id"]
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "UPDATE intel.news_items SET "
+                            "source = :source, source_url = :url, trust_score = :trust, "
+                            "provider_item_id = COALESCE(:provider_item_id, provider_item_id), "
+                            "provider_version = COALESCE(:provider_version, provider_version), "
+                            "language = COALESCE(:language, language), "
+                            "content_type = :content_type, provider_metadata = CAST(:metadata AS jsonb) "
+                            "WHERE news_id = :id"
+                        ),
+                        {
+                            "source": item.source if higher_trust else duplicate["source"],
+                            "url": item.source_url if higher_trust else duplicate["source_url"],
+                            "trust": max(item.trust_score, float(duplicate["trust_score"])),
+                            "provider_item_id": item.provider_item_id if replace_provider else None,
+                            "provider_version": item.provider_version if replace_provider else None,
+                            "language": item.language or duplicate["language"],
+                            "content_type": item.content_type
+                            if higher_trust or not duplicate["provider_item_id"]
+                            else duplicate["content_type"],
+                            "metadata": json.dumps(merged_metadata, sort_keys=True),
+                            "id": duplicate["news_id"],
+                        },
+                    )
+                if previous_provider is not None and str(previous_provider["news_id"]) != str(
+                    duplicate["news_id"]
+                ):
+                    conn.execute(
+                        text(
+                            "UPDATE intel.news_items SET superseded_by_news_id = :new_id "
+                            "WHERE news_id = :previous_id AND superseded_by_news_id IS NULL"
+                        ),
+                        {
+                            "new_id": duplicate["news_id"],
+                            "previous_id": previous_provider["news_id"],
+                        },
+                    )
+                    previous_hash = simhash(f"{previous_provider['title']} {previous_provider['body'] or ''}")
+                    with contextlib.suppress(ValueError):
+                        simhashes.remove(previous_hash)
                 continue
             sh = simhash(f"{item.title} {item.body}")
-            if any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
+            if previous_provider is not None:
+                previous_hash = simhash(f"{previous_provider['title']} {previous_provider['body'] or ''}")
+                with contextlib.suppress(ValueError):
+                    simhashes.remove(previous_hash)
+            elif any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
                 near_dup += 1
                 continue
+            news_id = str(uuid4())
             res = conn.execute(
                 text(
                     "INSERT INTO intel.news_items "
                     "(news_id, source, source_url, title, body, published_at, received_at, content_hash, "
-                    "language, trust_score) "
-                    "VALUES (:id, :source, :url, :title, :body, :pub, :recv, :hash, 'en', :trust) "
+                    "language, trust_score, provider_item_id, provider_version, content_type, provider_metadata) "
+                    "VALUES (:id, :source, :url, :title, :body, :pub, :recv, :hash, :language, :trust, "
+                    ":provider_item_id, :provider_version, :content_type, CAST(:provider_metadata AS jsonb)) "
                     "ON CONFLICT (content_hash) DO NOTHING"
                 ),
                 {
-                    "id": str(uuid4()),
+                    "id": news_id,
                     "source": item.source,
                     "url": item.source_url,
                     "title": item.title,
@@ -186,10 +316,31 @@ def _insert_items(
                     "pub": item.published_at,
                     "recv": now,
                     "hash": chash,
+                    "language": item.language,
                     "trust": item.trust_score,
+                    "provider_item_id": item.provider_item_id,
+                    "provider_version": item.provider_version,
+                    "content_type": item.content_type,
+                    "provider_metadata": json.dumps(
+                        _provider_metadata(
+                            item,
+                            dict(previous_provider["provider_metadata"] or {})
+                            if previous_provider is not None
+                            else None,
+                        ),
+                        sort_keys=True,
+                    ),
                 },
             )
             if res.rowcount:
+                if previous_provider is not None:
+                    conn.execute(
+                        text(
+                            "UPDATE intel.news_items SET superseded_by_news_id = :new_id "
+                            "WHERE news_id = :previous_id AND superseded_by_news_id IS NULL"
+                        ),
+                        {"new_id": news_id, "previous_id": previous_provider["news_id"]},
+                    )
                 inserted += 1
                 simhashes.append(sh)
         if raw is not None:
@@ -236,7 +387,7 @@ def analyze_pending(
                 text(
                     "SELECT n.news_id, n.title, n.body, n.trust_score FROM intel.news_items n "
                     "LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
-                    "WHERE a.news_id IS NULL ORDER BY n.published_at"
+                    "WHERE a.news_id IS NULL AND n.superseded_by_news_id IS NULL ORDER BY n.published_at"
                 )
             )
             .mappings()
@@ -304,6 +455,7 @@ def mark_contradictions(engine: Engine) -> int:
                     "SELECT a.news_id, n.published_at, a.instruments, a.sentiment, a.importance "
                     "FROM intel.news_analysis a JOIN intel.news_items n ON n.news_id = a.news_id "
                     "WHERE a.importance >= :min_imp AND abs(a.sentiment) >= :min_sent "
+                    "AND n.superseded_by_news_id IS NULL "
                     "ORDER BY n.published_at"
                 ),
                 {"min_imp": CONTRADICTION_MIN_IMPORTANCE, "min_sent": CONTRADICTION_MIN_SENTIMENT},
@@ -348,8 +500,9 @@ def sync_news(
     llm: Any | None = None,
     finbert: Any | None = None,
     throttle_s: float = 1.0,
+    providers: list[NewsProvider] | None = None,
 ) -> NewsSyncResult:
-    """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
+    """Fetch RSS and opt-in licensed providers, store permitted fields, and analyze."""
     now_utc = to_utc(now or datetime.now(UTC))
     syms = symbols if symbols is not None else _symbols(engine)
     real_http = get is http_get
@@ -399,6 +552,32 @@ def sync_news(
         if real_http and throttle_s > 0:
             time.sleep(throttle_s)
     _fetch("sec_press", lambda: fetch_sec_press(get=get))
+
+    # Licensed providers are opt-in and injected by the caller. Their responses
+    # are stored as normalized headlines only; raw licensed payloads are not
+    # copied into market_data.raw_payloads.
+    for provider in providers or []:
+        configured_queries = getattr(provider, "queries", None)
+        for symbol in syms:
+            if isinstance(configured_queries, Mapping) and symbol not in configured_queries:
+                continue
+            try:
+                items = provider.fetch_for_instrument(
+                    symbol,
+                    start=None,
+                    end=now_utc,
+                    limit=limit,
+                )
+            except Exception as exc:
+                errors.append(f"{provider.name}:{symbol}: {type(exc).__name__}: {exc}")
+                continue
+            feeds += 1
+            fetched += len(items)
+            ins, ex, nr = _insert_items(engine, items, now=now_utc, raw=None)
+            inserted += ins
+            exact += ex
+            near += nr
+
     analyzed = analyze_pending(engine, llm=llm, finbert=finbert)
     return NewsSyncResult(
         feeds=feeds,

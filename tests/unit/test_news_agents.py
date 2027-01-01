@@ -13,6 +13,7 @@ from aat_fred.calendar import parse_fomc_calendar
 from aat_intel.agents.base import AgentContext
 from aat_intel.agents.news import NewsAgent
 from aat_intel.agents.sentiment import SentimentAgent
+from aat_news import cli as news_cli
 from aat_news.analysis import (
     MODEL_REF,
     analyze_text,
@@ -21,6 +22,12 @@ from aat_news.analysis import (
     sentiment_score,
     untrusted_block,
     validate_llm_fields,
+)
+from aat_news.providers import (
+    BloombergBLPAPIClient,
+    BloombergNewsProvider,
+    LSEGDataLibraryClient,
+    LSEGNewsProvider,
 )
 from aat_news.rss import clean_text, parse_rss
 from aat_news.sync import hamming, simhash
@@ -41,10 +48,12 @@ def _rec(
     contradictions: list[str] | None = None,
     published_at: datetime | None = None,
     sentiment_confidence: float | None = None,
+    source: str = "test_feed",
+    provider_metadata: dict[str, Any] | None = None,
 ) -> NewsRecord:
     return NewsRecord(
         news_id=str(uuid4()),
-        source="test_feed",
+        source=source,
         source_url=None,
         title=f"{symbol} headline",
         body="body",
@@ -60,6 +69,7 @@ def _rec(
         contradictions=contradictions or [],
         model_ref=MODEL_REF,
         sentiment_confidence=sentiment_confidence,
+        provider_metadata=provider_metadata or {},
     )
 
 
@@ -110,6 +120,271 @@ def _ctx(gateway: Any, *, symbol: str | None = "AAPL", as_of: datetime = AS_OF) 
         asset_class="equity",
         symbol=symbol,
     )
+
+
+class _FakeLSEGClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.story_calls: list[str] = []
+
+    def get_headlines(
+        self, *, query: str, count: int, start: datetime | None, end: datetime
+    ) -> list[dict[str, Any]]:
+        self.calls.append({"query": query, "count": count, "start": start, "end": end})
+        return [
+            {
+                "headline": "Reuters: EUR rises after ECB decision",
+                "storyId": "urn:newsml:reuters.com:20270101:story-1:1",
+                "sourceCode": "NS:RTRS",
+                "versionCreated": end - timedelta(minutes=5),
+            },
+            {
+                "headline": "Future Reuters story",
+                "storyId": "urn:newsml:reuters.com:future:1",
+                "sourceCode": "NS:RTRS",
+                "versionCreated": end + timedelta(minutes=1),
+            },
+        ]
+
+    def get_story(self, story_id: str) -> str:
+        self.story_calls.append(story_id)
+        return "<p>Full Reuters story text.</p>"
+
+
+def test_lseg_provider_normalizes_reuters_headlines_without_fetching_story_text() -> None:
+    client = _FakeLSEGClient()
+    provider = LSEGNewsProvider(
+        client,
+        queries={"EUR-USD": "R:EUR= AND Language:LEN"},
+    )
+    items = provider.fetch_for_instrument(
+        "EUR-USD",
+        start=AS_OF - timedelta(days=1),
+        end=AS_OF,
+        limit=150,
+    )
+    assert len(items) == 1
+    assert items[0].source == "reuters"
+    assert items[0].source_url == "urn:newsml:reuters.com:20270101:story-1:1"
+    assert items[0].title == "Reuters: EUR rises after ECB decision"
+    assert items[0].body == ""
+    assert items[0].trust_score == 0.9
+    assert items[0].provider_item_id == "urn:newsml:reuters.com:20270101:story-1:1"
+    assert items[0].provider_version is not None
+    assert items[0].provider_metadata == {"source_code": "NS:RTRS"}
+    assert client.calls[0]["query"] == "R:EUR= AND Language:LEN"
+    assert client.calls[0]["count"] == 100
+    assert client.story_calls == []
+
+
+def test_lseg_story_storage_requires_explicit_authorization() -> None:
+    import pytest
+
+    client = _FakeLSEGClient()
+    with pytest.raises(ValueError, match="license/retention authorization"):
+        LSEGNewsProvider(
+            client,
+            queries={"EUR-USD": "R:EUR="},
+            include_story_text=True,
+        )
+    provider = LSEGNewsProvider(
+        client,
+        queries={"EUR-USD": "R:EUR="},
+        include_story_text=True,
+        allow_story_text_storage=True,
+    )
+    items = provider.fetch_for_instrument("EUR-USD", start=None, end=AS_OF, limit=10)
+    assert items[0].body == "Full Reuters story text."
+    assert client.story_calls == ["urn:newsml:reuters.com:20270101:story-1:1"]
+
+
+def test_lseg_data_library_client_opens_and_closes_session_once() -> None:
+    from types import SimpleNamespace
+
+    class FakeNews:
+        Format = SimpleNamespace(TEXT="text")
+
+        def __init__(self) -> None:
+            self.story_format: str | None = None
+
+        def get_headlines(self, **kwargs: Any) -> list[dict[str, Any]]:
+            return [{"headline": "Reuters headline", **kwargs}]
+
+        def get_story(self, story_id: str, *, format: str) -> str:
+            self.story_format = format
+            return f"story:{story_id}"
+
+    class FakeLibrary:
+        def __init__(self) -> None:
+            self.news = FakeNews()
+            self.opened = 0
+            self.closed = 0
+
+        def open_session(self) -> None:
+            self.opened += 1
+
+        def close_session(self) -> None:
+            self.closed += 1
+
+    library = FakeLibrary()
+    client = LSEGDataLibraryClient(library=library)
+    headlines = client.get_headlines(query="R:EUR=", count=5, start=None, end=AS_OF)
+    story = client.get_story("story-1")
+    client.close()
+    assert headlines[0]["headline"] == "Reuters headline"
+    assert story == "story:story-1"
+    assert library.news.story_format == "text"
+    assert library.opened == 1
+    assert library.closed == 1
+
+
+def test_bloomberg_blpapi_client_uses_explicit_product_schema_callbacks() -> None:
+    from types import SimpleNamespace
+
+    class FakeEvent:
+        def __init__(self, event_type: int, messages: list[dict[str, Any]]) -> None:
+            self._event_type = event_type
+            self._messages = messages
+
+        def eventType(self) -> int:
+            return self._event_type
+
+        def __iter__(self) -> Any:
+            return iter(self._messages)
+
+    class FakeService:
+        def createRequest(self, request_type: str) -> dict[str, Any]:
+            return {"request_type": request_type}
+
+    class FakeSession:
+        def __init__(self, options: Any) -> None:
+            self.options = options
+            self.stopped = False
+            self.request: dict[str, Any] | None = None
+
+        def start(self) -> bool:
+            return True
+
+        def openService(self, service_name: str) -> bool:
+            return service_name == "//blp/news-entitled"
+
+        def getService(self, service_name: str) -> FakeService:
+            return FakeService()
+
+        def sendRequest(self, request: dict[str, Any]) -> None:
+            self.request = request
+
+        def nextEvent(self, timeout_ms: int) -> FakeEvent:
+            return FakeEvent(2, [{"records": [{"headline": "A", "story_id": "id-1"}]}])
+
+        def stop(self) -> None:
+            self.stopped = True
+
+    class FakeOptions:
+        def __init__(self) -> None:
+            self.host = ""
+            self.port = 0
+
+        def setServerHost(self, host: str) -> None:
+            self.host = host
+
+        def setServerPort(self, port: int) -> None:
+            self.port = port
+
+    session_holder: dict[str, FakeSession] = {}
+
+    def make_session(options: Any) -> FakeSession:
+        session = FakeSession(options)
+        session_holder["session"] = session
+        return session
+
+    fake_blpapi = SimpleNamespace(
+        SessionOptions=FakeOptions,
+        Session=make_session,
+        Event=SimpleNamespace(TIMEOUT=0, RESPONSE=2),
+    )
+
+    def build_request(
+        request: dict[str, Any],
+        *,
+        query: str,
+        start: datetime | None,
+        end: datetime,
+        limit: int,
+    ) -> None:
+        request.update({"query": query, "start": start, "end": end, "limit": limit})
+
+    def parse_message(message: dict[str, Any]) -> list[dict[str, Any]]:
+        return message["records"]
+
+    client = BloombergBLPAPIClient(
+        host="127.0.0.1",
+        port=8194,
+        service_name="//blp/news-entitled",
+        request_type="EntitledNewsSearchRequest",
+        request_builder=build_request,
+        response_parser=parse_message,
+        blpapi_module=fake_blpapi,
+    )
+    records = client.fetch_news(
+        query="AAPL",
+        start=AS_OF - timedelta(days=1),
+        end=AS_OF,
+        limit=10,
+    )
+    assert records == [{"headline": "A", "story_id": "id-1"}]
+    assert session_holder["session"].request == {
+        "request_type": "EntitledNewsSearchRequest",
+        "query": "AAPL",
+        "start": AS_OF - timedelta(days=1),
+        "end": AS_OF,
+        "limit": 10,
+    }
+    client.close()
+    assert session_holder["session"].stopped is True
+
+
+def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body_by_default() -> None:
+    class FakeBloombergClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def fetch_news(
+            self, *, query: str, start: datetime | None, end: datetime, limit: int
+        ) -> list[dict[str, Any]]:
+            self.calls += 1
+            return [
+                {
+                    "headline": "Bloomberg: gold yields move lower",
+                    "story_id": "bbg-story-1",
+                    "published_at": end - timedelta(minutes=2),
+                    "body": "Licensed full story text",
+                }
+            ]
+
+    client = FakeBloombergClient()
+    provider = BloombergNewsProvider(client, queries={"XAU-USD": "GOLD AND Language:EN"})
+    items = provider.fetch_for_instrument("XAU-USD", start=None, end=AS_OF, limit=20)
+    assert client.calls == 1
+    assert len(items) == 1
+    assert items[0].source == "bloomberg"
+    assert items[0].source_url == "bloomberg://bbg-story-1"
+    assert items[0].body == ""
+    assert items[0].trust_score == 0.9
+    assert items[0].provider_item_id == "bbg-story-1"
+    assert provider.fetch_for_instrument("BTC-USD", start=None, end=AS_OF, limit=20) == []
+    assert client.calls == 1
+
+
+def test_licensed_news_providers_are_disabled_by_default(monkeypatch: Any) -> None:
+    for name in (
+        "AAT_LSEG_NEWS_ENABLED",
+        "AAT_BLOOMBERG_NEWS_ENABLED",
+        "AAT_LSEG_NEWS_QUERIES_JSON",
+        "AAT_BLOOMBERG_NEWS_QUERIES_JSON",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    assert news_cli._licensed_providers() == []
 
 
 def test_rss_parse_cleans_text_and_drops_future_items() -> None:
@@ -234,6 +509,32 @@ def test_news_agent_returns_events_with_analog_and_contradictions() -> None:
     assert msg.confidence < 0.5
 
 
+def test_news_agent_exposes_all_provider_sources_and_version_refs() -> None:
+    rec = _rec(
+        source="bloomberg",
+        provider_metadata={
+            "provider_observations": [
+                {
+                    "source": "bloomberg",
+                    "provider_item_id": "bbg-42",
+                    "provider_version": "v2",
+                },
+                {
+                    "source": "reuters",
+                    "provider_item_id": "rtr-42",
+                    "provider_version": "v3",
+                },
+            ]
+        },
+    )
+    message = NewsAgent()(_ctx(FakeGateway([rec])))
+    payload = NewsPayload.model_validate(message.payload)
+    assert payload.events[0].source == "bloomberg + reuters"
+    assert message.evidence[0].note is not None
+    assert "bbg-42@v2" in message.evidence[0].note
+    assert "rtr-42@v3" in message.evidence[0].note
+
+
 def test_news_and_sentiment_agents_degrade_without_news_or_symbol() -> None:
     empty = FakeGateway([])
     assert NewsAgent()(_ctx(empty)).status is AgentStatus.DEGRADED
@@ -267,6 +568,23 @@ def test_sentiment_agent_aggregates_weighted_score_and_flags_anomaly() -> None:
     normal = SentimentPayload.model_validate(SentimentAgent()(_ctx(FakeGateway(mixed))).payload)
     assert abs(normal.score) < 0.1
     assert normal.anomaly is True  # high dispersion
+
+
+def test_sentiment_agent_includes_all_provider_sources() -> None:
+    record = _rec(
+        source="bloomberg",
+        provider_metadata={
+            "provider_observations": [
+                {"source": "bloomberg", "provider_item_id": "bbg-9"},
+                {"source": "reuters", "provider_item_id": "rtr-9"},
+            ]
+        },
+    )
+    message = SentimentAgent()(_ctx(FakeGateway([record])))
+    payload = SentimentPayload.model_validate(message.payload)
+    assert payload.sources == ["bloomberg", "reuters"]
+    assert "bbg-9" in message.evidence[0].note
+    assert "rtr-9" in message.evidence[0].note
 
 
 def test_fomc_calendar_parser_extracts_decision_days() -> None:

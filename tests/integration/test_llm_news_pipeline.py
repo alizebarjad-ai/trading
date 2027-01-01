@@ -11,6 +11,7 @@ import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -33,7 +34,7 @@ from aat_intel.llm_gateway import (
 )
 from aat_intel.news.event_impact import compute_event_impact
 from aat_intel.service import resolve_instrument
-from aat_news.rss import parse_rss
+from aat_news.rss import FeedItem, parse_rss
 from aat_news.sync import analyze_pending, mark_contradictions, sync_news
 from aat_sec.sync import sync_company
 from alembic import command
@@ -75,6 +76,7 @@ def engine() -> Iterator[Engine]:
 def _clean(eng: Engine) -> None:
     with eng.begin() as conn:
         conn.execute(text("DELETE FROM intel.news_analysis"))
+        conn.execute(text("UPDATE intel.news_items SET superseded_by_news_id = NULL"))
         conn.execute(text("DELETE FROM intel.news_items"))
         conn.execute(text("DELETE FROM intel.event_impact_stats"))
         conn.execute(text("DELETE FROM ops.llm_usage"))
@@ -276,6 +278,197 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
             text("SELECT count(*) FROM market_data.raw_payloads WHERE source = 'google_news'")
         ).scalar_one()
     assert raw >= 1
+
+
+def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Engine) -> None:
+    class FakeProvider:
+        name = "bloomberg"
+        queries: ClassVar[dict[str, str]] = {"AAPL": "AAPL"}
+
+        def fetch_for_instrument(
+            self, symbol: str, *, start: datetime | None, end: datetime, limit: int
+        ) -> list[FeedItem]:
+            assert symbol == "AAPL"
+            return [
+                FeedItem(
+                    source="bloomberg",
+                    source_url="bloomberg://fixture-story-1",
+                    title="AAPL earnings outlook improves",
+                    body="",
+                    published_at=end - timedelta(minutes=2),
+                    trust_score=0.9,
+                    provider_item_id="bloomberg-item-1",
+                    provider_version="2026-12-26T11:58:00Z",
+                    language="en",
+                    provider_metadata={"provider": "bloomberg"},
+                )
+            ]
+
+    def empty_get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        return 200, rss_xml([])
+
+    result = sync_news(
+        engine,
+        symbols=["AAPL"],
+        now=NOW,
+        get=empty_get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert result.feeds == 8
+    assert result.inserted == 1
+    with engine.connect() as conn:
+        item = conn.execute(
+            text(
+                "SELECT source, source_url, body, trust_score, provider_item_id, provider_version, "
+                "language, content_type, provider_metadata FROM intel.news_items "
+                "WHERE source = 'bloomberg'"
+            )
+        ).one()
+        raw_count = conn.execute(
+            text("SELECT count(*) FROM market_data.raw_payloads WHERE source = 'bloomberg'")
+        ).scalar_one()
+    assert item[0] == "bloomberg"
+    assert item[1] == "bloomberg://fixture-story-1"
+    assert item[2] == ""
+    assert float(item[3]) == 0.9
+    assert item[4] == "bloomberg-item-1"
+    assert item[5] == "2026-12-26T11:58:00Z"
+    assert item[6] == "en"
+    assert item[7] == "headline"
+    assert item[8]["provider"] == "bloomberg"
+    assert item[8]["provider_observations"][0]["provider_item_id"] == "bloomberg-item-1"
+    gateway_item = DataGateway(engine).get_news(as_of=NOW, symbol="AAPL")[0]
+    assert gateway_item.provider_item_id == "bloomberg-item-1"
+    assert gateway_item.provider_version == "2026-12-26T11:58:00Z"
+    assert gateway_item.provider_metadata["provider"] == "bloomberg"
+    assert raw_count == 0
+
+
+def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engine: Engine) -> None:
+    title = "AAPL earnings outlook improves"
+    body = rss_xml(
+        [
+            {
+                "title": title,
+                "description": "",
+                "pubDate": "Sat, 26 Dec 2026 11:58:00 GMT",
+            }
+        ]
+    )
+
+    class FakeProvider:
+        name = "bloomberg"
+        queries: ClassVar[dict[str, str]] = {"AAPL": "AAPL"}
+
+        def fetch_for_instrument(
+            self, symbol: str, *, start: datetime | None, end: datetime, limit: int
+        ) -> list[FeedItem]:
+            return [
+                FeedItem(
+                    source="bloomberg",
+                    source_url="bloomberg://same-story",
+                    title=title,
+                    body="",
+                    published_at=end - timedelta(minutes=2),
+                    trust_score=0.9,
+                    provider_item_id="bloomberg-same-story",
+                    provider_version="2026-12-26T11:58:00Z",
+                    provider_metadata={"provider": "bloomberg"},
+                )
+            ]
+
+    def get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        return 200, body if "news.google.com" in url else rss_xml([])
+
+    result = sync_news(
+        engine,
+        symbols=["AAPL"],
+        now=NOW,
+        get=get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert result.inserted == 1
+    assert result.duplicates_exact == 1
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT source, source_url, trust_score, provider_item_id, provider_version, provider_metadata FROM intel.news_items"
+            )
+        ).one()
+    assert row[0] == "bloomberg"
+    assert row[1] == "bloomberg://same-story"
+    assert float(row[2]) == 0.9
+    assert row[3] == "bloomberg-same-story"
+    assert row[4] == "2026-12-26T11:58:00Z"
+    assert row[5]["provider_observations"][0]["source"] == "bloomberg"
+
+
+def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: Engine) -> None:
+    provider_item_id = "urn:newsml:reuters.com:20261226:story-42"
+
+    class FakeProvider:
+        name = "reuters"
+        queries: ClassVar[dict[str, str]] = {"EUR-USD": "EUR/USD"}
+
+        def fetch_for_instrument(
+            self, symbol: str, *, start: datetime | None, end: datetime, limit: int
+        ) -> list[FeedItem]:
+            return [
+                FeedItem(
+                    source="reuters",
+                    source_url=provider_item_id,
+                    title="EUR/USD rises after ECB decision",
+                    body="Initial headline text.",
+                    published_at=end - timedelta(minutes=5),
+                    trust_score=0.9,
+                    provider_item_id=provider_item_id,
+                    provider_version="2026-12-26T11:55:00Z",
+                    language="en",
+                ),
+                FeedItem(
+                    source="reuters",
+                    source_url=provider_item_id,
+                    title="EUR/USD rises after revised ECB guidance",
+                    body="Updated headline text.",
+                    published_at=end - timedelta(minutes=4),
+                    trust_score=0.9,
+                    provider_item_id=provider_item_id,
+                    provider_version="2026-12-26T11:56:00Z",
+                    language="en",
+                ),
+            ]
+
+    def empty_get(url: str, params: dict[str, object]) -> tuple[int, str]:
+        return 200, rss_xml([])
+
+    result = sync_news(
+        engine,
+        symbols=["EUR-USD"],
+        now=NOW,
+        get=empty_get,
+        providers=[FakeProvider()],
+        throttle_s=0,
+    )
+    assert result.inserted == 2
+    assert result.analyzed == 1
+    with engine.connect() as conn:
+        versions = conn.execute(
+            text(
+                "SELECT news_id, title, provider_version, superseded_by_news_id "
+                "FROM intel.news_items WHERE provider_item_id = :provider_id "
+                "ORDER BY provider_version"
+            ),
+            {"provider_id": provider_item_id},
+        ).all()
+    assert len(versions) == 2
+    assert versions[0][3] == versions[1][0]
+    assert versions[1][3] is None
+    visible = DataGateway(engine).get_news(as_of=NOW)
+    assert len(visible) == 1
+    assert visible[0].provider_version == "2026-12-26T11:56:00Z"
+    assert visible[0].title == "EUR/USD rises after revised ECB guidance"
 
 
 def test_news_near_duplicate_is_skipped_by_simhash(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:

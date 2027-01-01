@@ -1,4 +1,4 @@
-> **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.1.md](../GOVERNING_SPECIFICATION_v1.1.md) — نسخه ۱.۱، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
+> **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.2.md](../GOVERNING_SPECIFICATION_v1.2.md) — نسخه ۱.۲، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
 
 # وضعیت تحویل
 
@@ -365,9 +365,9 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - No model is trained or activated by this change; OOF labels, walk-forward acceptance and after-cost economic validation remain deferred until the non-backtest prerequisites are complete.
 
 
-## ممیزی تکمیلی — رأی جهت‌دار Chief و کالیبراسیون (در PR)
+## ممیزی تکمیلی — رأی جهت‌دار Chief و کالیبراسیون (ادغام‌شده در PR #125، commit 8eb2172)
 
-ممیزی کد گراف تحلیل یک نقص معنایی را مشخص کرد: نسخه قبلی با lookupهای ثابت برای برچسب‌های Technical و Market Regime، احتمال‌های عددی می‌ساخت و آن‌ها را با خروجی مدل جهت ترکیب می‌کرد. این اعداد خروجی مدل کالیبره‌شده نبودند. اصلاح در شاخه feat/meta-learner-artifact-runtime در حال بازبینی است:
+ممیزی کد گراف تحلیل یک نقص معنایی را مشخص کرد: نسخه قبلی با lookupهای ثابت برای برچسب‌های Technical و Market Regime، احتمال‌های عددی می‌ساخت و آن‌ها را با خروجی مدل جهت ترکیب می‌کرد. این اعداد خروجی مدل کالیبره‌شده نبودند. اصلاح در PR #125 در main ادغام شده است:
 
 - فقط پیام موفق Direction Model دارای model_ref معتبر می‌تواند احتمال جهت‌دار Chief تولید کند.
 - Technical و Regime صرفاً context و conflict قابل توضیح هستند؛ confidence آن‌ها به احتمال تبدیل یا با احتمال مدل مخلوط نمی‌شود.
@@ -375,4 +375,16 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - تضاد خبر، decision_confidence را تعدیل می‌کند، نه احتمال کالیبره‌شده یا probability_confidence را.
 - این اصلاح بک‌تست، استخراج داده، migration، سفارش یا Deployment ایجاد نمی‌کند.
 
-پذیرش نهایی این اصلاح منوط به تست‌های مرتبط، CI و ادغام در main است.
+تست‌های گراف، تست‌های یکپارچه و CI روی PR و main موفق شدند. هیچ دیپلوی Vercel انجام نشد.
+
+
+## ممیزی فاز خبر — Providerهای حرفه‌ای (PR #126، در حال بازبینی)
+
+- Adapter واقعی برای LSEG Data Library Python و Reuters headlines اضافه شده است؛ از Eikon قدیمی استفاده نمی‌شود.
+- Bloomberg از BLPAPI SDK پشتیبانی می‌کند، اما service/request schema باید از محصول و مجوز واقعی حساب تأمین شود؛ کد نام سرویس یا request را حدس نمی‌زند.
+- Providerها در CLI فقط با تنظیمات صریح فعال می‌شوند؛ در حالت پیش‌فرض هیچ اتصال یا دریافت خبری انجام نمی‌شود.
+- migration 0031 شناسه خبر Provider، نسخه، زبان، نوع محتوا، metadata و lineage اصلاحیه‌ها را اضافه می‌کند.
+- خبر تکراری میان منابع، observation هر Provider را حفظ می‌کند و attribution اصلی را به منبع با trust بالاتر می‌دهد.
+- نسخه اصلاح‌شده یک خبر، نسخه قبلی را supersede می‌کند؛ DataGateway و Event Impact فقط نسخه فعال را می‌خوانند.
+- تست‌های واحد و PostgreSQL با داده ساختگی نوشته شده‌اند. هیچ اتصال زنده، استخراج داده، migration روی DB کاربر، سفارش یا دیپلوی انجام نشده است.
+- اتصال عملیاتی Reuters/Bloomberg هنوز تأیید نشده؛ پس از اتمام کدنویسی و با مجوز حساب باید جداگانه تست شود.
