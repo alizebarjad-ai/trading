@@ -454,6 +454,7 @@ def analyze(
         model_store=ModelStore(engine),
         asset_class=resolved_asset_class,
         symbol=symbol,
+        venue=venue,
     )
 
     def _run(g: AnalysisGraph) -> GraphState:
