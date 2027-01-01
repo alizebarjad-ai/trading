@@ -27,6 +27,7 @@ from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_inference import predict_meta_advisory
 from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.registry import ModelStore, load_active_model, load_meta_learner_candidate
+from aat_strategy_runtime import StrategyMarketProfile, StrategyRuntimeBatch, blocked_strategy_runtime, evaluate_strategy_runtime
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
@@ -95,6 +96,7 @@ class RunReport:
     messages: dict[str, AgentMessage]
     latencies: dict[str, int]
     strategy_candidates: StrategyCandidateBatch | None = None
+    strategy_runtime: StrategyRuntimeBatch | None = None
     meta_snapshot: MetaSnapshotReport | None = None
     meta_advisory: MetaAdvisoryReport | None = None
 
@@ -246,6 +248,85 @@ def _instrument_asset_class(engine: Engine, instrument_id: str) -> str | None:
             {"i": instrument_id},
         ).scalar()
     return str(value) if value is not None else None
+
+
+def _strategy_runtime_source_refs(
+    engine: Engine,
+    *,
+    instrument_id: str,
+    timeframe: str,
+    start: datetime,
+    as_of: datetime,
+) -> tuple[dict[str, Any], ...]:
+    """Return exact source/ingest lineage for the bars consumed by the strategy runtime."""
+    with engine.connect() as conn:
+        rows = (
+            conn.execute(
+                text(
+                    """
+                    SELECT source, ingest_run_id, min(ts) AS first_ts, max(ts) AS last_ts,
+                           max(received_at) AS received_at, count(*) AS row_count
+                    FROM market_data.bars
+                    WHERE instrument_id = :instrument_id
+                      AND timeframe = :timeframe
+                      AND ts >= :start AND ts <= :as_of
+                      AND received_at <= :as_of
+                    GROUP BY source, ingest_run_id
+                    ORDER BY source, ingest_run_id
+                    """
+                ),
+                {
+                    "instrument_id": instrument_id,
+                    "timeframe": timeframe,
+                    "start": start,
+                    "as_of": as_of,
+                },
+            )
+            .mappings()
+            .all()
+        )
+    return tuple(
+        {
+            "source": str(row["source"]) if row["source"] is not None else None,
+            "ingest_run_id": str(row["ingest_run_id"]) if row["ingest_run_id"] is not None else None,
+            "first_ts": to_utc(row["first_ts"]),
+            "last_ts": to_utc(row["last_ts"]),
+            "received_at": to_utc(row["received_at"]),
+            "row_count": int(row["row_count"]),
+        }
+        for row in rows
+    )
+
+
+def _persist_strategy_runtime(engine: Engine, report: RunReport, instrument_id: str) -> None:
+    """Persist the immutable analytical runtime result beside its graph run."""
+    batch = report.strategy_runtime
+    if batch is None:
+        return
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO intel.strategy_runtime_runs "
+                "(graph_run_id, instrument_id, timeframe, as_of, runtime_version, status, data_ts, "
+                "data_snapshot_hash, discovered_count, candidate_count, result) "
+                "VALUES (:graph_run_id, :instrument_id, :timeframe, :as_of, :runtime_version, :status, "
+                ":data_ts, :data_snapshot_hash, :discovered_count, :candidate_count, CAST(:result AS jsonb)) "
+                "ON CONFLICT (graph_run_id) DO NOTHING"
+            ),
+            {
+                "graph_run_id": report.graph_run_id,
+                "instrument_id": instrument_id,
+                "timeframe": report.timeframe,
+                "as_of": report.as_of,
+                "runtime_version": batch.runtime_version,
+                "status": batch.status,
+                "data_ts": batch.data_ts,
+                "data_snapshot_hash": batch.data_snapshot_hash,
+                "discovered_count": batch.discovered_count,
+                "candidate_count": len(batch.candidates),
+                "result": json.dumps(batch.as_dict()),
+            },
+        )
 
 
 def _build_meta_snapshot_inputs(
@@ -496,6 +577,57 @@ def analyze(
         timeframe=timeframe,
         as_of=now_utc,
     )
+    runtime_batch: StrategyRuntimeBatch | None = None
+    if resolved_asset_class is not None and resolved_venue is not None:
+        profile = StrategyMarketProfile(
+            instrument_id=instrument_id,
+            symbol=symbol,
+            venue=resolved_venue,
+            asset_class=resolved_asset_class,
+            timeframe=timeframe,
+        )
+        if str(state.get("status", AgentStatus.FAILED.value)) != AgentStatus.OK.value:
+            runtime_batch = blocked_strategy_runtime(
+                profile,
+                as_of=now_utc,
+                reason="analysis graph did not complete successfully",
+            )
+        else:
+            runtime_bars = tuple(
+                gateway.get_bars(
+                    instrument_id=instrument_id,
+                    timeframe=timeframe,
+                    as_of=now_utc,
+                )[-5000:]
+            )
+            if not runtime_bars:
+                runtime_batch = blocked_strategy_runtime(
+                    profile,
+                    as_of=now_utc,
+                    reason="no point-in-time closed bars are available for strategy runtime",
+                )
+            else:
+                source_refs = _strategy_runtime_source_refs(
+                    engine,
+                    instrument_id=instrument_id,
+                    timeframe=timeframe,
+                    start=runtime_bars[0].ts,
+                    as_of=now_utc,
+                )
+                session_message = messages.get(AgentName.SESSION.value)
+                session_context = (
+                    session_message.payload
+                    if session_message is not None and session_message.status is AgentStatus.OK
+                    else None
+                )
+                runtime_batch = evaluate_strategy_runtime(
+                    profile,
+                    runtime_bars,
+                    as_of=now_utc,
+                    source_refs=source_refs,
+                    session_context=session_context,
+                )
+
     report = RunReport(
         graph_run_id=str(run_id),
         symbol=symbol,
@@ -508,6 +640,7 @@ def analyze(
         messages=messages,
         latencies=dict(state.get("latencies") or {}),
         strategy_candidates=candidate_batch,
+        strategy_runtime=runtime_batch,
     )
     meta_snapshot = MetaSnapshotReport(
         status="not_attempted",
@@ -519,6 +652,7 @@ def analyze(
     )
     if persist:
         _persist(engine, report, instrument_id, timeframe)
+        _persist_strategy_runtime(engine, report, instrument_id)
         _persist_correlation(engine, report, timeframe)
         if report.status != AgentStatus.OK.value:
             meta_snapshot = MetaSnapshotReport(
@@ -667,6 +801,9 @@ def state_payload(report: RunReport) -> dict[str, Any]:
         "agents": {name: msg.status.value for name, msg in report.messages.items()},
         "strategy_candidates": (
             report.strategy_candidates.as_dict() if report.strategy_candidates is not None else None
+        ),
+        "strategy_runtime": (
+            report.strategy_runtime.as_dict() if report.strategy_runtime is not None else None
         ),
         "meta_snapshot": report.meta_snapshot.as_dict() if report.meta_snapshot is not None else None,
         "meta_advisory": report.meta_advisory.as_dict() if report.meta_advisory is not None else None,
