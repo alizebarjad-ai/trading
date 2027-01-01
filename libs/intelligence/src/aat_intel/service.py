@@ -229,6 +229,16 @@ def _persist_correlation(engine: Engine, report: RunReport, timeframe: str) -> N
         )
 
 
+def _instrument_venue(engine: Engine, instrument_id: str) -> str | None:
+    """Read the canonical venue for an exact instrument ID."""
+    with engine.connect() as conn:
+        value = conn.execute(
+            text("SELECT venue FROM market_data.instruments WHERE instrument_id = :i"),
+            {"i": instrument_id},
+        ).scalar()
+    return str(value) if value is not None else None
+
+
 def _instrument_asset_class(engine: Engine, instrument_id: str) -> str | None:
     with engine.connect() as conn:
         value = conn.execute(
@@ -444,6 +454,9 @@ def analyze(
     stale = stale_bars(gateway=gateway, instrument_id=instrument_id, timeframe=timeframe, as_of=now_utc)
     run_id = uuid4()
     resolved_asset_class = asset_class or _instrument_asset_class(engine, instrument_id)
+    resolved_venue = _instrument_venue(engine, instrument_id)
+    if venue is not None and resolved_venue is not None and venue.strip().casefold() != resolved_venue.strip().casefold():
+        raise ValueError(f"venue mismatch for instrument {instrument_id}: expected {resolved_venue!r}")
     ctx = AgentContext(
         graph_run_id=run_id,
         instrument_id=UUID(instrument_id),
@@ -454,7 +467,7 @@ def analyze(
         model_store=ModelStore(engine),
         asset_class=resolved_asset_class,
         symbol=symbol,
-        venue=venue,
+        venue=resolved_venue,
     )
 
     def _run(g: AnalysisGraph) -> GraphState:
