@@ -475,16 +475,25 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
     def persist(_engine, events, now_utc):
         persisted["events"] = events
         persisted["now"] = now_utc
-        return {"events": len(events), "upcoming": len(events), "inserted": len(events), "first": "2027-01-23"}
+        return {
+            "events": len(events),
+            "upcoming": len(events),
+            "inserted": len(events),
+            "first": "2027-01-23",
+        }
 
     monkeypatch.setattr(calendar, "_persist_events", persist)
-    result = sync_official_calendars(
-        object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,)
-    )
+    result = sync_official_calendars(object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,))
     codes = {event["event_code"] for event in persisted["events"]}
     assert {
-        "US_FOMC", "US_EMPLOYMENT_SITUATION", "US_GDP", "BOJ_MPM_DECISION",
-        "ECB_MONETARY_POLICY_DECISION", "BOE_MPC_DECISION", "UK_CPI", "JP_CPI"
+        "US_FOMC",
+        "US_EMPLOYMENT_SITUATION",
+        "US_GDP",
+        "BOJ_MPM_DECISION",
+        "ECB_MONETARY_POLICY_DECISION",
+        "BOE_MPC_DECISION",
+        "UK_CPI",
+        "JP_CPI",
     } <= codes
     assert result["errors"] == {}
     assert result["sources"]["fed"] == 1
@@ -508,9 +517,12 @@ def test_official_calendar_sync_reports_partial_provider_failure(monkeypatch) ->
         if url == calendar.BOJ_URL:
             return 503, ""
         if url == calendar.FOMC_URL:
-            return 200, """<h3>2027 FOMC Meetings</h3>
+            return (
+                200,
+                """<h3>2027 FOMC Meetings</h3>
 <div class="fomc-meeting__month"><strong>January</strong></div>
-<div class="fomc-meeting__date">26-27</div>"""
+<div class="fomc-meeting__date">26-27</div>""",
+            )
         return 200, ""
 
     def persist(_engine, events, _now):
