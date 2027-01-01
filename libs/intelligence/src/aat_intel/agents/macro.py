@@ -23,7 +23,13 @@ from typing import Any
 from uuid import UUID
 
 from aat_core.config.constants import AgentName, AgentStatus
-from aat_core.contracts.agent import AgentMessage, EconomicReleaseResult, EvidenceRef, MacroEvent, MacroPayload
+from aat_core.contracts.agent import (
+    AgentMessage,
+    EconomicReleaseResult,
+    EvidenceRef,
+    MacroEvent,
+    MacroPayload,
+)
 from aat_data.gateway import Release
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
@@ -477,15 +483,15 @@ def _recent_economic_releases(
     for release in selected:
         payload = release.payload
 
-        def optional_number(key: str) -> float | None:
-            value = payload.get(key)
+        def optional_number(key: str, source_payload: dict[str, Any]) -> float | None:
+            value = source_payload.get(key)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return None
             number = float(value)
             return number if math.isfinite(number) else None
 
         actual = float(payload["actual"])
-        consensus = optional_number("consensus")
+        consensus = optional_number("consensus", payload)
         surprise = actual - consensus if consensus is not None else None
         direction = (
             "unknown"
@@ -505,8 +511,8 @@ def _recent_economic_releases(
                 currency=str(payload.get("currency") or "") or None,
                 actual=actual,
                 consensus=consensus,
-                previous=optional_number("previous"),
-                revised_previous=optional_number("revised_previous"),
+                previous=optional_number("previous", payload),
+                revised_previous=optional_number("revised_previous", payload),
                 unit=str(payload["unit"]),
                 surprise=surprise,
                 surprise_direction=direction,
