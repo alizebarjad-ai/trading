@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `8eb217206161f12198bbfe38ff1e3fb35af93e50`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.1.md`.
+**Snapshot:** main commit `8eb217206161f12198bbfe38ff1e3fb35af93e50`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -15,7 +15,7 @@ Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEG
 | Technical analysis agent | `aat_intel/agents/technical.py` | INTEGRATED | expand feature/structure coverage and evidence lineage |
 | Market regime agent / HMM | `aat_intel/agents/regime.py`, `aat_ml/regime.py` | INTEGRATED | OOS stability and current model promotion evidence |
 | Direction LightGBM | `aat_ml/direction.py`, `train.py`, `agents/direction.py` | INTEGRATED (PR #35 training resolves explicit venue and stores inactive candidates) | full rolling OOS report, economic gate and controlled promotion/inference evidence |
-| Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED | broader specialist fan-out, explicit abstention and horizon-aware conflict handling |
+| Chief intelligence | `aat_intel/graph/build.py` | INTEGRATED (PR #125: calibrated-model-only directional vote, explicit abstention, context preservation) | connect downstream strategy runtime and preserve calibrated probability/context-confidence separation |
 | Chief directional probability semantics | `aat_intel/graph/build.py::_vote`, `_technical_regime_context`, `tests/unit/test_analysis_graph.py` | INTEGRATED (PR #125, commit `8eb2172`): only a successful Direction Model with model provenance can produce numeric probabilities; technical/regime are context-only; news contradictions adjust decision confidence separately | retain strict distinction between calibrated probability and contextual confidence in all downstream consumers |
 | Macro / FRED / CFTC | `aat_fred`, `aat_fred/cftc.py`, `agents/macro.py` | INTEGRATED (FX relative rates; gold real yield/USD/VIX and CFTC positioning context; official Fed/BLS/BEA/BOJ/ECB/BOE/ONS/Eurostat calendars with point-in-time revisions) | CPI/NFP/GDP/PCE actual-surprise ingestion, ALFRED vintage proof and ETF/supply-demand flows |
 | Fundamental analysis | `agents/fundamental.py`, SEC pipeline; FX/gold drivers in `agents/macro.py` | IMPLEMENTED (equity fundamentals; FX/gold macro context) | distinguish fundamental valuation from macro context; extend structured gold supply/demand and official FX release coverage |
