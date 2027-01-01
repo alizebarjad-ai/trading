@@ -610,7 +610,7 @@ def parse_japan_gdp_calendar(html: str, *, source_url: str = JP_GDP_URL) -> list
         stage = stage_match.group(1).casefold()
         try:
             day = datetime.strptime(date_match.group(1), "%B %d, %Y").date()
-            clock = datetime.strptime(time_match.group(1).upper(), "%I:%M %p").time()
+            clock = datetime.strptime(re.sub(r"\s+", "", time_match.group(1).upper()), "%I:%M%p").time()
         except ValueError:
             continue
         period = f"{year}-Q{quarter}:{stage}"
