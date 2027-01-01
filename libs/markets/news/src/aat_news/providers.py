@@ -197,6 +197,11 @@ class LSEGNewsProvider:
                     body=body,
                     published_at=published,
                     trust_score=self.trust_score,
+                    provider_item_id=story_id,
+                    provider_version=str(record.get("versionCreated") or record.get("firstCreated") or "") or None,
+                    language=str(record.get("language") or "") or None,
+                    content_type="story" if body else "headline",
+                    provider_metadata={"source_code": source_code},
                 )
             )
         items.sort(key=lambda item: item.published_at, reverse=True)
@@ -325,6 +330,9 @@ class BloombergNewsProvider:
         published_field: str = "published_at",
         body_field: str = "body",
         url_field: str = "url",
+        version_field: str = "version",
+        language_field: str = "language",
+        metadata_field: str = "metadata",
     ) -> None:
         self.client = client
         self.queries = {str(k): str(v).strip() for k, v in queries.items() if str(v).strip()}
@@ -336,6 +344,9 @@ class BloombergNewsProvider:
         self.published_field = published_field
         self.body_field = body_field
         self.url_field = url_field
+        self.version_field = version_field
+        self.language_field = language_field
+        self.metadata_field = metadata_field
 
     def fetch_for_instrument(
         self, symbol: str, *, start: datetime | None, end: datetime, limit: int
@@ -369,6 +380,15 @@ class BloombergNewsProvider:
                     body=body,
                     published_at=published,
                     trust_score=self.trust_score,
+                    provider_item_id=provider_id,
+                    provider_version=str(record.get(self.version_field) or "") or None,
+                    language=str(record.get(self.language_field) or "") or None,
+                    content_type="story" if body else "headline",
+                    provider_metadata=(
+                        dict(record[self.metadata_field])
+                        if isinstance(record.get(self.metadata_field), Mapping)
+                        else {}
+                    ),
                 )
             )
         items.sort(key=lambda item: item.published_at, reverse=True)
