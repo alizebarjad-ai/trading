@@ -24,6 +24,7 @@ from sqlalchemy import Engine, text
 
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 BOJ_URL = "https://www.boj.or.jp/en/mopo/mpmsche_minu"
+JP_CPI_URL = "https://stat.go.jp/english/data/cpi/1582.html"
 BLS_URL = "https://www.bls.gov/schedule/{year}/home.htm"
 BEA_URL = "https://www.bea.gov/news/schedule/next-year?year={year}"
 RELEASE_KIND = "macro_calendar"
@@ -513,6 +514,65 @@ def parse_boj_calendar(
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
 
+def _japan_release_date(value: str, previous: date | None) -> date | None:
+    normalized = " ".join(value.replace("\xa0", " ").split())
+    match = re.search(r"^([A-Za-z]+)\s+(\d{1,2})(?:,\s*(\d{4}))?$", normalized)
+    if match is None:
+        return None
+    month = MONTHS.get(match.group(1).casefold())
+    if month is None:
+        return None
+    day = int(match.group(2))
+    if match.group(3):
+        year = int(match.group(3))
+    elif previous is not None:
+        year = previous.year + int(month < previous.month)
+    else:
+        return None
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def parse_japan_cpi_calendar(html: str, *, source_url: str = JP_CPI_URL) -> list[dict[str, Any]]:
+    """Parse Japan national and Tokyo preliminary CPI dates from the official schedule."""
+    events: list[dict[str, Any]] = []
+    previous_dates: dict[str, date | None] = {"national": None, "tokyo": None}
+    for row in _table_rows(html):
+        if len(row) < 5 or row[0].casefold() in {"survey month", "japan"}:
+            continue
+        for scope, value, code, name, period_col in (
+            ("national", row[1], "JP_CPI", "Japan Consumer Price Index", 0),
+            ("tokyo", row[3], "JP_TOKYO_CPI_PRELIMINARY", "Tokyo CPI preliminary release", 2),
+        ):
+            release_day = _japan_release_date(value, previous_dates[scope])
+            if release_day is None:
+                continue
+            previous_dates[scope] = release_day
+            period = row[period_col].strip()
+            events.append(
+                _base_event(
+                    source="japan_statistics_bureau",
+                    source_url=source_url,
+                    event_key=f"japan-statistics:{code}:{release_day.isoformat()}",
+                    event_code=code,
+                    name=name,
+                    day=release_day,
+                    impact="high",
+                    country="JP",
+                    currency="JPY",
+                    category="inflation",
+                    timezone="Asia/Tokyo",
+                    time_precision="date",
+                    reference_period=period or None,
+                    related_indicators=["CPI", "core_CPI", "inflation"],
+                )
+            )
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
 def _persist_events(engine: Engine, events: list[dict[str, Any]], now_utc: datetime) -> dict[str, Any]:
     today = now_utc.date().isoformat()
     upcoming = [event for event in events if str(event.get("date") or "") >= today]
@@ -961,6 +1021,7 @@ def sync_official_calendars(
         {},
         lambda body: parse_boj_calendar(body, years=set(calendar_years), source_url=BOJ_URL),
     )
+    fetch_source("japan_cpi", JP_CPI_URL, {}, parse_japan_cpi_calendar)
     for year in calendar_years:
         ecb_url = f"{ECB_URL}?year={year}"
         fetch_source(
