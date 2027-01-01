@@ -50,6 +50,7 @@ def test_long_fx_position_builds_signed_base_and_quote_exposure() -> None:
         [_position()],
         [_conversion("EUR", "1.10")],
         portfolio_id="portfolio-1",
+        portfolio_id="portfolio-1",
         portfolio_currency="USD",
         as_of=AS_OF,
     )
@@ -65,6 +66,7 @@ def test_short_fx_position_reverses_both_currency_legs() -> None:
     result = build_currency_exposure_map(
         [_position(side="sell")],
         [_conversion("EUR", "1.10")],
+        portfolio_id="portfolio-1",
         portfolio_currency="USD",
         as_of=AS_OF,
     )
@@ -77,6 +79,7 @@ def test_missing_or_stale_conversion_is_reported_not_zeroed() -> None:
     result = build_currency_exposure_map(
         [_position()],
         [_conversion("EUR", "1.10", observed_at=stale)],
+        portfolio_id="portfolio-1",
         portfolio_currency="USD",
         as_of=AS_OF,
     )
@@ -91,6 +94,7 @@ def test_future_or_unproven_conversion_is_rejected() -> None:
         build_currency_exposure_map(
             [_position()],
             [_conversion("EUR", "1.10", observed_at=AS_OF + timedelta(seconds=1))],
+            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
@@ -101,6 +105,7 @@ def test_duplicate_currency_pair_and_invalid_contract_inputs_fail_closed() -> No
         build_currency_exposure_map(
             [_position()],
             [_conversion("EUR", "1.10"), _conversion("EUR", "1.11")],
+            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
@@ -108,6 +113,7 @@ def test_duplicate_currency_pair_and_invalid_contract_inputs_fail_closed() -> No
         build_currency_exposure_map(
             [FXPosition(**{**_position().__dict__, "contract_size": Decimal("0")})],
             [_conversion("EUR", "1.10")],
+            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
@@ -120,6 +126,7 @@ def test_stale_marks_and_cross_portfolio_positions_fail_closed() -> None:
             [stale_mark],
             [_conversion("EUR", "1.10")],
             portfolio_id="portfolio-1",
+            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
@@ -128,6 +135,7 @@ def test_stale_marks_and_cross_portfolio_positions_fail_closed() -> None:
             [_position()],
             [_conversion("EUR", "1.10")],
             portfolio_id="another-portfolio",
+            portfolio_id="portfolio-1",
             portfolio_currency="USD",
             as_of=AS_OF,
         )
