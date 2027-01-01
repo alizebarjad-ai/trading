@@ -631,7 +631,7 @@ def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> N
                 "SELECT o.order_id, o.state, d.idempotency_key, d.signal "
                 "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
                 "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
-                "ORDER BY d.created_at"
+                "ORDER BY (d.signal ->> 'flatten_attempt')::integer"
             ),
             {"pid": position_id},
         ).mappings().all()
@@ -662,6 +662,31 @@ def test_flatten_does_not_duplicate_an_unresolved_or_acknowledged_order(engine: 
     assert first.status_code == second.status_code == 202
     assert first.json()["order_id"] == second.json()["order_id"]
     assert first.json()["idempotent_replay"] is False
+    assert second.json()["idempotent_replay"] is True
+    assert len(adapter.requests) == 3
+
+
+def test_flatten_does_not_resubmit_unknown_submit(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["fill", "ack", "timeout"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    position_id = str(_positions(engine, ids)[0]["position_id"])
+
+    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert first.status_code == second.status_code == 202
+    assert first.json()["state"] == "UNKNOWN_SUBMIT"
+    assert second.json()["state"] == "UNKNOWN_SUBMIT"
+    assert first.json()["order_id"] == second.json()["order_id"]
     assert second.json()["idempotent_replay"] is True
     assert len(adapter.requests) == 3
 
