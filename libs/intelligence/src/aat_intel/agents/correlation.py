@@ -12,6 +12,7 @@ The agent has no side effects: the service persists the matrix into
 
 from __future__ import annotations
 
+import hashlib
 import statistics
 from itertools import combinations
 from typing import Any
@@ -120,7 +121,9 @@ class CorrelationAgent:
 
         n_returns = len(common) - 1
         last_ts = common[-1]
-        matrix_ref = f"corr:v3:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}"
+        universe_material = "|".join(instrument_keys)
+        universe_hash = hashlib.sha256(universe_material.encode("utf-8")).hexdigest()[:12]
+        matrix_ref = f"corr:v3:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}:{universe_hash}"
         payload: dict[str, Any] = CorrelationPayload(
             matrix_ref=matrix_ref,
             timeframe=ctx.timeframe,
