@@ -11,6 +11,7 @@ import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -358,7 +359,7 @@ def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engi
 
     class FakeProvider:
         name = "bloomberg"
-        queries = {"AAPL": "AAPL"}
+        queries: ClassVar[dict[str, str]] = {"AAPL": "AAPL"}
 
         def fetch_for_instrument(
             self, symbol: str, *, start: datetime | None, end: datetime, limit: int
