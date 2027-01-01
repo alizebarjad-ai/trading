@@ -353,7 +353,11 @@ def _fx_rate_quote_to_base(
     """Convert quote currency to portfolio currency using fresh, exact-timeframe Forexer FX bars."""
     target = base_currency.strip().upper()
     source = quote_ccy.strip().upper() if quote_ccy else None
-    if source is None or source == target:
+    if not target:
+        raise ContextUnavailable("portfolio base currency is missing")
+    if not source:
+        raise ContextUnavailable("instrument quote currency is missing")
+    if source == target:
         return Decimal("1")
     if timeframe is None:
         raise ContextUnavailable(
