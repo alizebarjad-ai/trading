@@ -22,11 +22,13 @@ from aat_crypto.derivatives import (
     fetch_funding_history,
     fetch_long_short_ratio,
     fetch_open_interest,
+    fetch_recent_trades,
     fetch_orderbook_snapshot,
     parse_funding_history,
     parse_liquidation_message,
     parse_long_short_ratio,
     parse_open_interest,
+    parse_recent_taker_flow,
     parse_orderbook_snapshot,
 )
 
@@ -42,6 +44,8 @@ class DerivativeIngestReport:
     open_interest_rows: int
     long_short_rows: int
     funding_rows: int
+    taker_flow_rows: int
+    taker_trade_count: int
     liquidation_rows: int
     order_book_levels: int
     result: IngestResult
@@ -55,12 +59,14 @@ def ingest_derivatives_for_instrument(
     category: str,
     open_interest_unit: str,
     liquidation_quantity_unit: str,
+    taker_flow_quantity_unit: str,
     interval: str = "1h",
     ratio_period: str = "1h",
     orderbook_limit: int = 50,
     open_interest_limit: int = 200,
     ratio_limit: int = 500,
     funding_limit: int = 200,
+    taker_flow_limit: int = 500,
     start_ms: int | None = None,
     end_ms: int | None = None,
     liquidation_messages: list[Mapping[str, Any]] | None = None,
@@ -77,8 +83,12 @@ def ingest_derivatives_for_instrument(
     expected_venue = f"bybit_{category}"
     if venue.strip().lower() != expected_venue:
         raise ValueError(f"derivatives venue must be {expected_venue!r}; spot instruments cannot be reused")
-    if not open_interest_unit.strip() or not liquidation_quantity_unit.strip():
-        raise ValueError("open-interest and liquidation quantity units must be explicit")
+    if (
+        not open_interest_unit.strip()
+        or not liquidation_quantity_unit.strip()
+        or not taker_flow_quantity_unit.strip()
+    ):
+        raise ValueError("open-interest, liquidation and taker-flow quantity units must be explicit")
 
     fetched_at = now or datetime.now(UTC)
     gateway = DataGateway(engine)
@@ -117,6 +127,12 @@ def ingest_derivatives_for_instrument(
         end_ms=end_ms,
         get=get,
     )
+    recent_trades_result = fetch_recent_trades(
+        symbol,
+        category=category,
+        limit=taker_flow_limit,
+        get=get,
+    )
     orderbook_result = fetch_orderbook_snapshot(
         symbol,
         category=category,
@@ -127,15 +143,21 @@ def ingest_derivatives_for_instrument(
     oi_payload = json.loads(oi_result.body)
     ratio_payload = json.loads(ratio_result.body)
     funding_payload = json.loads(funding_result.body)
+    recent_trades_payload = json.loads(recent_trades_result.body)
     orderbook_payload = json.loads(orderbook_result.body)
     oi_observations = parse_open_interest(oi_payload, unit=open_interest_unit)
     ratio_observations = parse_long_short_ratio(ratio_payload)
     funding_rows = parse_funding_history(funding_payload)
-    observations = [*oi_observations, *ratio_observations, *funding_rows]
+    taker_flow_rows = parse_recent_taker_flow(
+        recent_trades_payload,
+        quantity_unit=taker_flow_quantity_unit,
+        limit=taker_flow_limit,
+    )
+    observations = [*oi_observations, *ratio_observations, *funding_rows, *taker_flow_rows]
     books = [parse_orderbook_snapshot(orderbook_payload, category=category)]
     raw_captures = [
         RawCapture(url=full_url(result), body=result.body, fetched_at=fetched_at)
-        for result in (oi_result, ratio_result, funding_result, orderbook_result)
+        for result in (oi_result, ratio_result, funding_result, recent_trades_result, orderbook_result)
     ]
 
     ws_messages = liquidation_messages or []
@@ -170,6 +192,8 @@ def ingest_derivatives_for_instrument(
         open_interest_rows=len(oi_observations),
         long_short_rows=len(ratio_observations),
         funding_rows=len(funding_rows),
+        taker_flow_rows=len(taker_flow_rows),
+        taker_trade_count=sum(int(row.metadata.get("trade_count", 0)) for row in taker_flow_rows),
         liquidation_rows=len(liquidation_rows),
         order_book_levels=min(len(books[0].bids), len(books[0].asks)),
         result=result,

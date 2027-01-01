@@ -10,10 +10,11 @@ from aat_core.contracts.agent import AgentMessage, EvidenceRef
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.0.0"
-MODEL_REF = "bybit_derivatives_context:v1"
+AGENT_VERSION = "1.1.0"
+MODEL_REF = "bybit_derivatives_context:v2"
 SUPPORTED_DERIVATIVE_VENUES = {"bybit_linear", "bybit_inverse"}
 ORDERBOOK_MAX_AGE_SECONDS = 300
+TAKER_FLOW_MAX_AGE_SECONDS = 300
 LIQUIDATION_WINDOW = timedelta(hours=1)
 
 
@@ -146,6 +147,35 @@ class DerivativesAgent:
                 )
             )
 
+        taker_flow_item = latest.get("taker_flow_imbalance")
+        taker_flow_age_seconds = (
+            (ctx.as_of - taker_flow_item.observed_at).total_seconds()
+            if taker_flow_item is not None
+            else None
+        )
+        taker_flow_fresh = (
+            taker_flow_age_seconds is not None
+            and 0 <= taker_flow_age_seconds <= TAKER_FLOW_MAX_AGE_SECONDS
+        )
+        taker_flow_payload = (
+            {
+                "status": "fresh" if taker_flow_fresh else "stale",
+                "value": str(taker_flow_item.value)
+                if taker_flow_fresh and taker_flow_item is not None and taker_flow_item.value is not None
+                else None,
+                "unit": taker_flow_item.unit,
+                "observed_at": taker_flow_item.observed_at.isoformat(),
+                "received_at": taker_flow_item.received_at.isoformat(),
+                "age_seconds": round(taker_flow_age_seconds, 3)
+                if taker_flow_age_seconds is not None
+                else None,
+                "source": taker_flow_item.source,
+                "source_version": taker_flow_item.source_version,
+                "metadata": taker_flow_item.metadata,
+            }
+            if taker_flow_item is not None
+            else {"status": "missing", "value": None}
+        )
         coverage = sum(
             value is not None
             for value in (
@@ -153,6 +183,7 @@ class DerivativesAgent:
                 observation_payload("open_interest"),
                 observation_payload("long_short_ratio"),
                 snapshot,
+                taker_flow_fresh,
             )
         )
         payload = {
@@ -162,6 +193,7 @@ class DerivativesAgent:
             "funding": observation_payload("funding_rate"),
             "open_interest": observation_payload("open_interest"),
             "long_short_accounts": observation_payload("long_short_ratio"),
+            "taker_flow": taker_flow_payload,
             "liquidations_1h": {
                 "event_count": len(liquidations),
                 "position_side_counts": liquidation_sides,
@@ -182,13 +214,17 @@ class DerivativesAgent:
                 else None
             ),
             "coverage": coverage,
-            "coverage_required": 4,
+            "coverage_required": 5,
             "is_trade_signal": False,
             "execution_authority": "none",
             "semantics": {
                 "visibility": "observed_at_and_received_at_must_be_at_or_before_as_of",
                 "order_book": "latest immutable snapshot; rejected when older than 300 seconds",
                 "liquidations": "trailing one-hour count; no inferred aggressor direction",
+                "taker_flow": (
+                    "latest Bybit public-trade page; side is taker side; not a fixed-time volume window; "
+                    f"sample freshness limit {TAKER_FLOW_MAX_AGE_SECONDS}s"
+                ),
             },
         }
         return agent_message(
@@ -200,6 +236,6 @@ class DerivativesAgent:
             horizon="intraday",
             payload=payload,
             evidence=evidence,
-            rationale=f"Bybit derivatives evidence coverage {coverage}/4; advisory context only",
+            rationale=f"Bybit derivatives evidence coverage {coverage}/5; advisory context only",
             model_ref=MODEL_REF,
         )

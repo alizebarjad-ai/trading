@@ -91,3 +91,56 @@ def test_derivatives_agent_rejects_ambiguous_linear_and_inverse_instruments():
     message = DerivativesAgent()(_context(_Gateway(instruments, [])))
     assert message.status is AgentStatus.DEGRADED
     assert "exactly one" in str(message.rationale)
+
+
+def test_derivatives_agent_includes_fresh_taker_flow_as_advisory_evidence():
+    instrument = SimpleNamespace(
+        instrument_id=str(uuid4()),
+        symbol="BTC-USD",
+        venue="bybit_linear",
+    )
+    observation = SimpleNamespace(
+        observation_id=str(uuid4()),
+        kind="taker_flow_imbalance",
+        value=Decimal("0.25"),
+        unit="fraction_of_sample_taker_volume",
+        observed_at=AS_OF - timedelta(seconds=30),
+        received_at=AS_OF - timedelta(seconds=10),
+        source="bybit",
+        source_version=1,
+        metadata={"trade_count": 500, "sample_truncated": True, "fixed_time_window": False},
+        side=None,
+    )
+    message = DerivativesAgent()(_context(_Gateway([instrument], [observation])))
+    assert message.status is AgentStatus.OK
+    assert message.payload["taker_flow"]["status"] == "fresh"
+    assert message.payload["taker_flow"]["value"] == "0.25"
+    assert message.payload["taker_flow"]["metadata"]["sample_truncated"] is True
+    assert message.payload["coverage"] == 1
+    assert message.payload["coverage_required"] == 5
+    assert message.payload["is_trade_signal"] is False
+    assert message.payload["execution_authority"] == "none"
+
+
+def test_derivatives_agent_does_not_count_stale_taker_flow():
+    instrument = SimpleNamespace(
+        instrument_id=str(uuid4()),
+        symbol="BTC-USD",
+        venue="bybit_linear",
+    )
+    observation = SimpleNamespace(
+        observation_id=str(uuid4()),
+        kind="taker_flow_imbalance",
+        value=Decimal("-0.4"),
+        unit="fraction_of_sample_taker_volume",
+        observed_at=AS_OF - timedelta(minutes=6),
+        received_at=AS_OF - timedelta(minutes=5),
+        source="bybit",
+        source_version=1,
+        metadata={"trade_count": 500},
+        side=None,
+    )
+    message = DerivativesAgent()(_context(_Gateway([instrument], [observation])))
+    assert message.payload["taker_flow"]["status"] == "stale"
+    assert message.payload["taker_flow"]["value"] is None
+    assert message.payload["coverage"] == 0

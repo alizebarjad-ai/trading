@@ -14,12 +14,14 @@ from aat_crypto.derivatives import (
     fetch_long_short_ratio,
     fetch_open_interest,
     fetch_orderbook_snapshot,
+    fetch_recent_trades,
     liquidation_subscription,
     parse_funding_history,
     parse_liquidation_message,
     parse_long_short_ratio,
     parse_open_interest,
     parse_orderbook_snapshot,
+    parse_recent_taker_flow,
 )
 
 
@@ -223,3 +225,83 @@ def test_orderbook_fetch_limits_are_category_specific() -> None:
     assert calls[0]["limit"] == "50"
     with pytest.raises(ValueError, match="depth"):
         fetch_orderbook_snapshot("BTCUSDT", category="linear", limit=1001, get=get)
+
+
+def test_fetch_recent_trades_uses_public_taker_side_endpoint() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def get(url: str, params: dict[str, Any]) -> tuple[int, str]:
+        calls.append((url, params))
+        return 200, json.dumps(_response({"category": "linear", "list": []}))
+
+    result = fetch_recent_trades("btcusdt", category="linear", limit=250, get=get)
+    assert result.url.endswith("/v5/market/recent-trade")
+    assert calls[0][1] == {"category": "linear", "symbol": "BTCUSDT", "limit": "250"}
+    with pytest.raises(ValueError, match="category"):
+        fetch_recent_trades("BTCUSDT", category="spot", get=get)
+    with pytest.raises(ValueError, match="limit"):
+        fetch_recent_trades("BTCUSDT", category="linear", limit=1001, get=get)
+
+
+def test_parse_recent_taker_flow_preserves_sample_semantics_and_units() -> None:
+    payload = _response(
+        {
+            "category": "linear",
+            "list": [
+                {
+                    "execId": "trade-1",
+                    "symbol": "BTCUSDT",
+                    "price": "100",
+                    "size": "0.7",
+                    "side": "Buy",
+                    "time": "1798000000000",
+                },
+                {
+                    "execId": "trade-2",
+                    "symbol": "BTCUSDT",
+                    "price": "101",
+                    "size": "0.3",
+                    "side": "Sell",
+                    "time": "1798000001000",
+                },
+            ],
+        }
+    )
+    rows = parse_recent_taker_flow(payload, quantity_unit="BTC", limit=2)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.kind == "taker_flow_imbalance"
+    assert row.value == Decimal("0.4")
+    assert row.unit == "fraction_of_sample_taker_volume"
+    assert row.observed_at == datetime.fromtimestamp(1_798_000_001, tz=UTC)
+    assert row.metadata["buy_volume"] == "0.7"
+    assert row.metadata["sell_volume"] == "0.3"
+    assert row.metadata["quantity_unit"] == "BTC"
+    assert row.metadata["trade_count"] == 2
+    assert row.metadata["sample_truncated"] is True
+    assert row.metadata["fixed_time_window"] is False
+    assert row.source_event_id.startswith("bybit_taker_sample:")
+
+
+def test_parse_recent_taker_flow_fails_closed_on_ambiguous_or_invalid_samples() -> None:
+    valid_row = {
+        "execId": "trade-1",
+        "symbol": "BTCUSDT",
+        "price": "100",
+        "size": "1",
+        "side": "Buy",
+        "time": "1798000000000",
+    }
+    with pytest.raises(ValueError, match="unit"):
+        parse_recent_taker_flow(_response({"category": "linear", "list": [valid_row]}), quantity_unit=" ")
+    with pytest.raises(VenueError, match="side"):
+        parse_recent_taker_flow(
+            _response({"category": "linear", "list": [{**valid_row, "side": "Unknown"}]}),
+            quantity_unit="BTC",
+        )
+    with pytest.raises(VenueError, match="unique"):
+        parse_recent_taker_flow(
+            _response({"category": "linear", "list": [valid_row, valid_row]}),
+            quantity_unit="BTC",
+        )
+    assert parse_recent_taker_flow(_response({"category": "linear", "list": []}), quantity_unit="BTC") == []
