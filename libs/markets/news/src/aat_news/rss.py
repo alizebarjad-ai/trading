@@ -14,7 +14,7 @@ import html
 import os
 import re
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
@@ -104,6 +104,11 @@ class FeedItem:
     body: str
     published_at: datetime
     trust_score: float
+    provider_item_id: str | None = None
+    provider_version: str | None = None
+    language: str | None = None
+    content_type: str = "headline"
+    provider_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 def clean_text(raw: str | None, limit: int) -> str:
@@ -183,6 +188,8 @@ def parse_rss(
                 body=body_text,
                 published_at=published,
                 trust_score=TRUST[source],
+                language="en",
+                content_type="headline",
             )
         )
     items.sort(key=lambda i: i.published_at, reverse=True)
