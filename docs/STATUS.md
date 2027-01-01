@@ -447,6 +447,6 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 
 - The Session & ADR strategy engine now accepts an explicit trading-day configuration. FX/Gold retain the Forexer 17:00 New York rollover; Crypto uses UTC calendar days for ADR, prior-day levels and session range grouping.
 - Crypto SessionAgent analysis emits the same auditable, non-tradable candidate schema as FX/Gold. Tokyo/London/New York windows are explicitly labelled as global liquidity windows for a 24/7 market, not exchange opening hours.
-- Session-dependent generator families (Asia range breakout, Session ADR, London momentum, New York continuation and Session reversal) now accept Crypto profiles. Equity remains rejected for these families unless a session context profile is supplied.
+- Session-dependent generator families (Asia range breakout, Session ADR, London momentum, New York continuation and Session reversal) now accept Crypto profiles. Equity remains excluded from these session-dependent families.
 - Regression tests cover UTC day semantics, existing FX rollover compatibility, Crypto candidate output, supported family profiles and non-execution guarantees.
 - PR CI and post-merge CI are the completion gates. No backtest, research batch, data extraction, DB migration, broker request, order or Vercel deployment is part of this change.
