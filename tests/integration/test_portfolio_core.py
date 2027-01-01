@@ -211,6 +211,7 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
     instrument_id = uuid4()
     position_id = uuid4()
     ingest_run_id = uuid4()
+    spec_id = uuid4()
     account_id = uuid4()
     strategy_id = uuid4()
     bar_ts = NOW - timedelta(minutes=1)
@@ -226,6 +227,22 @@ def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
                 "0.00001, 0.01, 1000, TRUE, 'EURUSD')"
             ),
             {"iid": str(instrument_id)},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO market_data.instrument_specs "
+                "(spec_id, instrument_id, source, effective_from, effective_to, observed_at, received_at, "
+                "tick_size, volume_step, contract_size, verified) "
+                "VALUES (:sid, :iid, 'synthetic_fixture', :effective, NULL, :observed, :received, "
+                "0.00001, 0.01, 100000, TRUE)"
+            ),
+            {
+                "sid": str(spec_id),
+                "iid": str(instrument_id),
+                "effective": NOW - timedelta(days=1),
+                "observed": NOW - timedelta(minutes=2),
+                "received": received_at,
+            },
         )
         conn.execute(
             text(
