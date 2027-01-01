@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from datetime import datetime
 from typing import Any
 
 
@@ -39,7 +40,7 @@ def lead_lag(
     rb = _returns(series_b)
     n = min(len(ra), len(rb))
     if n < 10:
-        return {"lead_lag": 0, "correlation": 0.0, "direction": "none"}
+        return {"status": "insufficient_data", "lead_lag": None, "correlation": None, "direction": "none"}
     ra = ra[-n:]
     rb = rb[-n:]
     best_lag = 0
@@ -169,8 +170,12 @@ def contagion_risk(
 
 def cross_market_summary(
     series_map: dict[str, list[float]],
+    *,
+    as_of: datetime | None = None,
 ) -> dict[str, Any]:
-    """Combined cross-market analysis."""
+    """Combined cross-market analysis with an explicit decision-time boundary."""
+    if as_of is not None and (as_of.tzinfo is None or as_of.utcoffset() is None):
+        raise ValueError("as_of must be timezone-aware")
     symbols = sorted(series_map)
     lead_lag_results: dict[str, Any] = {}
     for a, b in [(s1, s2) for s1 in symbols for s2 in symbols if s1 < s2]:
@@ -181,6 +186,7 @@ def cross_market_summary(
     return_map = {symbol: _returns(values) for symbol, values in series_map.items()}
     contagion = contagion_risk(return_map)
     return {
+        "as_of": as_of.isoformat() if as_of is not None else None,
         "lead_lag": lead_lag_results,
         "divergence": divergence_results,
         "contagion": contagion,
