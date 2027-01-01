@@ -221,6 +221,15 @@ def test_analysis_produces_structured_output_for_each_market(
     assert "direction_model" in chief.payload["sources"]
     assert chief.payload["model_ref"] == dir_msg.model_ref
     assert chief.payload["event_risk"]["execution_enforced"] is False
+    correlation_context = chief.payload["correlation"]
+    assert correlation_context["matrix_ref"] == report.messages[AgentName.CORRELATION.value].payload["matrix_ref"]
+    for pair in correlation_context["top_pairs"]:
+        assert pair["a"] in {"BTC-USD", "EUR-USD", "AAPL"}
+        assert pair["b"] in {"BTC-USD", "EUR-USD", "AAPL"}
+        assert pair["a_instrument_id"] in seeded.values()
+        assert pair["b_instrument_id"] in seeded.values()
+        assert pair["a_venue"] in {"bybit", "yahoo"}
+        assert pair["b_venue"] in {"bybit", "yahoo"}
     if symbol == "BTC-USD":
         assert tech.trend_direction == "up"
     if symbol == "AAPL":
