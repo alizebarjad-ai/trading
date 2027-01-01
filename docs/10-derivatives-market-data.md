@@ -44,11 +44,11 @@ Migration `0032_derivatives_market_observations` adds:
 - Unique keys for provider event IDs and same-timestamp observations to make retries idempotent.
 - Source, venue, source version, market observation time, receipt time and metadata for lineage.
 
-`ingest_derivative_observations` writes raw payload captures, normalized observations and the ingest-run record in one transaction. `DataGateway` exposes only records whose observed and received timestamps are both visible at `as_of`. Order-book reads can enforce a maximum age.
+`ingest_derivatives_for_instrument` orchestrates the four REST requests, parses optional already-received liquidation WebSocket messages, and passes the raw evidence to `ingest_derivative_observations`. It requires an explicitly seeded derivative instrument under `bybit_linear` or `bybit_inverse`; the existing `bybit` spot instrument is rejected rather than reused for a perpetual contract. `ingest_derivative_observations` writes raw payload captures, normalized observations and the ingest-run record in one transaction. `DataGateway` exposes only records whose observed and received timestamps are both visible at `as_of`. Order-book reads can enforce a maximum age.
 
 ## Deliberate non-actions
 
 - No live Bybit request, WebSocket connection, extraction, backfill, Neon write or local database migration was run.
 - No new credentials or API keys are required for these public market-data contracts.
-- The parser and request-builder tests use synthetic fixtures only.
+- Parser, request-builder, orchestrator and PostgreSQL integration tests use synthetic fixtures only.
 - Actual coverage, rate limits, timestamp freshness and venue permissions must be checked only after all non-backtest coding phases are complete, per specification v1.2.
