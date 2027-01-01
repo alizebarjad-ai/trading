@@ -11,5 +11,5 @@ def test_taker_flow_downgrade_guard_closes_postgres_dollar_quote() -> None:
     downgrade = migration.split("def downgrade()", maxsplit=1)[1]
     guard = downgrade.split('"""', maxsplit=2)[1]
 
-    assert guard.lstrip().startswith("DO $$")
-    assert guard.rstrip().endswith("END $$;")
+    assert guard.lstrip().startswith("DO $aat$")
+    assert guard.rstrip().endswith("END; $aat$;")
