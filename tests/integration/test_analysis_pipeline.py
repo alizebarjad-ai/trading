@@ -130,7 +130,7 @@ def seeded(engine: Engine) -> dict[str, str]:
     # Train and register HMM + calibrated LightGBM for the seeded instruments so
     # the analysis graph runs with real models.
     for symbol in SYMBOLS:
-        ref = resolve_instrument(engine, symbol)
+        ref = resolve_instrument(engine, symbol, venue=SYMBOL_VENUES[symbol])
         assert ref is not None, symbol
         entry = train_symbol(
             engine,
