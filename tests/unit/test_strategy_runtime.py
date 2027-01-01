@@ -24,9 +24,9 @@ def _bars(count: int = 120) -> tuple[Bar, ...]:
         Bar(
             ts=AS_OF - timedelta(hours=count - index - 1),
             open=Decimal("1.1000"),
-            high=Decimal("1.1010"),
-            low=Decimal("1.0990"),
-            close=Decimal("1.1000"),
+            high=Decimal("1.1004"),
+            low=Decimal("1.0998"),
+            close=Decimal("1.1002"),
             volume=Decimal("1000"),
         )
         for index in range(count)
