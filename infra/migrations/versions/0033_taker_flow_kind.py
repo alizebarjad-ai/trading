@@ -33,7 +33,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.execute(
         """
-        DO $$
+        DO $aat$
         BEGIN
           IF EXISTS (
             SELECT 1
@@ -43,7 +43,7 @@ def downgrade() -> None:
             RAISE EXCEPTION
               'cannot downgrade while taker_flow_imbalance observations exist';
           END IF;
-        END $;
+        END; $aat$;
         """
     )
     op.drop_constraint(
