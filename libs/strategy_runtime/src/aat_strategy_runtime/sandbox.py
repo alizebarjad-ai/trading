@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import math
 import multiprocessing
 from typing import Any
@@ -106,10 +107,8 @@ def _single_bar_worker(
         strategy = instantiate_strategy(source, params)
         connection.send(("ok", strategy.on_bar(context)))
     except Exception as exc:
-        try:
+        with contextlib.suppress(BrokenPipeError, EOFError, OSError):
             connection.send(("error", f"{type(exc).__name__}: {exc}"))
-        except (BrokenPipeError, EOFError, OSError):
-            pass
     finally:
         connection.close()
 
