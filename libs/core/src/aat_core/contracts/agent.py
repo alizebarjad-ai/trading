@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
@@ -276,7 +276,7 @@ class DerivativesPayload(Contract):
     freshness_seconds: dict[str, float | None] = Field(default_factory=dict)
     latest_observed_at: datetime | None = None
     evidence_count: int = Field(default=0, ge=0)
-    advisory_only: bool = True
+    advisory_only: Literal[True] = True
     directional_vote: None = None
 
 
