@@ -138,7 +138,7 @@ def test_orderbook_rejects_crossed_market_and_missing_timestamp() -> None:
     crossed = _response({"b": [["101", "1"]], "a": [["100", "1"]], "ts": "1798000000000"})
     with pytest.raises(VenueError, match="crossed"):
         parse_orderbook_snapshot(crossed, category="linear")
-    missing_time = _response({"b": [["99", "1"]], "a": [["100", "1"]]})
+    missing_time = {"retCode": 0, "retMsg": "OK", "result": {"b": [["99", "1"]], "a": [["100", "1"]]}}
     with pytest.raises(VenueError, match="timestamp"):
         parse_orderbook_snapshot(missing_time, category="linear")
 
@@ -167,13 +167,16 @@ def test_liquidation_subscription_and_parser_preserve_event_identity() -> None:
 
 def test_liquidation_parser_rejects_unrelated_or_invalid_messages() -> None:
     with pytest.raises(VenueError, match="allLiquidation"):
-        parse_liquidation_message({"topic": "orderbook.50.BTCUSDT", "data": {}})
+        parse_liquidation_message(
+            {"topic": "orderbook.50.BTCUSDT", "data": {}}, quantity_unit="BTC"
+        )
     with pytest.raises(VenueError, match="side"):
         parse_liquidation_message(
             {
                 "topic": "allLiquidation.BTCUSDT",
                 "data": {"T": 1_798_000_000_000, "s": "BTCUSDT", "S": "Unknown", "v": "1", "p": "100"},
-            }
+            },
+            quantity_unit="BTC",
         )
 
 
@@ -188,4 +191,4 @@ def test_orderbook_fetch_limits_are_category_specific() -> None:
     assert result.url.endswith("/v5/market/orderbook")
     assert calls[0]["limit"] == "50"
     with pytest.raises(ValueError, match="depth"):
-        fetch_orderbook_snapshot("BTCUSDT", category="linear", limit=500, get=get)
+        fetch_orderbook_snapshot("BTCUSDT", category="linear", limit=1001, get=get)
