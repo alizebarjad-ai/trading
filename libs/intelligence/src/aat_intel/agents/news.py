@@ -23,8 +23,8 @@ from aat_core.contracts.agent import (
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message
 
-AGENT_VERSION = "1.0.0"
-MODEL_REF = "news_agent:v1"
+AGENT_VERSION = "1.1.0"
+MODEL_REF = "news_agent:v1.1"
 WINDOW_DAYS = 7
 MAX_EVENTS = 10
 HORIZON_TO_IMPACT = {"intraday": "1h", "days": "1d", "weeks": "5d"}
@@ -80,11 +80,29 @@ class NewsAgent:
                 )
             importance = float(rec.importance or 0.0)
             sentiment_value = float(rec.sentiment or 0.0)
+            provider_observations = rec.provider_metadata.get("provider_observations", [])
+            provider_sources = [
+                str(observation["source"])
+                for observation in provider_observations
+                if isinstance(observation, dict) and observation.get("source")
+            ]
+            source_names = sorted({rec.source, *provider_sources})
+            source_label = " + ".join(source_names)[:120]
+            provider_refs = [
+                f"{observation.get('source')}:{observation.get('provider_item_id')}"
+                + (
+                    f"@{observation.get('provider_version')}"
+                    if observation.get("provider_version")
+                    else ""
+                )
+                for observation in provider_observations
+                if isinstance(observation, dict) and observation.get("provider_item_id")
+            ]
             events.append(
                 NewsEvent(
                     news_id=rec.news_id,
                     title=rec.title[:300],
-                    source=rec.source,
+                    source=source_label,
                     importance=round(importance, 3),
                     sentiment=round(sentiment_value, 4),
                     instruments=rec.instruments,
@@ -100,7 +118,7 @@ class NewsAgent:
                     kind="news",
                     ref=rec.news_id,
                     published_at=rec.published_at,
-                    note=rec.source[:200],
+                    note=(f"{source_label}; " + ", ".join(provider_refs))[:200],
                 )
             )
             release_ids.append(rec.news_id)
@@ -127,7 +145,8 @@ class NewsAgent:
             payload=payload_dict,
             evidence=evidence,
             rationale=(
-                f"{len(events)} events, {len(contradictions)} contradictory items, "
+                f"{len(events)} events from {len({event.source for event in events})} source sets, "
+                f"{len(contradictions)} contradictory items, "
                 f"avg importance {avg_importance:.2f}"
             )[:500],
             model_ref=MODEL_REF,
