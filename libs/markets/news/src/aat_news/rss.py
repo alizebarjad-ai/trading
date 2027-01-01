@@ -38,6 +38,9 @@ TRUST: dict[str, float] = {
     "boj_press": 0.95,
     "boj_statistics": 0.95,
     "google_news": 0.50,
+    "reuters": 0.90,
+    "lseg": 0.90,
+    "bloomberg": 0.90,
 }
 
 TITLE_MAX = 300
