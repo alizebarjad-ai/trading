@@ -482,12 +482,14 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - فقط fixture مصنوعی استفاده شده؛ هیچ داده بازار، DB واقعی، migration، بک‌تست، سفارش یا deployment اجرا نشده است.
 
 
-## Strategy Runtime — online analytical invocation (merged PR #145)
+## Strategy Runtime — online analytical invocation (ادغام‌شده در main)
 
-- Extracted the deterministic family registry, generator and AST sandbox into dependency-light `aat-strategy-runtime`; the research/backtest package remains a consumer, while Intelligence can invoke the runtime without depending on Risk Kernel or Execution.
-- The analysis service now discovers and evaluates compatible families for the exact instrument, Venue and timeframe using only already-stored bars visible at `as_of`. Each family is warmed on its causal bar history in a process-isolated, AST-allowlisted worker with a hard timeout; only the latest closed-bar output is returned. No position, fill, PnL, sizing or order is simulated.
-- Candidate IDs bind family/template version, parameters, instrument/Venue/timeframe, decision/data timestamps and the source-backed snapshot hash. Source/ingest identity and receipt timestamps are retained.
-- Session families require the exact point-in-time session context and their required levels/ADR. Missing ADR/levels are unavailable and degrade the runtime; a family outside its active session window is `not_applicable`, not a runtime failure. Synthetic ATR-derived ADR and UTC-hour substitutions are not accepted.
-- Candidates are persisted with idempotent insert-only writes in `intel.strategy_runtime_runs` via migration `0034_strategy_runtime_runs` and returned by `state_payload`. All candidates remain non-executable: calibrated strategy probability, net expected value, cost/liquidity proof and expiry policy are not inferred. Equity remains outside the current FX/Gold/Crypto runtime scope.
-- PR #145 merged to `main` as `b8bb49955c327b99379571a78500bd09b846261d`. PR CI run 1270 and post-merge main CI run 1271 both passed all three groups (`checks`, `integration`, `dashboard`).
-- No market data was downloaded, no research batch/backtest/training job was run, no user database migration was applied, and no broker or deployment action was performed.
+- PR #145 در main ادغام شد؛ commit: b8bb49955c327b99379571a78500bd09b846261d.
+- بستهٔ مستقل aat-strategy-runtime مرجع canonical برای registry، generator و sandbox است؛ aat-strategy-lab از طریق compatibility exports مصرف‌کنندهٔ آن باقی مانده و Intelligence بدون وابستگی به Risk Kernel یا Execution آن را فراخوانی می‌کند.
+- سرویس تحلیل برای ابزار، Venue و تایم‌فریم دقیق، خانواده‌های سازگار را با کندل‌های ذخیره‌شده و قابل مشاهده در as_of اجرا می‌کند. ترتیب تاریخی، پنجرهٔ دقیق داده، source/ingest lineage، زمان دریافت و snapshot hash کنترل می‌شوند.
+- اجرای هر خانواده در worker جداگانه با AST allowlist، process isolation و timeout انجام می‌شود؛ فقط نتیجهٔ آخرین کندل بسته‌شده برگردانده می‌شود. هیچ fill، PnL، position، sizing یا order شبیه‌سازی نمی‌شود.
+- خانواده‌های وابسته به Session فقط با payload واقعی و PIT عامل Session و سطوح/ADR معتبر فعال می‌شوند. خارج از پنجرهٔ جلسه not_applicable و در فقدان شواهد unavailable_context ثبت می‌شود؛ batch در صورت کمبود زمینه degraded خواهد بود.
+- خروجی‌ها با شناسهٔ قطعی، پارامترها، source refs و snapshot hash در گزارش تحلیل و جدول intel.strategy_runtime_runs ثبت می‌شوند. همهٔ candidateها غیرقابل‌اجرا هستند؛ probability، expected value و expiry تولید نمی‌شوند و handoff به Signal Pipeline عمداً تا تکمیل دروازه‌های اقتصادی/مدل متوقف است.
+- دامنهٔ پشتیبانی runtime: Forex، Gold و Crypto. Equity خارج از دامنهٔ جاری است.
+- CI روی PR #145 (run 1270) و پس از ادغام روی main (run 1271) در هر سه گروه checks، integration و dashboard موفق شد.
+- migration 0034_strategy_runtime_runs فقط به مخزن افزوده شده و روی دیتابیس کاربر اجرا نشده است؛ ذخیره‌سازی این قابلیت در محیطی که هنوز به revision 0034 مهاجرت نکرده، تا اجرای مجاز migration فعال نخواهد شد. هیچ دادهٔ جدیدی دریافت نشده و هیچ بک‌تست، training، سفارش یا deployment انجام نشده است.

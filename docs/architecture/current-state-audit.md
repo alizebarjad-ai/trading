@@ -189,3 +189,27 @@ During the pause:
 - After those phases are complete, remind the user to return to backtest corrections and validation.
 
 PR #38 and PR #40 were merged by another process after the pause request. Those merges do not override the user's instruction. Live execution remains disabled.
+
+
+## Follow-up audit — 2027-01-02
+
+**Repository/ref inspected:** alizebarjad-ai/trading / main  
+**Inspected commit:** b8bb49955c327b99379571a78500bd09b846261d  
+**Change:** PR #145, "Add point-in-time online Strategy Runtime for FX, Gold and Crypto".  
+**CI evidence:** PR run 1270 and post-merge main run 1271; checks, integration and dashboard all succeeded.
+
+### Verified Strategy Runtime outcome
+
+- The canonical online runtime is now a dependency-light package at libs/strategy_runtime/src/aat_strategy_runtime. The research/backtest package consumes it through compatibility exports; Intelligence invokes it without a dependency on Risk Kernel or Execution.
+- The analysis service discovers and runs compatible families for exact FX, Gold and Crypto profiles using only stored bars that were both closed and received by as_of.
+- Runtime input lineage is checked against the exact consumed bar window, including source, ingest run, first/last timestamps, row count and receipt time. The snapshot hash and candidate identity are deterministic.
+- Each family is warmed on its causal historical bar sequence in a separate spawn worker with an AST allowlist and hard timeout. Only the latest closed-bar output is returned.
+- Session-dependent families require the actual point-in-time SessionAgent payload and their own required session levels/ADR. A family outside its active window is marked not_applicable; missing evidence is unavailable_context and degrades the batch.
+- Runtime results are returned in the analysis report and persisted idempotently in intel.strategy_runtime_runs through migration 0034_strategy_runtime_runs.
+- Candidate output is analytical only. Probability, net expected value and expiry remain absent; no Signal Pipeline handoff, risk sizing, fill simulation, broker order or execution occurs. Equity is excluded from this runtime scope.
+
+### Environment and evidence boundary
+
+- Migration 0034 is present in the repository but was not applied to a user database. Runtime result persistence requires the authorized schema migration before use in an environment still at revision 0033.
+- CI used isolated PostgreSQL fixtures. No user database was read or modified for this change.
+- No new market data was downloaded, no backtest or model-training job was run, no Vercel deployment occurred, and no broker action was taken.

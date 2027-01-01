@@ -1,6 +1,6 @@
 # سند مهندسی تفصیلی — سامانه هوشمند معاملات خودمختار (AAT)
 
-> **آخرین سند حاکم توسعه:** [GOVERNING_SPECIFICATION_v1.1.md](../GOVERNING_SPECIFICATION_v1.1.md) — نسخه ۱.۱، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این نسخه جایگزین دستورالعمل اجرایی نسخه ۱.۰ شده است؛ نسخه ۱.۰ صرفاً برای سابقه نگهداری می‌شود.
+> **آخرین سند حاکم توسعه:** [GOVERNING_SPECIFICATION_v1.2.md](../GOVERNING_SPECIFICATION_v1.2.md) — نسخه ۱.۲، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این نسخه جایگزین دستورالعمل اجرایی نسخه ۱.۰ شده است؛ نسخه ۱.۰ صرفاً برای سابقه نگهداری می‌شود.
 
 > قیود اجرایی جاری: عدم استخراج داده جدید تا پایان کدنویسی غیر‌بک‌تستی؛ استفاده از داده‌های محلی موجود بدون وابستگی به ظرفیت Neon؛ قرار دادن Bloomberg و Reuters/LSEG و سایر منابع حرفه‌ای در دامنه، با رعایت دسترسی و مجوز؛ توقف بک‌تست تا عبور از Gateهای توسعه غیر‌بک‌تستی؛ عدم Deploy غیرضروری Vercel؛ Live فقط با مجوز انسانی صریح.
 
@@ -22,6 +22,10 @@
 | [08-testing-and-delivery.md](08-testing-and-delivery.md) | ساختار تست‌ها، CI، فازهای تحویل و معیار خروج هر فاز | بخش ۱۲، ۱۳، ۱۵ |
 | [09-oracle-cloud-setup.md](09-oracle-cloud-setup.md) | راهنمای سرور رایگان Oracle Cloud و انتقال کد و دیتابیس | — (عملیاتی) |
 
+## تصمیم‌های معماری
+
+- [ADR-0009 — Online Strategy Runtime](adr/0009-online-strategy-runtime.md)
+
 ## ممیزی معماری و وضعیت واقعی
 
 | سند | موضوع |
@@ -40,7 +44,7 @@
 | مورد | مقدار |
 |---|---|
 | ارز گزارش‌دهی | USD (قابل تغییر فقط در سطح پرتفوی) |
-| نام ماژول‌های اصلی | `core`, `data`, `markets.*`, `intelligence`, `ml`, `strategy_lab`, `portfolio`, `risk_kernel`, `execution`, `api`, `workers`, `dashboard` |
+| نام ماژول‌های اصلی | `core`, `data`, `markets.*`, `intelligence`, `ml`, `strategy_lab`, `strategy_runtime`, `portfolio`, `risk_kernel`, `execution`, `api`, `workers`, `dashboard` |
 | صف رویداد | NATS JetStream (در مقیاس بالاتر: Kafka؛ قرارداد رویداد تغییر نمی‌کند) |
 | پایگاه داده | PostgreSQL 16 + TimescaleDB 2.x |
 | نسخهٔ schema | `schema_version` در جدول `core.schema_migrations` |

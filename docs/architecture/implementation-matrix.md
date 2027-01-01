@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `222d3cd420b66c486e242e3d585cdde964c09cd6`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `b8bb49955c327b99379571a78500bd09b846261d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -279,8 +279,9 @@ model was trained or activated, and no backtest or deployment was run.
 
 | Capability | Main-branch code target | Status | Boundary / remaining evidence |
 |---|---|---|---|
-| Dependency-light runtime package | `libs/strategy_runtime/src/aat_strategy_runtime` | IMPLEMENTED IN MAIN | Owns the canonical registry/generator/AST sandbox so Intelligence does not import the backtest/Risk Kernel package. `aat_strategy_lab` keeps compatibility re-exports. |
-| Online family invocation | `aat_strategy_runtime.runtime.evaluate_strategy_runtime`; `aat_intel.service.analyze` | IMPLEMENTED IN PR | Exact instrument/Venue/timeframe; already-stored, received-and-closed bars only; state warmup in a bounded worker; latest-bar output only; no fills, PnL, sizing or orders. FX/Gold/Crypto only. |
-| Session-dependent strategies | `aat_strategy_runtime.runtime._session_family_context_status`; runtime generator templates | FAIL-CLOSED CONTEXT GATE | Requires real session levels/ADR from the same PIT snapshot. Missing fields are unavailable; inactive families are `not_applicable`. No ATR-derived proxy or UTC-hour substitution. |
-| Candidate evidence and abstention | `StrategyRuntimeCandidate`, `StrategyRuntimeBatch` | IMPLEMENTED IN PR | Deterministic identity, parameters, source/ingest refs, timestamps and snapshot hash. Probability/EV/expiry remain null and every candidate is explicitly non-executable until calibrated economics and later gates exist. |
-| Runtime persistence | `intel.strategy_runtime_runs`, migration `0034_strategy_runtime_runs` | CODE + ISOLATED INTEGRATION TEST IN MAIN | Idempotent insert-only result keyed to graph run; PR #145 merged as `b8bb49955c327b99379571a78500bd09b846261d`; migration is not applied to any user database. |
+| Dependency-light runtime package | libs/strategy_runtime/src/aat_strategy_runtime | INTEGRATED | Canonical registry/generator/AST sandbox; aat_strategy_lab retains compatibility exports. PEP 561 typing marker included. |
+| Online family invocation | aat_strategy_runtime.runtime.evaluate_strategy_runtime; aat_intel.service.analyze | INTEGRATED | Exact instrument/Venue/timeframe; stored bars received and closed by as_of; complete lineage for the exact consumed window; deterministic snapshot hash; bounded spawn worker; latest-bar output only. Forex/Gold/Crypto. |
+| Session-dependent strategies | aat_strategy_runtime.runtime._session_family_context_status | INTEGRATED, FAIL-CLOSED | Requires the actual PIT SessionAgent payload. Per-family session applicability is distinguished from missing/invalid levels or ADR; missing evidence degrades the batch. No synthetic ADR or UTC-hour proxy. |
+| Candidate evidence and abstention | StrategyRuntimeCandidate, StrategyRuntimeBatch | INTEGRATED | Deterministic identity, parameters, source/ingest refs, timestamps and snapshot hash. Probability, net EV and expiry remain null; all candidates are explicitly non-executable. |
+| Runtime persistence | intel.strategy_runtime_runs, migration 0034_strategy_runtime_runs | INTEGRATED, CI VERIFIED | Insert-only/idempotent result keyed to graph run; additive migration is committed but not applied to any user database. |
+| Signal Pipeline handoff | Separate StrategySignal / economics / model gates | BLOCKED BY DESIGN | No calibrated probability, net expected value, verified cost/liquidity or expiry policy is inferred; candidates are not forwarded as executable signals. |
