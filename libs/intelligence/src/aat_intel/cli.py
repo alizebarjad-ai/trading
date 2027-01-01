@@ -109,7 +109,11 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("analyze", help="run the analysis graph on stored data")
     run.add_argument("--symbols", default="BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY")
     run.add_argument("--timeframe", default="1h")
-    run.add_argument("--venue", default=None, help="explicit venue for all requested symbols; otherwise use safe defaults")
+    run.add_argument(
+        "--venue",
+        default=None,
+        help="explicit venue for all requested symbols; otherwise use safe defaults",
+    )
     run.add_argument("--as-of", default=None, help="ISO-8601 UTC instant (default: now)")
     run.add_argument("--no-persist", action="store_true", help="do not write intel.graph_runs rows")
     run.set_defaults(func=cmd_analyze)
