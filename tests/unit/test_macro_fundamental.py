@@ -506,21 +506,33 @@ def test_macro_agent_exposes_point_in_time_actual_consensus_surprise_and_revisio
     old = _release(
         "macro_release_result",
         {
-            "event_key": "bls:US_CPI:2026-10", "event_code": "US_CPI",
-            "name": "Consumer Price Index", "reference_period": "2026-10",
-            "currency": "USD", "actual": 3.2, "consensus": 3.1,
-            "previous": 3.0, "unit": "percent_yoy", "source": "fixture",
+            "event_key": "bls:US_CPI:2026-10",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "currency": "USD",
+            "actual": 3.2,
+            "consensus": 3.1,
+            "previous": 3.0,
+            "unit": "percent_yoy",
+            "source": "fixture",
         },
         datetime(2026, 11, 8, 13, 30, tzinfo=UTC),
     )
     revised = _release(
         "macro_release_result",
         {
-            "event_key": "bls:US_CPI:2026-10", "event_code": "US_CPI",
-            "name": "Consumer Price Index", "reference_period": "2026-10",
-            "currency": "USD", "actual": 3.2, "consensus": 3.15,
-            "previous": 3.0, "revised_previous": 2.9,
-            "unit": "percent_yoy", "source": "fixture",
+            "event_key": "bls:US_CPI:2026-10",
+            "event_code": "US_CPI",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "currency": "USD",
+            "actual": 3.2,
+            "consensus": 3.15,
+            "previous": 3.0,
+            "revised_previous": 2.9,
+            "unit": "percent_yoy",
+            "source": "fixture",
         },
         datetime(2026, 11, 9, 13, 30, tzinfo=UTC),
     )
@@ -528,7 +540,12 @@ def test_macro_agent_exposes_point_in_time_actual_consensus_surprise_and_revisio
     payload = MacroPayload.model_validate(message.payload)
     assert len(payload.recent_releases) == 1
     result = payload.recent_releases[0]
-    assert (result.actual, result.consensus, result.previous, result.revised_previous) == (3.2, 3.15, 3.0, 2.9)
+    assert (
+        result.actual,
+        result.consensus,
+        result.previous,
+        result.revised_previous,
+    ) == (3.2, 3.15, 3.0, 2.9)
     assert abs(result.surprise - 0.05) < 1e-12
     assert result.surprise_direction == "above"
     assert result.unit == "percent_yoy"
@@ -540,20 +557,36 @@ def test_macro_agent_exposes_point_in_time_actual_consensus_surprise_and_revisio
 def test_macro_release_surprise_requires_valid_actual_and_explicit_unit() -> None:
     valid = _release(
         "macro_release_result",
-        {"event_key": "bea:US_PCE:2026-10", "name": "PCE Price Index",
-         "reference_period": "2026-10", "actual": 2.8, "consensus": 2.9, "unit": "percent_yoy"},
+        {
+            "event_key": "bea:US_PCE:2026-10",
+            "name": "PCE Price Index",
+            "reference_period": "2026-10",
+            "actual": 2.8,
+            "consensus": 2.9,
+            "unit": "percent_yoy",
+        },
         datetime(2026, 11, 9, tzinfo=UTC),
     )
     no_unit = _release(
         "macro_release_result",
-        {"event_key": "invalid", "name": "Missing unit", "reference_period": "2026-10",
-         "actual": 2.8, "consensus": 2.9},
+        {
+            "event_key": "invalid",
+            "name": "Missing unit",
+            "reference_period": "2026-10",
+            "actual": 2.8,
+            "consensus": 2.9,
+        },
         datetime(2026, 11, 9, tzinfo=UTC),
     )
     no_actual = _release(
         "macro_release_result",
-        {"event_key": "invalid-actual", "name": "Missing actual", "reference_period": "2026-10",
-         "unit": "percent_yoy", "consensus": 2.9},
+        {
+            "event_key": "invalid-actual",
+            "name": "Missing actual",
+            "reference_period": "2026-10",
+            "unit": "percent_yoy",
+            "consensus": 2.9,
+        },
         datetime(2026, 11, 9, tzinfo=UTC),
     )
     result, used = _recent_economic_releases([valid, no_unit, no_actual])
@@ -566,10 +599,18 @@ def test_macro_release_surprise_requires_valid_actual_and_explicit_unit() -> Non
 def test_macro_agent_does_not_expose_future_received_economic_release() -> None:
     future = _release(
         "macro_release_result",
-        {"event_key": "bls:US_CPI:2026-10", "name": "Consumer Price Index",
-         "reference_period": "2026-10", "actual": 3.2, "consensus": 3.1, "unit": "percent_yoy"},
+        {
+            "event_key": "bls:US_CPI:2026-10",
+            "name": "Consumer Price Index",
+            "reference_period": "2026-10",
+            "actual": 3.2,
+            "consensus": 3.1,
+            "unit": "percent_yoy",
+        },
         AS_OF - timedelta(minutes=1),
         received_at=AS_OF + timedelta(minutes=1),
     )
-    payload = MacroPayload.model_validate(MacroAgent()(_ctx(FakeGateway([*_macro_releases(), future]))).payload)
+    payload = MacroPayload.model_validate(
+        MacroAgent()(_ctx(FakeGateway([*_macro_releases(), future]))).payload
+    )
     assert payload.recent_releases == []
