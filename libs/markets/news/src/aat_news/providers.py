@@ -8,7 +8,7 @@ guess a service name or request type.
 
 from __future__ import annotations
 
-import importlib
+from importlib import import_module
 import math
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, tzinfo
@@ -98,7 +98,7 @@ class LSEGDataLibraryClient:
         resolved_library: Any = library
         if resolved_library is None:
             try:
-                resolved_library = importlib.import_module("lseg.data")
+                resolved_library = import_module("lseg.data")
             except ImportError as exc:
                 raise NewsProviderError(
                     "LSEG Data Library is not installed; install the licensed lseg-data package"
@@ -266,7 +266,7 @@ class BloombergBLPAPIClient:
         resolved_blpapi: Any = blpapi_module
         if resolved_blpapi is None:
             try:
-                resolved_blpapi = importlib.import_module("blpapi")
+                resolved_blpapi = import_module("blpapi")
             except ImportError as exc:
                 raise NewsProviderError(
                     "Bloomberg BLPAPI SDK is not installed for this Python environment"
