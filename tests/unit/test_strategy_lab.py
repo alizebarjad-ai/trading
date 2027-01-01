@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from aat_data.canonical import Bar
 from aat_data.gateway import FXRateObservation, Instrument
+from aat_strategy_lab.blocks import FAMILY_TO_TEMPLATE
 from aat_strategy_lab.costs import (
     CostModel,
     CostModelError,
@@ -38,6 +39,7 @@ from aat_strategy_lab.market_context_factory import (
 from aat_strategy_lab.models import Trade
 from aat_strategy_lab.optimizer import optimize_params
 from aat_strategy_lab.research import _resolve_research_cost_model, check_no_lookahead
+from aat_strategy_lab.registry import StrategyMarketProfile, discover_strategy_families
 from aat_strategy_lab.sandbox import SandboxError, instantiate_strategy, scan_source
 from aat_strategy_lab.walkforward import run_walk_forward
 
@@ -93,6 +95,96 @@ def test_session_strategy_families_support_crypto_with_explicit_session_context(
 def test_session_strategy_families_reject_equity_without_session_profile(family: str) -> None:
     with pytest.raises(ValueError, match="requires session context"):
         spec_from_family(f"equity_{family}", family, "equity")
+
+
+def test_momentum_family_has_independent_template_and_causal_atr_normalized_signals() -> None:
+    momentum_spec = spec_from_family("momentum_test", "momentum", "forex")
+    trend_spec = spec_from_family("trend_test", "trend_following", "forex")
+    assert momentum_spec.template == "momentum"
+    assert momentum_spec.template != trend_spec.template
+    assert len(set(FAMILY_TO_TEMPLATE.values())) == len(FAMILY_TO_TEMPLATE)
+
+    params = {
+        **momentum_spec.params,
+        "momentum_lookback": 5,
+        "momentum_atr_threshold": 0.5,
+        "atr_period": 5,
+    }
+    strategy = instantiate_strategy(generate_strategy_code(momentum_spec), params)
+    state: dict[str, Any] = {}
+    closes: list[float] = []
+    highs: list[float] = []
+    lows: list[float] = []
+    signals: list[dict[str, Any]] = []
+    for index in range(20):
+        close = 100.0 + index
+        closes.append(close)
+        highs.append(close + 0.2)
+        lows.append(close - 0.2)
+        signal = strategy.on_bar(
+            {
+                "index": index,
+                "closes": closes,
+                "highs": highs,
+                "lows": lows,
+                "state": state,
+                "in_position": False,
+            }
+        )
+        if signal is not None:
+            signals.append(signal)
+
+    assert signals
+    assert signals[0]["direction"] == "long"
+    assert signals[0]["rationale_code"] == "atr_momentum_long"
+    assert signals[0]["stop_distance"] > 0
+    assert signals[0]["take_profit_distance"] > 0
+
+
+def test_strategy_registry_discovers_only_profile_and_context_compatible_families() -> None:
+    profile = StrategyMarketProfile(
+        instrument_id="00000000-0000-0000-0000-000000000001",
+        symbol="BTC-USD",
+        venue="bybit",
+        asset_class="crypto",
+        timeframe="1h",
+    )
+    without_session = discover_strategy_families(profile)
+    with_session = discover_strategy_families(profile, available_contexts=("session_context",))
+
+    assert len(without_session) == 7
+    assert all(not item.required_contexts for item in without_session)
+    assert len(with_session) == 12
+    assert len({item.template for item in with_session}) == len(with_session)
+    session_families = {item.family for item in with_session if item.required_contexts}
+    assert session_families == {
+        "asia_range_breakout",
+        "session_adr",
+        "london_momentum",
+        "new_york_continuation",
+        "session_reversal",
+    }
+    assert all(item.parameter_schema["additionalProperties"] is False for item in with_session)
+
+
+def test_strategy_registry_excludes_session_families_on_daily_and_equity_profiles() -> None:
+    daily_crypto = StrategyMarketProfile(
+        instrument_id="00000000-0000-0000-0000-000000000001",
+        symbol="BTC-USD",
+        venue="bybit",
+        asset_class="crypto",
+        timeframe="1d",
+    )
+    equity = StrategyMarketProfile(
+        instrument_id="00000000-0000-0000-0000-000000000002",
+        symbol="AAPL",
+        venue="yahoo",
+        asset_class="equity",
+        timeframe="1h",
+    )
+
+    assert len(discover_strategy_families(daily_crypto, available_contexts=("session_context",))) == 7
+    assert len(discover_strategy_families(equity, available_contexts=("session_context",))) == 7
 
 
 def test_adx_trend_family_generates_causal_directional_signals() -> None:
