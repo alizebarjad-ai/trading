@@ -27,7 +27,12 @@ from aat_ml.meta_features import MetaMarketContext
 from aat_ml.meta_inference import predict_meta_advisory
 from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.registry import ModelStore, load_active_model, load_meta_learner_candidate
-from aat_strategy_runtime import StrategyMarketProfile, StrategyRuntimeBatch, blocked_strategy_runtime, evaluate_strategy_runtime
+from aat_strategy_runtime import (
+    StrategyMarketProfile,
+    StrategyRuntimeBatch,
+    blocked_strategy_runtime,
+    evaluate_strategy_runtime,
+)
 from sqlalchemy import Engine, text
 
 from aat_intel.agents.base import AgentContext
