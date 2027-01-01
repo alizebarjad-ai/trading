@@ -70,6 +70,22 @@ class NewsRecord:
 
 
 @dataclass(frozen=True)
+class DerivativeRecord:
+    observation_id: str
+    instrument_id: str
+    venue: str
+    category: str
+    kind: str
+    observed_at: datetime
+    received_at: datetime
+    source: str
+    source_url: str | None
+    value: float | None
+    unit: str
+    payload: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class EventImpact:
     event_class: str
     instrument_id: str
@@ -306,6 +322,65 @@ class DataGateway:
             hit_rate=float(row["hit_rate"]),
             computed_at=to_utc(row["computed_at"]),
         )
+
+    def get_derivative_observations(
+        self,
+        *,
+        instrument_id: str,
+        as_of: datetime,
+        category: str | None = None,
+        kinds: list[str] | None = None,
+        since: datetime | None = None,
+        limit: int = 500,
+    ) -> list[DerivativeRecord]:
+        """Read only derivative observations both observed and received by as_of."""
+        if not 1 <= limit <= 5000:
+            raise ValueError("derivative observation limit must be in [1, 5000]")
+        clauses = ["instrument_id = :instrument_id", "observed_at <= :as_of", "received_at <= :as_of"]
+        params: dict[str, Any] = {
+            "instrument_id": instrument_id,
+            "as_of": as_of,
+            "limit": limit,
+        }
+        if category is not None:
+            clauses.append("category = :category")
+            params["category"] = category
+        if since is not None:
+            clauses.append("observed_at >= :since")
+            params["since"] = since
+        if kinds:
+            names = []
+            for index, kind in enumerate(kinds):
+                key = f"kind_{index}"
+                names.append(f":{key}")
+                params[key] = kind
+            clauses.append(f"kind IN ({', '.join(names)})")
+        sql = (
+            "SELECT observation_id, instrument_id, venue, category, kind, observed_at, received_at, "
+            "source, source_url, value, unit, payload "
+            "FROM market_data.derivative_observations WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY observed_at DESC, received_at DESC LIMIT :limit"
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(sql), params).mappings().all()
+        return [
+            DerivativeRecord(
+                observation_id=str(row["observation_id"]),
+                instrument_id=str(row["instrument_id"]),
+                venue=str(row["venue"]),
+                category=str(row["category"]),
+                kind=str(row["kind"]),
+                observed_at=row["observed_at"],
+                received_at=row["received_at"],
+                source=str(row["source"]),
+                source_url=row["source_url"],
+                value=float(row["value"]) if row["value"] is not None else None,
+                unit=str(row["unit"]),
+                payload=dict(row["payload"] or {}),
+            )
+            for row in rows
+        ]
 
     def get_releases(
         self,
