@@ -612,7 +612,7 @@ def analyze(
                     reason="no point-in-time closed bars are available for strategy runtime",
                 )
             else:
-                source_refs = _strategy_runtime_source_refs(
+                runtime_source_refs = _strategy_runtime_source_refs(
                     engine,
                     instrument_id=instrument_id,
                     timeframe=timeframe,
@@ -629,7 +629,7 @@ def analyze(
                     profile,
                     runtime_bars,
                     as_of=now_utc,
-                    source_refs=source_refs,
+                    source_refs=runtime_source_refs,
                     session_context=session_context,
                 )
 
