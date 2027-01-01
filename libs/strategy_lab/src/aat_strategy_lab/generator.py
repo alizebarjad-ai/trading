@@ -16,9 +16,9 @@ from aat_strategy_lab.blocks import (
     ALLOWED_ASSET_CLASSES,
     ALLOWED_FAMILIES,
     FAMILY_TO_TEMPLATE,
+    PARAM_RANGES,
     SESSION_CONTEXT_ASSET_CLASSES,
     SESSION_CONTEXT_FAMILIES,
-    PARAM_RANGES,
     param_schema,
 )
 from aat_strategy_lab.sandbox import scan_source
