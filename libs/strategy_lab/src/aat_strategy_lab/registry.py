@@ -47,6 +47,9 @@ class StrategyMarketProfile:
 
 @dataclass(frozen=True)
 class StrategyFamilyDescriptor:
+    instrument_id: str
+    symbol: str
+    venue: str
     family: str
     template: str
     asset_class: str
@@ -83,6 +86,9 @@ def discover_strategy_families(
         ranges = PARAM_RANGES[template]
         descriptors.append(
             StrategyFamilyDescriptor(
+                instrument_id=profile.instrument_id,
+                symbol=profile.symbol,
+                venue=profile.venue,
                 family=family,
                 template=template,
                 asset_class=profile.asset_class,
