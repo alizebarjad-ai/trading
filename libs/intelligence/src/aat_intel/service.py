@@ -85,9 +85,7 @@ def resolve_instrument(engine: Engine, symbol: str, *, venue: str | None = None)
         return None
     if len(rows) != 1:
         venues = sorted({str(row["venue"]) for row in rows})
-        raise ValueError(
-            f"ambiguous instrument {symbol!r}: venues={venues}; pass an explicit venue"
-        )
+        raise ValueError(f"ambiguous instrument {symbol!r}: venues={venues}; pass an explicit venue")
     row = rows[0]
     return InstrumentRef(
         instrument_id=str(row["instrument_id"]),
