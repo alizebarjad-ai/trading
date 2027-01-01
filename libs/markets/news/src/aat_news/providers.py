@@ -45,7 +45,13 @@ def _trust_score(value: float) -> float:
     return score
 
 
+def _is_missing(value: Any) -> bool:
+    return value is None or str(value).strip().lower() in {"", "nat", "nan", "none", "<na>"}
+
+
 def _timestamp(value: Any, *, naive_timezone: tzinfo) -> datetime:
+    if _is_missing(value):
+        raise NewsProviderError("provider record has no usable publication timestamp")
     if isinstance(value, datetime):
         result = value
     elif isinstance(value, str) and value.strip():
@@ -178,10 +184,10 @@ class LSEGNewsProvider:
             story_id = str(record.get("storyId") or "").strip()
             if not title or not story_id:
                 continue
-            published = _timestamp(
-                record.get("versionCreated") or record.get("firstCreated"),
-                naive_timezone=self.naive_timezone,
-            )
+            published_value = record.get("versionCreated")
+            if _is_missing(published_value):
+                published_value = record.get("firstCreated")
+            published = _timestamp(published_value, naive_timezone=self.naive_timezone)
             if published > end.astimezone(UTC):
                 continue
             source_code = str(record.get("sourceCode") or "")
