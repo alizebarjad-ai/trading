@@ -7,6 +7,7 @@ from aat_strategy_runtime.registry import (
 )
 from aat_strategy_runtime.runtime import (
     StrategyRuntimeBatch,
+    blocked_strategy_runtime,
     evaluate_strategy_runtime,
 )
 
@@ -14,6 +15,7 @@ __all__ = [
     "StrategyFamilyDescriptor",
     "StrategyMarketProfile",
     "StrategyRuntimeBatch",
+    "blocked_strategy_runtime",
     "discover_strategy_families",
     "evaluate_strategy_runtime",
 ]
