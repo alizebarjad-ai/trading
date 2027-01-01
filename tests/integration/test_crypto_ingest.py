@@ -11,9 +11,11 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from aat_crypto.backfill import backfill_symbol
+from aat_crypto.derivatives_ingest import ingest_derivatives_for_instrument
 from aat_crypto.ingest import ingest_symbol
 from aat_data.features import compute_technical_features, get_features, write_features
 from aat_data.gateway import DataGateway
@@ -453,3 +455,146 @@ def test_derivatives_ingest_is_idempotent_and_point_in_time(engine: Engine) -> N
         )
         is None
     )
+
+
+def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transport(
+    engine: Engine,
+) -> None:
+    instrument_id = str(uuid4())
+    instrument_symbol = f"BTC-USD-PERP-{uuid4().hex[:8].upper()}"
+    venue_symbol = "BTCUSDT"
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO market_data.instruments "
+                "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                "contract_size, tick_size, lot_step, min_notional, tradable, venue_symbol) "
+                "VALUES (:id, :symbol, 'crypto', 'bybit_linear', 'BTC', 'USDT', "
+                "1, 0.1, 0.001, 5, TRUE, :venue_symbol)"
+            ),
+            {"id": instrument_id, "symbol": instrument_symbol, "venue_symbol": venue_symbol},
+        )
+
+    observed_at = datetime(2026, 11, 1, 7, 30, tzinfo=UTC)
+    received_at = observed_at + timedelta(minutes=1)
+    timestamp_ms = int(observed_at.timestamp() * 1000)
+    responses = {
+        "/v5/market/open-interest": {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {
+                "symbol": venue_symbol,
+                "category": "linear",
+                "list": [{"openInterest": "100.25", "timestamp": str(timestamp_ms)}],
+            },
+        },
+        "/v5/market/account-ratio": {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {
+                "symbol": venue_symbol,
+                "period": "1h",
+                "list": [
+                    {
+                        "symbol": venue_symbol,
+                        "buyRatio": "0.55",
+                        "sellRatio": "0.45",
+                        "timestamp": str(timestamp_ms),
+                    }
+                ],
+            },
+        },
+        "/v5/market/funding/history": {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {
+                "symbol": venue_symbol,
+                "category": "linear",
+                "list": [
+                    {
+                        "symbol": venue_symbol,
+                        "fundingRate": "0.0001",
+                        "fundingRateTimestamp": str(timestamp_ms),
+                    }
+                ],
+            },
+        },
+        "/v5/market/orderbook": {
+            "retCode": 0,
+            "retMsg": "OK",
+            "result": {
+                "s": venue_symbol,
+                "b": [["100", "2"]],
+                "a": [["101", "1"]],
+                "ts": str(timestamp_ms),
+                "u": 9001,
+                "seq": 10001,
+            },
+        },
+    }
+
+    def get(url: str, params: dict[str, Any]) -> tuple[int, str]:
+        for endpoint, payload in responses.items():
+            if endpoint in url:
+                return 200, json.dumps(payload)
+        raise AssertionError(f"unexpected Bybit endpoint: {url}")
+
+    liquidation_message = {
+        "topic": "allLiquidation.BTCUSDT",
+        "ts": timestamp_ms,
+        "data": {
+            "T": timestamp_ms,
+            "s": venue_symbol,
+            "S": "Sell",
+            "v": "0.25",
+            "p": "99.5",
+        },
+    }
+    report = ingest_derivatives_for_instrument(
+        engine,
+        instrument_symbol=instrument_symbol,
+        venue="bybit_linear",
+        category="linear",
+        open_interest_unit="BTC",
+        liquidation_quantity_unit="BTC",
+        get=get,
+        now=received_at,
+        liquidation_messages=[liquidation_message],
+    )
+    assert report.venue_symbol == venue_symbol
+    assert report.open_interest_rows == 1
+    assert report.long_short_rows == 1
+    assert report.funding_rows == 1
+    assert report.liquidation_rows == 1
+    assert report.order_book_levels == 1
+    assert report.result.received == 5
+    assert report.result.inserted == 5
+
+    gateway = DataGateway(engine)
+    visible = gateway.get_derivative_observations(
+        instrument_id=instrument_id,
+        venue="bybit_linear",
+        as_of=received_at,
+    )
+    assert {row.kind for row in visible} == {
+        "open_interest",
+        "long_short_ratio",
+        "funding_rate",
+        "liquidation",
+    }
+    assert gateway.get_derivative_observations(
+        instrument_id=instrument_id,
+        venue="bybit_linear",
+        as_of=received_at - timedelta(seconds=1),
+    ) == []
+    with pytest.raises(ValueError, match="bybit_linear"):
+        ingest_derivatives_for_instrument(
+            engine,
+            instrument_symbol="BTC-USD",
+            venue="bybit",
+            category="linear",
+            open_interest_unit="BTC",
+            liquidation_quantity_unit="BTC",
+            get=get,
+            now=received_at,
+        )
