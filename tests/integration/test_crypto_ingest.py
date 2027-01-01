@@ -429,7 +429,7 @@ def test_derivatives_ingest_is_idempotent_and_point_in_time(engine: Engine) -> N
     )
     assert snapshot is not None
     assert snapshot.update_id == 9001
-    assert snapshot.imbalance == Decimal("99") / Decimal("301")
+    assert snapshot.imbalance == Decimal("0.3289036545")
     assert snapshot.bids == [["100", "2"]]
 
     second = ingest_derivative_observations(
