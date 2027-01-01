@@ -254,6 +254,32 @@ class SentimentPayload(Contract):
     model_coverage: float = Field(default=0.0, ge=0, le=1)
 
 
+class DerivativesPayload(Contract):
+    """Venue-specific derivatives context; it is not a directional probability or trade signal."""
+
+    venue: str
+    category: str
+    funding_rate: float | None = None
+    open_interest: float | None = None
+    open_interest_change_pct: float | None = None
+    long_short_account_ratio: float | None = None
+    orderbook_size_imbalance: float | None = Field(default=None, ge=-1, le=1)
+    orderbook_notional_imbalance: float | None = Field(default=None, ge=-1, le=1)
+    orderbook_spread_bps: float | None = Field(default=None, ge=0)
+    taker_buy_volume: float | None = Field(default=None, ge=0)
+    taker_sell_volume: float | None = Field(default=None, ge=0)
+    taker_net_volume: float | None = None
+    taker_buy_sell_ratio: float | None = Field(default=None, ge=0)
+    liquidation_buy_order_size: float | None = Field(default=None, ge=0)
+    liquidation_sell_order_size: float | None = Field(default=None, ge=0)
+    coverage: dict[str, bool] = Field(default_factory=dict)
+    freshness_seconds: dict[str, float | None] = Field(default_factory=dict)
+    latest_observed_at: datetime | None = None
+    evidence_count: int = Field(default=0, ge=0)
+    advisory_only: bool = True
+    directional_vote: None = None
+
+
 class DirectionalProbabilities(Contract):
     """Calibrated probabilities; never a bare up/down claim (architecture §4.1)."""
 
