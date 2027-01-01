@@ -443,10 +443,10 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Added `ingest_economic_release_results`: append-only, idempotent persistence of actual/consensus releases, raw response retention and separate source publication/local receipt timestamps. Validated with an isolated PostgreSQL integration test; no user database was touched.
 
 
-## PR #140 — Multi-market Session & ADR context (implementation)
+## PR #140 — Multi-market Session & ADR context (merged)
 
 - The Session & ADR strategy engine now accepts an explicit trading-day configuration. FX/Gold retain the Forexer 17:00 New York rollover; Crypto uses UTC calendar days for ADR, prior-day levels and session range grouping.
 - Crypto SessionAgent analysis emits the same auditable, non-tradable candidate schema as FX/Gold. Tokyo/London/New York windows are explicitly labelled as global liquidity windows for a 24/7 market, not exchange opening hours.
 - Session-dependent generator families (Asia range breakout, Session ADR, London momentum, New York continuation and Session reversal) now accept Crypto profiles. Equity remains excluded from these session-dependent families.
 - Regression tests cover UTC day semantics, existing FX rollover compatibility, Crypto candidate output, supported family profiles and non-execution guarantees.
-- PR CI and post-merge CI are the completion gates. No backtest, research batch, data extraction, DB migration, broker request, order or Vercel deployment is part of this change.
+- PR #140 merged to `main` as `b1564f518f9e6484af4a75a836f5f5d3b203e040`. PR CI run `53190670270` and post-merge `main` CI run `53190842097` both passed all three groups (`checks`, `integration`, `dashboard`). No backtest, research batch, data extraction, DB migration, broker request, order or Vercel deployment was performed.
