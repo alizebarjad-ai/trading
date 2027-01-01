@@ -351,7 +351,7 @@ def parse_bea_calendar(html: str, *, year: int, source_url: str | None = None) -
             continue
         try:
             day = datetime.strptime(f"{date_match.group(1)} {year}", "%B %d %Y").date()
-            clock = datetime.strptime(time_match.group(1).upper(), "%I:%M %p").time()
+            clock = datetime.strptime(re.sub(r"\s+", "", time_match.group(1).upper()), "%I:%M%p").time()
         except ValueError:
             continue
         title = row[2].strip()
