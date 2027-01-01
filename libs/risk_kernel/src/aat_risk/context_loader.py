@@ -281,6 +281,7 @@ def _load_spread(
 
 
 FX_RATE_VENUE = "forexer"
+FX_RATE_TIMEFRAME = "1h"
 FX_RATE_MAX_AGE_BARS = 2
 
 
@@ -348,9 +349,9 @@ def _fx_rate_quote_to_base(
     quote_ccy: str | None,
     base_currency: str,
     now: datetime,
-    timeframe: str | None,
 ) -> Decimal:
-    """Convert quote currency to portfolio currency using fresh, exact-timeframe Forexer FX bars."""
+    """Convert quote currency using fresh one-hour Forexer FX bars."""
+
     target = base_currency.strip().upper()
     source = quote_ccy.strip().upper() if quote_ccy else None
     if not target:
@@ -359,23 +360,19 @@ def _fx_rate_quote_to_base(
         raise ContextUnavailable("instrument quote currency is missing")
     if source == target:
         return Decimal("1")
-    if timeframe is None:
-        raise ContextUnavailable(
-            f"cannot convert {source}->{target} without the decision timeframe"
-        )
     direct_id = _find_forexer_fx_instrument(conn, target, source)
     if direct_id is not None:
-        close = _latest_close(conn, direct_id, now, timeframe)
+        close = _latest_close(conn, direct_id, now, FX_RATE_TIMEFRAME)
         if close is not None:
             return Decimal("1") / close
     reverse_id = _find_forexer_fx_instrument(conn, source, target)
     if reverse_id is not None:
-        close = _latest_close(conn, reverse_id, now, timeframe)
+        close = _latest_close(conn, reverse_id, now, FX_RATE_TIMEFRAME)
         if close is not None:
             return close
     raise ContextUnavailable(
         f"no fresh {FX_RATE_VENUE} FX rate {source}->{target} at "
-        f"{_as_utc(now).isoformat()} for timeframe {timeframe}"
+        f"{_as_utc(now).isoformat()} for timeframe {FX_RATE_TIMEFRAME}"
     )
 
 
@@ -498,7 +495,6 @@ def _load_open_positions(
     portfolio_id: UUID,
     base_currency: str,
     now: datetime,
-    timeframe: str | None,
 ) -> tuple[OpenPosition, ...]:
     """Open positions mirrored from execution (trading.positions) for this portfolio."""
     rows = (
@@ -522,7 +518,7 @@ def _load_open_positions(
         contract_size = Decimal(str(row["contract_size"]))
         avg_price = Decimal(str(row["avg_entry_price"]))
         stop_price = Decimal(str(row["stop_price"]))
-        fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now, timeframe)
+        fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now)
         out.append(
             OpenPosition(
                 instrument_id=UUID(str(row["instrument_id"])),
@@ -624,10 +620,8 @@ def load_risk_context(
         fresh = _fresh_snapshot(conn, intent.portfolio_id, now_utc)
         connectivity_ok = _load_connectivity(conn, intent.portfolio_id, now_utc)
         base_currency = str(portfolio["base_currency"])
-        fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc, timeframe)
-        open_positions = _load_open_positions(
-            conn, intent.portfolio_id, base_currency, now_utc, timeframe
-        )
+        fx_rate = _fx_rate_quote_to_base(conn, inst_row["quote_ccy"], base_currency, now_utc)
+        open_positions = _load_open_positions(conn, intent.portfolio_id, base_currency, now_utc)
         reserved_risk = _load_reserved_risk(conn, intent.portfolio_id)
         seen_idempotency_keys = _load_seen_idempotency_keys(conn, intent.portfolio_id)
         correlation_cluster = _load_correlation_cluster(
