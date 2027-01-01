@@ -408,7 +408,6 @@ def test_higher_trust_licensed_source_replaces_public_duplicate_attribution(engi
 def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: Engine) -> None:
     provider_item_id = "urn:newsml:reuters.com:20261226:story-42"
 
-
     class FakeProvider:
         name = "reuters"
         queries: ClassVar[dict[str, str]] = {"EUR-USD": "EUR/USD"}
