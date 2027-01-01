@@ -14,7 +14,6 @@ from aat_core.contracts.signing import canonical_json
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
-from aat_portfolio.exposure import FXConversion, FXPosition, build_currency_exposure_map
 from aat_portfolio.domain import (
     AccessDenied,
     PortfolioDetail,
@@ -26,6 +25,7 @@ from aat_portfolio.domain import (
     nav_from_daily_state,
     visible_portfolios,
 )
+from aat_portfolio.exposure import FXConversion, FXPosition, build_currency_exposure_map
 
 
 def _as_utc(value: datetime) -> datetime:
