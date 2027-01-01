@@ -8,6 +8,7 @@
 - PR #126: آداپترهای opt-in برای Reuters/LSEG و Bloomberg، provenance نسخه/منبع خبر، lineage اصلاحیه‌ها و فیلتر خبر superseded ادغام شد؛ merge commit `47ffb253c43db9e5e235d38a9a881fa5d8a054c7` و CI روی main موفق.
 - PR #127: داده مشتقات Bybit شامل funding، OI، long/short account ratio، liquidation و snapshot دفتر سفارش در main ادغام شد؛ CI موفق. هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
 - PR #128: عامل مشتقات فقط-شواهد به گراف تحلیل Crypto متصل شد؛ CI پس از merge روی main در هر سه گروه checks، integration و dashboard موفق بود.
+- PR #129: قدرت نسبی ارزها از کندل‌های ذخیره‌شده، با جداسازی Venue و حداقل دو جفت‌ارز برای هر امتیاز، به تحلیل بین‌بازاری افزوده شد؛ ادغام و CI پس از merge موفق.
 - تا پایان کدنویسی فازهای غیر بک‌تستی، استخراج داده جدید از Forexer/Bybit/Bloomberg/Reuters ممنوع است. بک‌تست همچنان متوقف است و deployment در Vercel مجاز نیست.
 
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
@@ -411,8 +412,10 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - Missing/ambiguous derivatives context is visible as optional degradation and does not downgrade a valid spot-market vote. The agent has no trade-signal or execution authority.
 - No new market data was extracted, no Neon migration/upload was run, and no Vercel deployment or backtest was created.
 
-## FX currency-strength context — implementation under review
+## PR #129 — FX currency-strength context (merged)
 
-- The correlation context is being extended with venue-separated FX relative-momentum contributions using only aligned stored Forexer/Yahoo bars and explicit base/quote metadata.
-- Currency scores require at least two observed pairs; single-pair currencies remain explicitly unavailable. The output is contextual evidence, not a directional signal.
-- No provider request, market-data extraction, database write, migration, backtest or deployment is part of this change.
+- PR #129 merged to main as `91f502a66948a5bc8f5591c3f61f8e2450975923`; post-merge checks, integration and dashboard CI jobs all succeeded.
+- The correlation context now computes venue-separated FX relative momentum from aligned stored bars and explicit base/quote metadata. Pair returns are converted to signed base/quote contributions with source instrument IDs and point-in-time window timestamps.
+- Currency scores require at least two distinct pairs per currency. Thin currencies remain explicitly unavailable; Forexer and Yahoo are never combined. The output is context-only and excluded from directional voting.
+- This is not yet a portfolio currency-exposure map: aggregating actual open-position exposure by currency, contract size and point-in-time FX conversion remains outstanding. Broader FX pair coverage also remains necessary before most individual currencies can receive a score.
+- No provider request, market-data extraction, database write, migration, backtest or deployment was part of this change.
