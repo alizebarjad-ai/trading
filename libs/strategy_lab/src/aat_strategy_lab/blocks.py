@@ -36,7 +36,7 @@ SESSION_CONTEXT_FAMILIES = frozenset(
 SESSION_CONTEXT_ASSET_CLASSES = frozenset({"forex", "gold", "crypto"})
 ALLOWED_BLOCKS: dict[str, tuple[str, ...]] = {
     "trend_following": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
-    "momentum": ("ema_cross", "rsi_filter", "atr_stop", "time_stop"),
+    "momentum": ("atr_momentum", "atr_stop", "time_stop"),
     "breakout": ("donchian_channel", "rsi_filter", "atr_stop", "time_stop"),
     "asia_range_breakout": ("asia_range", "atr_stop", "time_stop"),
     "price_action": (
@@ -92,6 +92,15 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
         "take_profit_atr": {"type": "float", "low": 2.0, "high": 8.0, "default": 4.0, "step": 0.5},
         "max_bars": {"type": "int", "low": 10, "high": 60, "default": 30, "step": 5},
         "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.01, "step": 0.002},
+    },
+    "momentum": {
+        "momentum_lookback": {"type": "int", "low": 5, "high": 40, "default": 12, "step": 1},
+        "momentum_atr_threshold": {"type": "float", "low": 0.25, "high": 3.0, "default": 1.0, "step": 0.25},
+        "atr_period": {"type": "int", "low": 7, "high": 21, "default": 14, "step": 1},
+        "atr_stop": {"type": "float", "low": 0.75, "high": 4.0, "default": 1.5, "step": 0.25},
+        "take_profit_atr": {"type": "float", "low": 1.0, "high": 8.0, "default": 3.0, "step": 0.5},
+        "max_bars": {"type": "int", "low": 5, "high": 60, "default": 20, "step": 5},
+        "risk_per_trade": {"type": "float", "low": 0.002, "high": 0.02, "default": 0.005, "step": 0.001},
     },
     "breakout": {
         "lookback": {"type": "int", "low": 10, "high": 60, "default": 20, "step": 5},
@@ -198,7 +207,7 @@ PARAM_RANGES: dict[str, dict[str, Any]] = {
 
 FAMILY_TO_TEMPLATE = {
     "trend_following": "ema_cross",
-    "momentum": "ema_cross",
+    "momentum": "momentum",
     "breakout": "breakout",
     "mean_reversion": "mean_reversion",
     "asia_range_breakout": "asia_range",

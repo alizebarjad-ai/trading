@@ -340,6 +340,55 @@ _BREAKOUT_ON_BAR = """
         return None
 """
 
+_MOMENTUM_ON_BAR = """
+    def on_bar(self, ctx):
+        self._update(ctx)
+        st = ctx["state"]
+        p = self.p
+        closes = ctx["closes"]
+        lookback = p["momentum_lookback"]
+        atr = st["atr"]
+        if len(closes) <= lookback or atr <= 0.0:
+            return None
+        impulse = closes[-1] - closes[-1 - lookback]
+        impulse_atr = impulse / atr
+        previous = st.get("momentum_atr_units", 0.0)
+        st["momentum_atr_units"] = impulse_atr
+        threshold = p["momentum_atr_threshold"]
+        if ctx.get("in_position", False):
+            return None
+        if previous < threshold <= impulse_atr:
+            return {
+                "direction": "long",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "atr_momentum_long",
+            }
+        if previous > -threshold >= impulse_atr:
+            return {
+                "direction": "short",
+                "stop_distance": atr * p["atr_stop"],
+                "take_profit_distance": atr * p["take_profit_atr"],
+                "rationale_code": "atr_momentum_short",
+            }
+        return None
+
+    def on_position(self, ctx):
+        st = ctx["state"]
+        side = ctx["side"]
+        if ctx["bars_held"] >= self.p["max_bars"]:
+            return {"action": "exit", "reason": "time"}
+        impulse_atr = st.get("momentum_atr_units")
+        if impulse_atr is None:
+            return None
+        if side == "long" and impulse_atr <= 0.0:
+            return {"action": "exit", "reason": "momentum_reversal"}
+        if side == "short" and impulse_atr >= 0.0:
+            return {"action": "exit", "reason": "momentum_reversal"}
+        return None
+"""
+
+
 _MEANREV_ON_BAR = """
     def on_bar(self, ctx):
         self._update(ctx)
@@ -1108,6 +1157,7 @@ _ADX_TREND_ON_BAR = """
 
 _TEMPLATES = {
     "ema_cross": _EMA_ON_BAR,
+    "momentum": _MOMENTUM_ON_BAR,
     "breakout": _BREAKOUT_ON_BAR,
     "asia_range": _ASIA_RANGE_ON_BAR,
     "price_action": _PRICE_ACTION_ON_BAR,
@@ -1129,6 +1179,10 @@ def manifest_for(spec: StrategySpec) -> dict[str, Any]:
         "family": spec.family,
         "asset_class": spec.asset_class,
         "template": spec.template,
+        "required_contexts": ["session_context"] if spec.family in SESSION_CONTEXT_FAMILIES else [],
+        "timeframe_policy": "intraday_only"
+        if spec.family in SESSION_CONTEXT_FAMILIES
+        else "canonical_timeframes",
         "params": merged,
         "rationale": spec.rationale,
         "entrypoint": "strategy.py:TradingStrategy",
