@@ -590,6 +590,109 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     assert missing.status_code == 404
 
 
+def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+
+    class RetryableAdapter(ScriptedAdapter):
+        def cancel(self, client_order_id: str, *, now: datetime, venue_order_id: str | None = None) -> bool:
+            del client_order_id, now, venue_order_id
+            return True
+
+    # Entry fill, protective stop acknowledgement, first flatten rejection,
+    # second flatten fill. Only a definitive terminal rejection permits retry.
+    adapter = RetryableAdapter(behaviors=["fill", "ack", "reject", "fill"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    position_id = str(_positions(engine, ids)[0]["position_id"])
+
+    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert first.status_code == 202, first.text
+    assert first.json()["state"] == "REJECTED"
+
+    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert second.status_code == 202, second.text
+    assert second.json()["state"] == "FILLED"
+    assert first.json()["order_id"] != second.json()["order_id"]
+    assert len(adapter.requests) == 4
+
+    with engine.connect() as conn:
+        attempts = (
+            conn.execute(
+                text(
+                    "SELECT o.order_id, o.state, d.idempotency_key, d.signal "
+                    "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
+                    "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                    "ORDER BY (d.signal ->> 'flatten_attempt')::integer"
+                ),
+                {"pid": position_id},
+            )
+            .mappings()
+            .all()
+        )
+    assert len(attempts) == 2
+    assert attempts[0]["idempotency_key"] != attempts[1]["idempotency_key"]
+    assert attempts[0]["signal"]["flatten_attempt"] == 0
+    assert attempts[1]["signal"]["flatten_attempt"] == 1
+    assert _positions(engine, ids)[0]["state"] == "CLOSED"
+
+
+def test_flatten_does_not_duplicate_an_unresolved_or_acknowledged_order(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["fill", "ack", "ack"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    position_id = str(_positions(engine, ids)[0]["position_id"])
+
+    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert first.status_code == second.status_code == 202
+    assert first.json()["order_id"] == second.json()["order_id"]
+    assert first.json()["idempotent_replay"] is False
+    assert second.json()["idempotent_replay"] is True
+    assert len(adapter.requests) == 3
+
+
+def test_flatten_does_not_resubmit_unknown_submit(engine: Engine) -> None:
+    _seed_market(engine)
+    ids = _seed_portfolio(engine)
+    adapter = ScriptedAdapter(behaviors=["fill", "ack", "timeout"])
+    client = _client(engine, adapter)
+    intent = _intent(ids)
+    decision = _decision_for(intent)
+    placed = client.post(
+        "/internal/execution/orders",
+        json=_body(intent, decision),
+        headers={"Idempotency-Key": decision.decision_ref},
+    )
+    assert placed.status_code == 202
+    position_id = str(_positions(engine, ids)[0]["position_id"])
+
+    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert first.status_code == second.status_code == 202
+    assert first.json()["state"] == "UNKNOWN_SUBMIT"
+    assert second.json()["state"] == "UNKNOWN_SUBMIT"
+    assert first.json()["order_id"] == second.json()["order_id"]
+    assert second.json()["idempotent_replay"] is True
+    assert len(adapter.requests) == 3
+
+
 def test_reconciliation_reports_position_mismatch_and_health(engine: Engine) -> None:
     _seed_market(engine)
     ids = _seed_portfolio(engine)

@@ -1,3 +1,5 @@
+> **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.1.md](../GOVERNING_SPECIFICATION_v1.1.md) — نسخه ۱.۱، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
+
 # وضعیت تحویل
 
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
@@ -316,3 +318,15 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - PR #38 و PR #40 پس از درخواست توقف، توسط فرایند دیگری در main ادغام شدند. این ادغام‌ها مجوز ادامه کار بک‌تست نیستند و هیچ اقدام دیگری در این حوزه انجام نمی‌شود.
 - مراحل باقی‌مانده: خانواده‌های مستقل Session، تقویم رویدادهای اقتصادی CPI/NFP/GDP و تصمیم‌های بانک مرکزی با منبع رسمی BOJ، جریان ETF و عرضه/تقاضای طلا، مشتقات و Cross-Market، تکمیل چرخه OOF Meta-Learner و اتصال یادگیری/پایش معاملات.
 - پس از اتمام مراحل غیر‌بک‌تستی بالا، بازگشت به اصلاح موتور و اعتبارسنجی بک‌تست به کاربر یادآوری شود. Live همچنان غیرفعال است.
+
+
+## Governing specification v1.1 adoption — 2027-01-01
+
+- PR #118 merged to main as `a87e6c8f79d58890c885cadfe7c2f83037d5edf9`; the authoritative development plan is `GOVERNING_SPECIFICATION_v1.1.md`.
+- Hard constraints now in force: no new market-data extraction until all non-backtest coding is complete; existing local Forexer/market data is used without requiring Neon; Bloomberg and Reuters/LSEG and other professional providers are in scope subject to actual access and licensing; backtests/research remain paused until G10; no unnecessary Vercel deployments; Live remains explicitly human-gated.
+
+## Execution safety audit — 2027-01-01
+
+- Source review confirmed that `flatten_position` returned a prior rejected/canceled flatten order forever because the idempotency key did not distinguish a new attempt. A definitive venue rejection therefore prevented a later operator retry. Fix and regression tests are tracked in the current execution-safety PR.
+- Source review confirmed that the exit/reduce/flatten path rejected R018 when spread/book data was missing, stale, invalid or above the entry threshold. This contradicted the risk-reduction principle. R018 must be entry-only; exit spread is retained as non-blocking audit telemetry. Fix and regression tests are tracked in the current execution-safety PR.
+- Unknown, submitting, acknowledged or partially-filled flatten orders must never be resubmitted until authoritative reconciliation or confirmed cancellation/rejection. Only terminal no-fill rejection/cancellation permits a new attempt.

@@ -2,8 +2,8 @@
 
 Rules run in the documented order. The first `reject` is final. `resize` rules
 only shrink the quantity. Exit/reduce/flatten intents are checked against the
-smaller subset (R001-R006, R011, R012, R018-spread) so that reducing risk is
-never blocked; R007/R008 still record the halt state.
+smaller subset (R001-R006, R011, R012). R018 is entry-only and is recorded as
+non-blocking telemetry for risk-reducing exits; R007/R008 still record the halt state.
 """
 
 from __future__ import annotations
@@ -196,45 +196,18 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
             return reject("R012", r012_inputs, "R012_SIGNAL_VALIDITY")
         pass_check("R012", r012_inputs)
 
-        # R018 LIQUIDITY_SPREAD (exit path checks the spread only)
-        # Bid, ask, timestamp and spread must all be present and valid.
-        if inst.spread_bps is None:
-            return reject("R018", {"spread_bps": None}, "R018_NO_SPREAD")
-        if inst.bid is None or inst.ask is None:
-            return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NO_BOOK")
-        try:
-            if not inst.bid.is_finite() or not inst.ask.is_finite() or not inst.spread_bps.is_finite():
-                return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NONFINITE")
-        except Exception:
-            return reject("R018", {"bid": inst.bid, "ask": inst.ask}, "R018_NONFINITE")
-        if inst.bid <= 0 or inst.ask <= 0:
-            return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_NONPOSITIVE")
-        if not (inst.bid < inst.ask):
-            return reject("R018", {"bid": str(inst.bid), "ask": str(inst.ask)}, "R018_INVALID_BOOK")
-        if inst.spread_ts is None:
-            return reject("R018", {"spread_ts": None}, "R018_NO_SPREAD_TS")
-        if inst.spread_ts > ctx.now:
-            return reject("R018", {"spread_ts": str(inst.spread_ts)}, "R018_FUTURE_TS")
-        spread_age = (ctx.now - inst.spread_ts).total_seconds()
-        if spread_age > policy.max_spread_age_s:
-            return reject("R018", {"spread_age_s": spread_age}, "R018_STALE_SPREAD")
-        # Consistency: computed spread from bid/ask vs reported spread_bps.
-        mid = (inst.bid + inst.ask) / Decimal("2")
-        if mid > 0:
-            computed_bps = (inst.ask - inst.bid) / mid * Decimal("10000")
-            if abs(computed_bps - inst.spread_bps) > Decimal("1"):
-                return reject(
-                    "R018",
-                    {"computed_bps": str(computed_bps), "spread_bps": str(inst.spread_bps)},
-                    "R018_SPREAD_MISMATCH",
-                )
-        if inst.spread_bps > policy.max_spread_bps:
-            return reject(
-                "R018",
-                {"spread_bps": str(inst.spread_bps), "max_spread_bps": str(policy.max_spread_bps)},
-                "R018_SPREAD",
-            )
-        pass_check("R018", {"spread_bps": str(inst.spread_bps)})
+        # R018 is an entry-admission guard. Risk-reducing exits must remain possible
+        # when spread/book data is missing, stale or unusually wide. Preserve any
+        # available observation for audit, but never reject an exit on R018.
+        exit_spread_inputs = {
+            "spread_bps": str(inst.spread_bps) if inst.spread_bps is not None else None,
+            "bid": str(inst.bid) if inst.bid is not None else None,
+            "ask": str(inst.ask) if inst.ask is not None else None,
+            "spread_ts": inst.spread_ts.isoformat() if inst.spread_ts is not None else None,
+            "enforcement": "entry_only",
+            "risk_reducing_exit": True,
+        }
+        pass_check("R018", exit_spread_inputs, "R018_EXIT_BYPASS")
 
         qty = intent.requested_quantity
         if qty is None:

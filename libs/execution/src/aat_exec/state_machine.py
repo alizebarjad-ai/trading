@@ -124,6 +124,7 @@ _POSITION_TRANSITIONS: dict[tuple[PositionState, str], PositionState] = {
     (PositionState.PARTIALLY_CLOSED, PositionEvent.EXIT_SENT): PositionState.EXITING,
     (PositionState.PARTIALLY_CLOSED, PositionEvent.PARTIAL_CLOSE): PositionState.PARTIALLY_CLOSED,
     (PositionState.PARTIALLY_CLOSED, PositionEvent.FULL_CLOSE): PositionState.CLOSED,
+    (PositionState.EXITING, PositionEvent.EXIT_SENT): PositionState.EXITING,
     (PositionState.EXITING, PositionEvent.PARTIAL_CLOSE): PositionState.PARTIALLY_CLOSED,
     (PositionState.EXITING, PositionEvent.FULL_CLOSE): PositionState.CLOSED,
     (PositionState.ERROR_UNPROTECTED, PositionEvent.FULL_CLOSE): PositionState.CLOSED,

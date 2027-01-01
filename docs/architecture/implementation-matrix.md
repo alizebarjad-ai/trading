@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `8fa2906b277e082275aa60e9347b9ca2bebc978b`, inspected 2026-12-31. Includes merged PRs #34–#44 and #63–#76, plus Session & ADR integration.  
+**Snapshot:** main commit `a87e6c8f79d58890c885cadfe7c2f83037d5edf9`, inspected 2027-01-01. Governing authority: `GOVERNING_SPECIFICATION_v1.1.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -233,3 +233,12 @@ generic drift-monitoring primitive, not yet a production MetaLearner monitor:
 there is no automatic feature-window collection, model-performance feed,
 alerting or retraining proposal orchestration. No data was extracted, no
 model was trained or activated, and no backtest or deployment was run.
+
+
+## 2027-01-01 execution safety audit
+
+| Capability | Current code evidence | Status | Required behavior / gate |
+|---|---|---|---|
+| Flatten retry idempotency | `libs/execution/src/aat_exec/engine.py::flatten_position`, `flatten_key`; position/order state machines | FIX IN PROGRESS | A repeated request returns an unresolved/active order; unknown outcomes are reconciled; only confirmed terminal rejection/cancellation permits a distinct retry key. Repeated EXIT_SENT while EXITING is a safe idempotent state transition. |
+| R018 on risk-reducing exits | `libs/risk_kernel/src/aat_risk/rules.py::evaluate_rules`; `docs/06-risk-kernel.md` | FIX IN PROGRESS | R018 rejects entry only. Exit/reduce/flatten retain spread telemetry but missing/stale/wide spread must not block reducing exposure. |
+
