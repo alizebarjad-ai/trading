@@ -14,8 +14,8 @@ from aat_portfolio.store import (
     create_snapshot,
     get_portfolio,
     list_portfolios,
-    portfolio_detail,
     portfolio_currency_exposure,
+    portfolio_detail,
     snapshot_from_daily_state,
 )
 from sqlalchemy import Engine, text
