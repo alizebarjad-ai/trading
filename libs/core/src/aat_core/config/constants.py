@@ -148,6 +148,7 @@ class AgentName(StrEnum):
     SENTIMENT = "sentiment_agent"
     MARKET_REGIME = "market_regime_agent"
     CORRELATION = "correlation_agent"
+    DERIVATIVES = "derivatives_agent"
     CHIEF_INTELLIGENCE = "chief_intelligence_agent"
     STRATEGY_RESEARCH = "strategy_research_agent"
     STRATEGY_EVALUATION = "strategy_evaluation_agent"
