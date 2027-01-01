@@ -204,7 +204,9 @@ def test_snapshot_from_daily_state_uses_nav_formula(engine: Engine) -> None:
 
 
 
-def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(engine: Engine) -> None:
+def test_portfolio_currency_exposure_reads_open_fx_positions_point_in_time(
+    engine: Engine,
+) -> None:
     ids = _seed(engine)
     portfolio_id = UUID(ids["a1"])
     instrument_id = uuid4()
