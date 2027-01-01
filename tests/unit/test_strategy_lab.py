@@ -1762,6 +1762,6 @@ def test_session_reversal_requires_prior_day_sweep_and_reclaim() -> None:
     assert signal["rationale_code"] == "session_reversal_prior_high_sweep"
 
 
-def test_session_strategy_families_reject_non_fx_asset_classes() -> None:
-    with pytest.raises(ValueError, match="supports forex and gold only"):
+def test_session_strategy_families_reject_equity_asset_class() -> None:
+    with pytest.raises(ValueError, match="requires session context"):
         spec_from_family("invalid_session_asset", "london_momentum", "equity")
