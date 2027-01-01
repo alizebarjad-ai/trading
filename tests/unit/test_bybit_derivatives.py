@@ -167,9 +167,7 @@ def test_liquidation_subscription_and_parser_preserve_event_identity() -> None:
 
 def test_liquidation_parser_rejects_unrelated_or_invalid_messages() -> None:
     with pytest.raises(VenueError, match="allLiquidation"):
-        parse_liquidation_message(
-            {"topic": "orderbook.50.BTCUSDT", "data": {}}, quantity_unit="BTC"
-        )
+        parse_liquidation_message({"topic": "orderbook.50.BTCUSDT", "data": {}}, quantity_unit="BTC")
     with pytest.raises(VenueError, match="side"):
         parse_liquidation_message(
             {
