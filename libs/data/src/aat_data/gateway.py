@@ -223,7 +223,11 @@ class DataGateway:
         analysis lists that symbol are returned.
         """
         as_of_utc = to_utc(as_of)
-        clauses = ["n.published_at <= :as_of", "n.received_at <= :as_of"]
+        clauses = [
+            "n.published_at <= :as_of",
+            "n.received_at <= :as_of",
+            "n.superseded_by_news_id IS NULL",
+        ]
         params: dict[str, Any] = {"as_of": as_of_utc, "limit": limit}
         if symbol is not None:
             clauses.append("a.instruments @> ARRAY[:sym]::text[]")
