@@ -530,8 +530,18 @@ _PRICE_ACTION_ON_BAR = """
         body = abs(c - o)
         upper_wick = h - max(o, c)
         lower_wick = min(o, c) - l
-        bullish_pin = rng > 0 and lower_wick > 2.0 * body and lower_wick > 0.5 * rng
-        bearish_pin = rng > 0 and upper_wick > 2.0 * body and upper_wick > 0.5 * rng
+        bullish_pin = (
+            rng > 0
+            and lower_wick > upper_wick
+            and lower_wick > 2.0 * body
+            and lower_wick > 0.5 * rng
+        )
+        bearish_pin = (
+            rng > 0
+            and upper_wick > lower_wick
+            and upper_wick > 2.0 * body
+            and upper_wick > 0.5 * rng
+        )
         if (bullish_structure and c > recent_high) or bullish_pin:
             return {
                 "direction": "long",
