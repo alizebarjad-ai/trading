@@ -36,6 +36,12 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE INDEX ix_news_items_provider_metadata
+        ON intel.news_items USING GIN (provider_metadata jsonb_path_ops)
+        """
+    )
+    op.execute(
+        """
         CREATE INDEX ix_news_items_active_published
         ON intel.news_items (published_at DESC)
         WHERE superseded_by_news_id IS NULL
@@ -45,6 +51,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS ix_news_items_active_published")
+    op.execute("DROP INDEX IF EXISTS ix_news_items_provider_metadata")
     op.execute("DROP INDEX IF EXISTS ix_news_items_provider_identity")
     op.execute(
         """
