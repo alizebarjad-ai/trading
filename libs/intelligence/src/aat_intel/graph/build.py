@@ -164,7 +164,17 @@ def _vote(results: dict[str, AgentMessage]) -> dict[str, Any] | None:
 def _chief_message(
     ctx: AgentContext, agents: list[AgentCallable], results: dict[str, AgentMessage]
 ) -> AgentMessage:
-    degraded = sorted(name for name, msg in results.items() if msg.status is not AgentStatus.OK)
+    # Derivatives are optional evidence enrichment. Missing derivatives data must be
+    # visible in the report without downgrading an otherwise valid spot-market vote.
+    derivatives = results.get(AgentName.DERIVATIVES.value)
+    optional_degraded = sorted(
+        name for name, msg in results.items()
+        if name == AgentName.DERIVATIVES.value and msg.status is not AgentStatus.OK
+    )
+    degraded = sorted(
+        name for name, msg in results.items()
+        if msg.status is not AgentStatus.OK and name != AgentName.DERIVATIVES.value
+    )
     failed = sorted(name for name, msg in results.items() if msg.status is AgentStatus.FAILED)
     # The vote needs technical + regime. Auxiliary agents (correlation) add context;
     # if one of them is degraded the chief keeps the vote but flags the run as degraded.
@@ -172,6 +182,15 @@ def _chief_message(
 
     if vote is not None:
         payload = {**vote, "degraded_agents": degraded}
+    if optional_degraded:
+        payload["optional_degraded_agents"] = optional_degraded
+    if derivatives is not None:
+        payload["derivatives_context"] = {
+            "status": derivatives.status.value,
+            "payload": derivatives.payload,
+            "rationale": derivatives.rationale,
+            "evidence": [item.model_dump(mode="json") for item in derivatives.evidence],
+        }
     else:
         payload = {
             "direction": None,
