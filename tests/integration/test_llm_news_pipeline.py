@@ -282,7 +282,7 @@ def test_news_pipeline_sync_analysis_and_dedupe(engine: Engine) -> None:
 def test_licensed_provider_headlines_are_stored_without_raw_payloads(engine: Engine) -> None:
     class FakeProvider:
         name = "bloomberg"
-        queries = {"AAPL": "AAPL"}
+        queries: ClassVar[dict[str, str]] = {"AAPL": "AAPL"}
 
         def fetch_for_instrument(
             self, symbol: str, *, start: datetime | None, end: datetime, limit: int
@@ -406,7 +406,7 @@ def test_revised_provider_story_supersedes_old_version_in_agent_reads(engine: En
     provider_item_id = "urn:newsml:reuters.com:20261226:story-42"
     class FakeProvider:
         name = "reuters"
-        queries = {"EUR-USD": "EUR/USD"}
+        queries: ClassVar[dict[str, str]] = {"EUR-USD": "EUR/USD"}
 
         def fetch_for_instrument(
             self, symbol: str, *, start: datetime | None, end: datetime, limit: int
