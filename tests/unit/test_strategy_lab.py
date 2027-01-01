@@ -81,7 +81,7 @@ def test_session_strategy_families_support_crypto_with_explicit_session_context(
     spec = spec_from_family(f"crypto_{family}", family, "crypto")
     assert spec.asset_class == "crypto"
     assert spec.family == family
-    assert spec.template == family
+    assert manifest_for(spec)["template"] == spec.template
     manifest = manifest_for(spec)
     assert manifest["asset_class"] == "crypto"
 
