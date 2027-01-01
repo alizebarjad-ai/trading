@@ -1,4 +1,4 @@
-"""News pipeline sync: fetch RSS -> dedupe -> store -> analyze -> contradictions.
+"""News pipeline sync: fetch public and licensed providers -> dedupe -> store -> analyze.
 
 De-duplication (docs/04 §6):
   1. exact: `content_hash = sha256(normalized title + '\\n' + normalized body)`
@@ -6,8 +6,9 @@ De-duplication (docs/04 §6):
   2. near-duplicate: 64-bit SimHash of token bigrams; an item is skipped when its
      Hamming distance to an item received in the last 24 hours is <= 3.
 
-Raw RSS bodies are stored in `market_data.raw_payloads` under a `news:<feed>`
-ingest run. All rows carry `published_at` and `received_at` (look-ahead filter).
+Public RSS bodies are stored in `market_data.raw_payloads`. Licensed provider
+responses are normalized to permitted metadata and are not copied as raw payloads.
+All rows carry `published_at` and `received_at` (look-ahead filter).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from aat_news.analysis import (
     untrusted_block,
     validate_llm_fields,
 )
+from aat_news.providers import NewsProvider
 from aat_news.rss import (
     TRUST,
     FeedItem,
@@ -45,7 +47,6 @@ from aat_news.rss import (
     normalize,
     parse_rss,
 )
-from aat_news.providers import NewsProvider
 
 DEFAULT_SYMBOLS = "BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY,XAU-USD"
 DEFAULT_LIMIT = 10
@@ -351,7 +352,7 @@ def sync_news(
     throttle_s: float = 1.0,
     providers: list[NewsProvider] | None = None,
 ) -> NewsSyncResult:
-    """Fetch asset-aware Google News per symbol + SEC press releases, store, analyze."""
+    """Fetch RSS and opt-in licensed providers, store permitted fields, and analyze."""
     now_utc = to_utc(now or datetime.now(UTC))
     syms = symbols if symbols is not None else _symbols(engine)
     real_http = get is http_get
