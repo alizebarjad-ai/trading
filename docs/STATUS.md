@@ -2,6 +2,13 @@
 
 # وضعیت تحویل
 
+## آخرین پیشرفت بر اساس سند حاکم نسخه ۱.۲
+
+- PR #125: رأی جهت‌دار Chief فقط از Direction Model دارای provenance تولید می‌شود؛ CI و ادغام موفق.
+- PR #126: آداپترهای opt-in برای Reuters/LSEG و Bloomberg، provenance نسخه/منبع خبر، lineage اصلاحیه‌ها و فیلتر خبر superseded ادغام شد؛ merge commit `47ffb253c43db9e5e235d38a9a881fa5d8a054c7` و CI روی main موفق.
+- PR #127 (در حال توسعه): Bybit V5 derivatives شامل open interest، long/short account ratio، funding normalization، liquidation parsing، order-book snapshot و storage با فیلتر as_of. فقط synthetic tests؛ هیچ داده زنده دریافت نشده و migration روی DB واقعی اجرا نشده.
+- تا پایان کدنویسی فازهای غیر بک‌تستی، استخراج داده جدید از Forexer/Bybit/Bloomberg/Reuters ممنوع است. بک‌تست همچنان متوقف است و deployment در Vercel مجاز نیست.
+
 مبنا: `docs/08-testing-and-delivery.md`. هر فاز پس از عبور از چک‌لیست خروج، اینجا علامت می‌خورد.
 
 ## فاز ۰ — پایه (Foundation) — در جریان
