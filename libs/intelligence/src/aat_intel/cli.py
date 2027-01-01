@@ -76,8 +76,7 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             continue
         if instrument is None:
             print(
-                f"[FAIL] {symbol}: instrument not seeded"
-                + (f" at venue {venue}" if venue else ""),
+                f"[FAIL] {symbol}: instrument not seeded" + (f" at venue {venue}" if venue else ""),
                 file=sys.stderr,
             )
             failed = True
