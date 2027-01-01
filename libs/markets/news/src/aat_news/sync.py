@@ -73,6 +73,23 @@ def seed_hash(text_value: str) -> str:
     return content_hash(f"{normalize(text_value)}")
 
 
+def _provider_metadata(item: FeedItem) -> dict[str, Any]:
+    metadata = dict(item.provider_metadata)
+    if item.provider_item_id:
+        observations = list(metadata.get("provider_observations", []))
+        observation = {
+            "source": item.source,
+            "provider_item_id": item.provider_item_id,
+            "provider_version": item.provider_version,
+            "source_url": item.source_url,
+            "trust_score": item.trust_score,
+        }
+        if observation not in observations:
+            observations.append(observation)
+        metadata["provider_observations"] = observations
+    return metadata
+
+
 def simhash(text_value: str) -> int:
     tokens = normalize(text_value).split()
     bigrams = [f"{a} {b}" for a, b in itertools.pairwise(tokens)] or tokens
@@ -164,7 +181,11 @@ def _insert_items(
             chash = seed_hash(f"{item.title}\n{item.body}")
             duplicate = (
                 conn.execute(
-                    text("SELECT news_id, trust_score, provider_item_id FROM intel.news_items WHERE content_hash = :h"),
+                    text(
+                        "SELECT news_id, source, source_url, trust_score, provider_item_id, "
+                        "provider_version, language, content_type, provider_metadata "
+                        "FROM intel.news_items WHERE content_hash = :h"
+                    ),
                     {"h": chash},
                 )
                 .mappings()
@@ -172,29 +193,39 @@ def _insert_items(
             )
             if duplicate is not None:
                 exact_dup += 1
-                if (
-                    item.trust_score > float(duplicate["trust_score"])
-                    or (item.provider_item_id and not duplicate["provider_item_id"])
-                ):
+                if item.provider_item_id or item.trust_score > float(duplicate["trust_score"]):
+                    current_metadata = dict(duplicate["provider_metadata"] or {})
+                    incoming_metadata = _provider_metadata(item)
+                    observations = list(current_metadata.get("provider_observations", []))
+                    for observation in incoming_metadata.get("provider_observations", []):
+                        if observation not in observations:
+                            observations.append(observation)
+                    merged_metadata = {
+                        **current_metadata,
+                        **{k: v for k, v in incoming_metadata.items() if k != "provider_observations"},
+                    }
+                    if observations:
+                        merged_metadata["provider_observations"] = observations
+                    higher_trust = item.trust_score > float(duplicate["trust_score"])
                     conn.execute(
                         text(
-                            "UPDATE intel.news_items SET source = :source, source_url = :url, "
-                            "trust_score = :trust, provider_item_id = COALESCE(:provider_item_id, provider_item_id), "
+                            "UPDATE intel.news_items SET "
+                            "source = :source, source_url = :url, trust_score = :trust, "
+                            "provider_item_id = COALESCE(:provider_item_id, provider_item_id), "
                             "provider_version = COALESCE(:provider_version, provider_version), "
-                            "language = COALESCE(:language, language), content_type = :content_type, "
-                            "provider_metadata = CASE WHEN CAST(:metadata AS jsonb) = '{}'::jsonb "
-                            "THEN provider_metadata ELSE CAST(:metadata AS jsonb) END "
+                            "language = COALESCE(:language, language), "
+                            "content_type = :content_type, provider_metadata = CAST(:metadata AS jsonb) "
                             "WHERE news_id = :id"
                         ),
                         {
-                            "source": item.source,
-                            "url": item.source_url,
-                            "trust": item.trust_score,
+                            "source": item.source if higher_trust else duplicate["source"],
+                            "url": item.source_url if higher_trust else duplicate["source_url"],
+                            "trust": max(item.trust_score, float(duplicate["trust_score"])),
                             "provider_item_id": item.provider_item_id,
                             "provider_version": item.provider_version,
-                            "language": item.language,
-                            "content_type": item.content_type,
-                            "metadata": json.dumps(item.provider_metadata, sort_keys=True),
+                            "language": item.language or duplicate["language"],
+                            "content_type": item.content_type if higher_trust or not duplicate["provider_item_id"] else duplicate["content_type"],
+                            "metadata": json.dumps(merged_metadata, sort_keys=True),
                             "id": duplicate["news_id"],
                         },
                     )
@@ -226,7 +257,7 @@ def _insert_items(
                     "provider_item_id": item.provider_item_id,
                     "provider_version": item.provider_version,
                     "content_type": item.content_type,
-                    "provider_metadata": json.dumps(item.provider_metadata, sort_keys=True),
+                    "provider_metadata": json.dumps(_provider_metadata(item), sort_keys=True),
                 },
             )
             if res.rowcount:
