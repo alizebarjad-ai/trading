@@ -214,10 +214,11 @@ def test_rejected_signal_does_not_reach_paper() -> None:
     def order_submitter(intent, decision):  # type: ignore[no-untyped-def]
         raise AssertionError("must not be called")
 
-    def resolver(sym: str):
+    def resolver(instrument_id: UUID):
         return InstrumentRef(
-            instrument_id=uuid4(),
-            symbol=sym,
+            instrument_id=instrument_id,
+            symbol="EUR-USD",
+            venue="forexer",
             asset_class="forex",
             market="fx",
             tradable=True,
@@ -242,6 +243,8 @@ def test_rejected_signal_does_not_reach_paper() -> None:
         strategy_id=STRATEGY_ID,
         strategy_version=1,
         symbol="EUR-USD",
+        instrument_id=INSTRUMENT_ID,
+        venue="forexer",
         asset_class="forex",
         market="fx",
         side=OrderSide.BUY,

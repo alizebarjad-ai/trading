@@ -144,6 +144,8 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 strategy_id="reversal",
                 strategy_version=1,
                 instrument="EURUSD",
+                instrument_id=INSTRUMENT_ID,
+                venue="forexer",
                 timeframe="1h",
                 direction="short",
                 signal_ts=AS_OF,

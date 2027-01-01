@@ -326,6 +326,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
@@ -370,6 +372,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
@@ -388,6 +392,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
@@ -401,6 +407,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
@@ -421,6 +429,8 @@ def aggregate_strategy_signals(
         return _flat(
             context=context,
             instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
             timeframe=timeframe,
             snapshot_hash=snapshot_hash,
             source_ids=source_ids,
