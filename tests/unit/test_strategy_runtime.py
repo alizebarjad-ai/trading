@@ -134,9 +134,12 @@ def test_runtime_preserves_missing_adr_as_unavailable_session_context() -> None:
         }
     ]
     assert len(session_results) == 5
-    assert all(item.status == "unavailable_context" for item in session_results)
+    assert sum(item.status == "unavailable_context" for item in session_results) == 3
+    assert sum(item.status == "not_applicable" for item in session_results) == 2
     assert all(
-        "ADR" in (item.reason or "") or "session levels" in (item.reason or "") for item in session_results
+        "ADR" in (item.reason or "") or "session levels" in (item.reason or "")
+        for item in session_results
+        if item.status == "unavailable_context"
     )
 
 
