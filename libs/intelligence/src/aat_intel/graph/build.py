@@ -434,6 +434,7 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     technical, regime (HMM), direction model (LightGBM) and macro (FRED) run for
     every asset class; fundamental (SEC) is added for equities only (docs/04 §4).
     """
+    from aat_intel.agents.derivatives import DerivativesAgent
     from aat_intel.agents.direction import DirectionModelAgent
     from aat_intel.agents.event_risk import EventRiskAgent
     from aat_intel.agents.fundamental import FundamentalAgent
@@ -458,6 +459,8 @@ def default_agents(asset_class: str | None = None) -> list[AgentCallable]:
     ]
     if asset_class == "equity":
         agents.append(FundamentalAgent())
+    if asset_class == "crypto":
+        agents.append(DerivativesAgent())
     return agents
 
 
