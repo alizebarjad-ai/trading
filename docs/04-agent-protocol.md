@@ -38,7 +38,7 @@ class AgentMessage(BaseModel):
 | `fundamental_agent` | `valuation` (fair_value, margin_of_safety)، `growth`، `debt`، `cash_flow`، `sector_rank` |
 | `technical_agent` | `trend_direction` (up/down/sideways)، `timeframe`، `key_levels{support[],resistance[]}`، `indicators{}` |
 | `price_action_agent` | ساختار بازار تأییدشده، BOS/CHoCH، sweepهای نقدینگی، equal highs/lows، FVG، order-block candidate، الگوهای کندلی؛ context-only و بدون رأی جهت‌دار |
-| `session_agent` | جلسات فعال و هم‌پوشانی‌های DST-aware، سقف/کف سشن‌ها، trading-day range، ADR فقط از روزهای بسته‌شده؛ context-only و بدون رأی جهت‌دار |
+| `session_agent` | جلسات فعال و هم‌پوشانی‌های DST-aware، سقف/کف سشن‌ها، trading-day range و ADR فقط از روزهای بسته‌شده؛ FX/Gold با rollover ساعت ۱۷ نیویورک، Crypto با روز UTC؛ کاندیدای استراتژی فقط برای FX/Gold و صرفاً پژوهشی، بدون رأی جهت‌دار |
 | `news_agent` | `events[]` هر کدام با `importance`، `sentiment`، `instruments[]`، `impact_horizon`، `event_class` (برای Event Impact Learning)، `historical_analog{mean_return,hit_rate,sample_size}` |
 | `sentiment_agent` | `score` [-1,1]، `dispersion`، `sources[]`، `anomaly` (bool) |
 | `market_regime_agent` | `regime` از مجموعهٔ ثابت `{bull, bear, sideways, high_volatility, low_volatility, crisis_shock, trend_transition}`، `regime_probabilities{}` (جمع=۱)، `model_ref` (HMM نسخه‌دار) |
@@ -53,6 +53,8 @@ class AgentMessage(BaseModel):
 | `learning_agent` | `model_updates[]`، `strategy_performance_review[]`، `proposed_parameter_changes[]` (پیشنهاد فقط؛ اجرا از مسیر `strategy_lab`) |
 | `compliance_agent` | `verdict` (allow/block)، `rules[]`، `jurisdictions[]`، `requires_human_review` |
 | `execution_agent` | **نقش هماهنگ‌کنندهٔ داخلی** است و سفارش نمی‌سازد؛ فقط `execution_request_id` را به `execution` سرویس می‌دهد. در عمل execution-agent در `intelligence` وجود ندارد؛ گام اجرا در `execution/` است (سرویس قطعی). این مورد نسبت به جدول بخش ۲.۲ معماری پایه یک تفکیک فنی است و در ADR-001 ثبت می‌شود. |
+
+**مرز فعلی Candidate و Signal:** پس از اجرای Analysis Graph، سرویس تحلیل از خروجی SessionAgent یک `StrategyCandidateBatch` با instrument ID/Venue دقیق و شواهد Price Action می‌سازد. این خروجی `execution_allowed=false` است و probability، expected value یا expiry ندارد. بنابراین Candidate هنوز StrategySignal نیست و نباید به aggregator، Risk Kernel یا Execution ارسال شود. قراردادهای Signal و Coordinator venue-aware شده‌اند، اما اتصال runtime کامل هنوز انجام نشده است.
 
 قاعدهٔ کالیبراسیون: `probability_up + probability_down + probability_flat = 1` با تلورانس ۱e-6؛ `confidence` کالیبره‌شده از مدل ML می‌آید، نه تخمین LLM. تست `tests/contract/test_agent_schemas.py` این‌ها را بررسی می‌کند.
 
@@ -74,6 +76,8 @@ START → data_freshness_check
       → [HTTP internal] execution /orders      → order state events
 END
 ```
+
+**وضعیت پیاده‌سازی فعلی:** نمودار بالا معماری هدف است. گراف عملیاتی فعلی پس از `chief_intelligence_agent` خاتمه می‌یابد؛ سرویس تحلیل فقط گزارش Candidate غیرقابل‌معامله می‌سازد. اتصال Strategy Runtime به Signal Aggregator و Coordinator هنوز یک کار باقیمانده است و تا ارائهٔ شواهد اقتصادی معتبر نباید با دادهٔ فرضی دور زده شود.
 
 قواعد گراف:
 

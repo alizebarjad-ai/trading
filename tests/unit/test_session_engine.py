@@ -3,7 +3,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from aat_data.canonical import Bar
-from aat_data.sessions import active_sessions, analyze_sessions, forex_trading_day
+from aat_data.sessions import SessionConfig, active_sessions, analyze_sessions, forex_trading_day, trading_day
 
 
 def _bars(count: int) -> list[Bar]:
@@ -46,6 +46,19 @@ def test_forex_trading_day_rolls_at_1700_new_york() -> None:
     at_roll = datetime(2026, 1, 15, 17, 0, tzinfo=ZoneInfo("America/New_York"))
     assert forex_trading_day(before_roll).isoformat() == "2026-01-15"
     assert forex_trading_day(at_roll).isoformat() == "2026-01-16"
+
+
+def test_crypto_trading_day_uses_utc_midnight_and_provenance() -> None:
+    before_midnight = datetime(2026, 1, 15, 23, 59, tzinfo=UTC)
+    at_midnight = datetime(2026, 1, 16, 0, 0, tzinfo=UTC)
+    config = SessionConfig(trading_day_timezone="UTC", trading_day_rollover_hour=0)
+
+    assert trading_day(before_midnight, timezone="UTC", rollover_hour=0).isoformat() == "2026-01-15"
+    assert trading_day(at_midnight, timezone="UTC", rollover_hour=0).isoformat() == "2026-01-16"
+    result = analyze_sessions(_bars(16 * 24), as_of=at_midnight, config=config)
+    assert result["provenance"]["trading_day_timezone"] == "UTC"
+    assert result["provenance"]["trading_day_rollover_hour"] == 0
+    assert result["provenance"]["forex_day_rollover"] is None
 
 
 def test_session_analysis_is_causal_and_adr_excludes_current_day() -> None:

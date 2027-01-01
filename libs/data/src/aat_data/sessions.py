@@ -11,11 +11,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aat_data.canonical import Bar
 
-SESSION_SCHEMA_VERSION = "1.0.0"
+SESSION_SCHEMA_VERSION = "1.1.0"
 ASIA_TZ = ZoneInfo("Asia/Tokyo")
 LONDON_TZ = ZoneInfo("Europe/London")
 NEW_YORK_TZ = ZoneInfo("America/New_York")
@@ -25,12 +25,20 @@ NEW_YORK_TZ = ZoneInfo("America/New_York")
 class SessionConfig:
     adr_period: int = 14
     history_days: int = 10
+    trading_day_timezone: str = "America/New_York"
+    trading_day_rollover_hour: int = 17
 
     def __post_init__(self) -> None:
         if self.adr_period < 2:
             raise ValueError("ADR period must be at least two completed trading days")
         if self.history_days < 1:
             raise ValueError("session history must be positive")
+        if not 0 <= self.trading_day_rollover_hour <= 23:
+            raise ValueError("trading-day rollover hour must be between 0 and 23")
+        try:
+            ZoneInfo(self.trading_day_timezone)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("trading_day_timezone must be a valid IANA timezone") from exc
 
 
 def _utc(value: datetime) -> datetime:
@@ -39,12 +47,17 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(UTC)
 
 
-def forex_trading_day(ts: datetime) -> date:
-    """Forex trading day rolls at 17:00 New York local time."""
-    local = _utc(ts).astimezone(NEW_YORK_TZ)
-    if local.time() >= time(17, 0):
+def trading_day(ts: datetime, *, timezone: str, rollover_hour: int) -> date:
+    """Return a venue-appropriate trading day; rollover_hour=0 means UTC/local midnight."""
+    local = _utc(ts).astimezone(ZoneInfo(timezone))
+    if rollover_hour > 0 and local.time() >= time(rollover_hour, 0):
         return (local + timedelta(days=1)).date()
     return local.date()
+
+
+def forex_trading_day(ts: datetime) -> date:
+    """Forex trading day rolls at 17:00 New York local time."""
+    return trading_day(ts, timezone="America/New_York", rollover_hour=17)
 
 
 def active_sessions(ts: datetime) -> tuple[str, ...]:
@@ -113,12 +126,16 @@ def analyze_sessions(
     cfg = config or SessionConfig()
     cutoff = _utc(as_of)
     visible = _visible_bars(bars, as_of)
-    current_day = forex_trading_day(cutoff)
+    current_day = trading_day(
+        cutoff, timezone=cfg.trading_day_timezone, rollover_hour=cfg.trading_day_rollover_hour
+    )
     daily: dict[date, dict[str, Any]] = {}
     per_day_sessions: dict[date, dict[str, dict[str, Any]]] = {}
 
     for bar in visible:
-        day = forex_trading_day(_utc(bar.ts))
+        day = trading_day(
+            _utc(bar.ts), timezone=cfg.trading_day_timezone, rollover_hour=cfg.trading_day_rollover_hour
+        )
         aggregate = daily.setdefault(day, {"high": None, "low": None, "open": float(bar.open), "close": None})
         high, low = float(bar.high), float(bar.low)
         aggregate["high"] = high if aggregate["high"] is None else max(aggregate["high"], high)
@@ -192,7 +209,13 @@ def analyze_sessions(
             "bar_timestamp_semantics": "candle_close_time",
             "future_bars_excluded": True,
             "adr_excludes_current_trading_day": True,
-            "forex_day_rollover": "17:00 America/New_York",
+            "forex_day_rollover": (
+                "17:00 America/New_York"
+                if cfg.trading_day_timezone == "America/New_York" and cfg.trading_day_rollover_hour == 17
+                else None
+            ),
+            "trading_day_timezone": cfg.trading_day_timezone,
+            "trading_day_rollover_hour": cfg.trading_day_rollover_hour,
             "session_timezones": {
                 "asia": "Asia/Tokyo 09:00-18:00",
                 "london": "Europe/London 08:00-17:00",
