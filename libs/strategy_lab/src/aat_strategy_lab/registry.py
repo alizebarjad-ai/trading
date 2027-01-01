@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from aat_core.config.constants import TIMEFRAME_SECONDS
+
 from aat_strategy_lab.blocks import (
     ALLOWED_ASSET_CLASSES,
     ALLOWED_FAMILIES,
