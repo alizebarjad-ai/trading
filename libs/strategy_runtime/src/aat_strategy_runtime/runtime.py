@@ -80,7 +80,13 @@ class StrategyRuntimeCandidate:
             "take_profit_distance": str(self.take_profit_distance),
             "rationale_code": self.rationale_code,
             "data_snapshot_hash": self.data_snapshot_hash,
-            "source_refs": list(self.source_refs),
+            "source_refs": [
+                {
+                    key: value.isoformat() if isinstance(value, datetime) else value
+                    for key, value in item.items()
+                }
+                for item in self.source_refs
+            ],
             "execution_allowed": False,
             "execution_blockers": list(self.execution_blockers),
             "probability": None,
