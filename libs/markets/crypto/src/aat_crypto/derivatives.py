@@ -223,9 +223,7 @@ def fetch_orderbook_snapshot(
     )
 
 
-def parse_orderbook_snapshot(
-    payload: Mapping[str, Any], *, category: str
-) -> OrderBookCapture:
+def parse_orderbook_snapshot(payload: Mapping[str, Any], *, category: str) -> OrderBookCapture:
     """Normalize a REST or WebSocket order-book snapshot and compute quote-depth metrics."""
     if category not in ORDERBOOK_CATEGORIES:
         raise ValueError(f"unsupported order-book category {category!r}")
@@ -237,12 +235,18 @@ def parse_orderbook_snapshot(
     if not isinstance(raw_bids, list) or not isinstance(raw_asks, list) or not raw_bids or not raw_asks:
         raise VenueError("Bybit order-book snapshot must contain bids and asks")
     bids = [
-        (_decimal(level[0], field="bid price", positive=True), _decimal(level[1], field="bid size", positive=True))
+        (
+            _decimal(level[0], field="bid price", positive=True),
+            _decimal(level[1], field="bid size", positive=True),
+        )
         for level in raw_bids
         if isinstance(level, (list, tuple)) and len(level) >= 2
     ]
     asks = [
-        (_decimal(level[0], field="ask price", positive=True), _decimal(level[1], field="ask size", positive=True))
+        (
+            _decimal(level[0], field="ask price", positive=True),
+            _decimal(level[1], field="ask size", positive=True),
+        )
         for level in raw_asks
         if isinstance(level, (list, tuple)) and len(level) >= 2
     ]
@@ -265,12 +269,7 @@ def parse_orderbook_snapshot(
     imbalance = (bid_depth - ask_depth) / total_depth if total_depth > 0 else Decimal("0")
     midpoint = (best_bid + best_ask) / Decimal("2")
     spread_bps = ((best_ask - best_bid) / midpoint) * Decimal("10000")
-    timestamp_value = (
-        result.get("cts")
-        or result.get("ts")
-        or payload.get("ts")
-        or payload.get("time")
-    )
+    timestamp_value = result.get("cts") or result.get("ts") or payload.get("ts") or payload.get("time")
     if timestamp_value is None:
         raise VenueError("Bybit order-book snapshot has no exchange timestamp")
     return OrderBookCapture(
