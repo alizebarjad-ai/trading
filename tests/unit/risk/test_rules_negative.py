@@ -462,22 +462,29 @@ def test_exit_allowed_on_drawdown_stop_and_regime_block() -> None:
     assert ev.halted is True
 
 
-def test_exit_still_obeys_kill_switch_and_spread_and_staleness() -> None:
+def test_exit_obeys_kill_switch_and_staleness_but_not_spread_admission() -> None:
     intent = make_intent(intent_type=IntentType.EXIT, stop_price=None, requested_quantity=Decimal("10"))
     policy = make_policy()
-    # kill switch still blocks exits until released (risk closes only via operator action)
+    # Kill switch and stale/invalid exit intent remain hard controls.
     assert_reject(
         evaluate_rules(intent, policy, make_ctx(kill_switches=(kill_switch("global", None),))),
         "R006",
     )
-    # spread check applies to exits
-    assert_reject(
-        evaluate_rules(intent, policy, make_ctx(instrument=make_instrument(spread_bps=Decimal("11")))),
-        "R018",
-    )
-    # stale signal applies to exits (exit max age 5s)
     ev_stale = evaluate_rules(intent, policy, make_ctx(now=NOW + timedelta(seconds=6)))
     assert_reject(ev_stale, "R012")
+
+    # Missing, stale, malformed or unusually wide spread must not prevent a
+    # reduce-only exit. R018 remains visible as a non-blocking audit check.
+    for instrument in (
+        make_instrument(spread_bps=None, bid=None, ask=None, spread_ts=None),
+        make_instrument(spread_bps=Decimal("11")),
+        make_instrument(spread_ts=NOW - timedelta(seconds=120)),
+    ):
+        ev_exit = evaluate_rules(intent, policy, make_ctx(instrument=instrument))
+        assert ev_exit.verdict is RiskVerdict.APPROVE
+        assert ev_exit.approved_quantity == Decimal("10")
+        assert check_result(ev_exit, "R018") == "pass"
+        assert ev_exit.checks[-1].detail == "R018_EXIT_BYPASS"
 
 
 def test_exit_uses_open_position_quantity_when_not_requested() -> None:
