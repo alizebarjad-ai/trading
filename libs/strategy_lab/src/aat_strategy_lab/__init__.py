@@ -46,6 +46,11 @@ from aat_strategy_lab.opportunity_engine import (
 from aat_strategy_lab.paper_trading import PaperPortfolio
 from aat_strategy_lab.price_action import *  # noqa: F403
 from aat_strategy_lab.price_behavior import price_behavior_summary
+from aat_strategy_lab.registry import (
+    StrategyFamilyDescriptor,
+    StrategyMarketProfile,
+    discover_strategy_families,
+)
 from aat_strategy_lab.sandbox import SandboxError, scan_source
 from aat_strategy_lab.session_adr import *  # noqa: F403
 from aat_strategy_lab.session_levels import forex_trading_day, session_levels, session_levels_by_day
@@ -76,6 +81,8 @@ __all__ = [
     "SessionStrategyConfig",
     "SessionStrategySignal",
     "Signal",
+    "StrategyFamilyDescriptor",
+    "StrategyMarketProfile",
     "StrategySpec",
     "Trade",
     "analyze_session_strategies",
@@ -87,6 +94,7 @@ __all__ = [
     "contextual_bandit_select",
     "cross_market_summary",
     "deflated_sharpe_ratio",
+    "discover_strategy_families",
     "drift_report",
     "evaluate_gates",
     "filter_opportunities",
