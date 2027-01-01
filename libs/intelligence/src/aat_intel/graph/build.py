@@ -284,7 +284,6 @@ def _chief_message(
             "top_event": events[0] if events else None,
             "importance_weighted_sentiment": round(news_score, 4),
         }
-        direction = str(payload.get("direction", ""))
         payload["news"]["sentiment_tone"] = (
             "positive"
             if news_score >= 0.25
@@ -355,7 +354,7 @@ def _chief_message(
             as_of=ctx.as_of,
             upstream_message_ids=[m.message_id for m in results.values()],
         ),
-        confidence=float(payload.get("decision_confidence", payload["confidence"])),
+        confidence=float(payload.get("decision_confidence", payload.get("confidence", 0.0))),
         horizon="days",
         payload=payload,
         rationale=None,
