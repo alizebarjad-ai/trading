@@ -123,7 +123,8 @@ def _recent_simhashes(engine: Engine, now: datetime) -> list[int]:
     with engine.connect() as conn:
         rows = conn.execute(
             text(
-                "SELECT title, body FROM intel.news_items WHERE received_at >= :since AND published_at <= :now"
+                "SELECT title, body FROM intel.news_items WHERE received_at >= :since AND published_at <= :now "
+                "AND superseded_by_news_id IS NULL"
             ),
             {"since": since, "now": now},
         ).all()
@@ -238,10 +239,34 @@ def _insert_items(
                         },
                     )
                 continue
+            previous_provider = None
+            if item.provider_item_id:
+                previous_provider = (
+                    conn.execute(
+                        text(
+                            "SELECT news_id, title, body FROM intel.news_items "
+                            "WHERE source = :source AND provider_item_id = :provider_item_id "
+                            "AND superseded_by_news_id IS NULL "
+                            "ORDER BY received_at DESC LIMIT 1"
+                        ),
+                        {"source": item.source, "provider_item_id": item.provider_item_id},
+                    )
+                    .mappings()
+                    .first()
+                )
             sh = simhash(f"{item.title} {item.body}")
-            if any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
+            if previous_provider is not None:
+                previous_hash = simhash(
+                    f"{previous_provider['title']} {previous_provider['body'] or ''}"
+                )
+                try:
+                    simhashes.remove(previous_hash)
+                except ValueError:
+                    pass
+            elif any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
                 near_dup += 1
                 continue
+            news_id = str(uuid4())
             res = conn.execute(
                 text(
                     "INSERT INTO intel.news_items "
@@ -252,7 +277,7 @@ def _insert_items(
                     "ON CONFLICT (content_hash) DO NOTHING"
                 ),
                 {
-                    "id": str(uuid4()),
+                    "id": news_id,
                     "source": item.source,
                     "url": item.source_url,
                     "title": item.title,
@@ -269,6 +294,14 @@ def _insert_items(
                 },
             )
             if res.rowcount:
+                if previous_provider is not None:
+                    conn.execute(
+                        text(
+                            "UPDATE intel.news_items SET superseded_by_news_id = :new_id "
+                            "WHERE news_id = :previous_id AND superseded_by_news_id IS NULL"
+                        ),
+                        {"new_id": news_id, "previous_id": previous_provider["news_id"]},
+                    )
                 inserted += 1
                 simhashes.append(sh)
         if raw is not None:
@@ -315,7 +348,7 @@ def analyze_pending(
                 text(
                     "SELECT n.news_id, n.title, n.body, n.trust_score FROM intel.news_items n "
                     "LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
-                    "WHERE a.news_id IS NULL ORDER BY n.published_at"
+                    "WHERE a.news_id IS NULL AND n.superseded_by_news_id IS NULL ORDER BY n.published_at"
                 )
             )
             .mappings()
@@ -383,6 +416,7 @@ def mark_contradictions(engine: Engine) -> int:
                     "SELECT a.news_id, n.published_at, a.instruments, a.sentiment, a.importance "
                     "FROM intel.news_analysis a JOIN intel.news_items n ON n.news_id = a.news_id "
                     "WHERE a.importance >= :min_imp AND abs(a.sentiment) >= :min_sent "
+                    "AND n.superseded_by_news_id IS NULL "
                     "ORDER BY n.published_at"
                 ),
                 {"min_imp": CONTRADICTION_MIN_IMPORTANCE, "min_sent": CONTRADICTION_MIN_SENTIMENT},
