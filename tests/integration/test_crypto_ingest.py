@@ -582,11 +582,14 @@ def test_derivatives_orchestrator_uses_explicit_contract_mapping_and_fake_transp
         "funding_rate",
         "liquidation",
     }
-    assert gateway.get_derivative_observations(
-        instrument_id=instrument_id,
-        venue="bybit_linear",
-        as_of=received_at - timedelta(seconds=1),
-    ) == []
+    assert (
+        gateway.get_derivative_observations(
+            instrument_id=instrument_id,
+            venue="bybit_linear",
+            as_of=received_at - timedelta(seconds=1),
+        )
+        == []
+    )
     with pytest.raises(ValueError, match="bybit_linear"):
         ingest_derivatives_for_instrument(
             engine,
