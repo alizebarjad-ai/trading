@@ -7,6 +7,7 @@ dependencies = [
   "aat-core",
   "aat-data",
   "aat-ml",
+  "aat-strategy-runtime",
   "langgraph>=0.2",
   "langgraph-checkpoint-postgres>=2.0",
 ]
@@ -15,6 +16,7 @@ dependencies = [
 aat-core = { workspace = true }
 aat-data = { workspace = true }
 aat-ml = { workspace = true }
+aat-strategy-runtime = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
