@@ -96,6 +96,63 @@ def instantiate_strategy(source: str, params: dict[str, Any]) -> Any:
         raise SandboxError(f"strategy init failed: {type(exc).__name__}: {exc}") from exc
 
 
+def _single_bar_worker(
+    source: str,
+    params: dict[str, Any],
+    context: dict[str, Any],
+    connection: Any,
+) -> None:
+    try:
+        strategy = instantiate_strategy(source, params)
+        connection.send(("ok", strategy.on_bar(context)))
+    except Exception as exc:
+        try:
+            connection.send(("error", f"{type(exc).__name__}: {exc}"))
+        except (BrokenPipeError, EOFError, OSError):
+            pass
+    finally:
+        connection.close()
+
+
+def run_strategy_bar(
+    source: str,
+    params: dict[str, Any],
+    context: dict[str, Any],
+    *,
+    timeout_s: float = 5.0,
+) -> Any:
+    """Execute one strategy bar in a separate process with a hard timeout."""
+    violations = scan_source(source)
+    if violations:
+        raise SandboxError("; ".join(violations))
+    parent, child = multiprocessing.Pipe(duplex=False)
+    process = multiprocessing.Process(
+        target=_single_bar_worker,
+        args=(source, params, context, child),
+        daemon=True,
+    )
+    process.start()
+    child.close()
+    try:
+        if not parent.poll(timeout_s):
+            process.terminate()
+            process.join()
+            raise SandboxError("strategy execution timed out")
+        status, payload = parent.recv()
+    except EOFError as exc:
+        raise SandboxError("strategy process exited without a result") from exc
+    finally:
+        parent.close()
+    process.join(timeout=1.0)
+    if process.is_alive():
+        process.terminate()
+        process.join()
+        raise SandboxError("strategy process did not exit cleanly")
+    if status != "ok":
+        raise SandboxError(str(payload))
+    return payload
+
+
 def _sequence_worker(
     source: str,
     params: dict[str, Any],
