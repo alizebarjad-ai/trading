@@ -57,7 +57,8 @@ def _context() -> AgentContext:
 
 
 def test_session_agent_emits_context_without_directional_authority() -> None:
-    message = SessionAgent()(_context())
+    ctx = _context()
+    message = SessionAgent()(ctx)
     assert message.agent is AgentName.SESSION
     assert message.status is AgentStatus.OK
     assert message.model_ref == "session_engine:1.1.0"
