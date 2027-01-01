@@ -36,6 +36,7 @@ the strategy, risk-kernel or execution controls.
   publication timestamp is conservatively estimated as Saturday 00:00 UTC.
   The actual local ingestion timestamp is retained separately, so historical
   backfills fetched today cannot leak into historical backtests.
+- **Economic release result ingestion**: `aat_data.ingest.ingest_economic_release_results` persists append-only, idempotent Actual/Consensus revisions in `market_data.releases`, preserves the raw provider response, and separates source `published_at` from local `received_at`. It requires an explicit source, event key, reference period and unit; it does not fetch provider data.
 - **Economic release result contract**: `macro_release_result` snapshots carry an immutable event key, reference period, actual, consensus, previous, revised previous, explicit unit, publication/receipt timestamps and source lineage. The Macro Agent selects the latest revision visible at `as_of` and exposes raw `actual - consensus` surprise with an above/below/in-line label. This is a storage/analysis contract only; no actual/consensus provider adapter is claimed connected by this change.
 - **Official economic calendars**: the Federal Reserve FOMC calendar, BLS annual
   release schedule (CPI, Employment Situation/NFP, PPI, JOLTS and related releases),
