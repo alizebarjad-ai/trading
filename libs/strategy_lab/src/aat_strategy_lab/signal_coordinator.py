@@ -35,6 +35,7 @@ class InstrumentRef:
 
     instrument_id: UUID
     symbol: str  # canonical
+    venue: str
     asset_class: str
     market: str
     tradable: bool = True
@@ -48,6 +49,8 @@ class Signal:
     strategy_id: UUID
     strategy_version: int
     symbol: str
+    instrument_id: UUID
+    venue: str
     asset_class: str
     market: str
     side: OrderSide
@@ -88,7 +91,7 @@ class SignalCoordinator:
         mode: Mode = Mode.PAPER,
         environment: str = "dev",
         max_data_age_s: int = MAX_DATA_AGE_DEFAULT_S,
-        instrument_resolver: Callable[[str], InstrumentRef | None] | None = None,
+        instrument_resolver: Callable[[UUID], InstrumentRef | None] | None = None,
         risk_evaluator: Callable[[TradeIntent], RiskDecision | None] | None = None,
         order_submitter: Callable[[TradeIntent, RiskDecision], dict[str, Any]] | None = None,
         now_fn: Callable[[], datetime] | None = None,
@@ -144,6 +147,10 @@ class SignalCoordinator:
             canonical = normalize_symbol(signal.symbol)
         except ValueError as exc:
             return (f"invalid symbol: {exc}", None, None, None)
+        if not isinstance(signal.instrument_id, UUID):
+            return ("invalid instrument_id", canonical, None, canonical)
+        if not isinstance(signal.venue, str) or not signal.venue.strip():
+            return ("venue is required", canonical, None, canonical)
         # 2. UTC timestamps
         signal_ts = self._to_utc(signal.signal_ts, "signal_ts")
         data_ts = self._to_utc(signal.data_ts, "data_ts")
@@ -207,9 +214,15 @@ class SignalCoordinator:
         # 9. asset class / market match via resolver
         if self.instrument_resolver is None:
             return ("no instrument resolver", canonical, None, canonical)
-        ref = self.instrument_resolver(canonical)
+        ref = self.instrument_resolver(signal.instrument_id)
         if ref is None:
             return ("unknown instrument", canonical, None, canonical)
+        if ref.instrument_id != signal.instrument_id:
+            return ("instrument ID mismatch", canonical, ref, canonical)
+        if not isinstance(ref.venue, str) or not ref.venue.strip():
+            return ("instrument venue missing", canonical, ref, canonical)
+        if ref.venue.strip().casefold() != signal.venue.strip().casefold():
+            return ("venue mismatch", canonical, ref, canonical)
         if not ref.tradable:
             return ("instrument not tradable", canonical, ref, canonical)
         if ref.asset_class != signal.asset_class:
@@ -286,6 +299,7 @@ class SignalCoordinator:
             "model_ref": signal.model_ref,
             "model_version": signal.model_version,
             "instrument_id": str(ref.instrument_id),
+            "venue": ref.venue,
             "data_ts": as_of.isoformat(),
             "source_ref": signal.source_ref,
             "data_snapshot_hash": signal.data_snapshot_hash,

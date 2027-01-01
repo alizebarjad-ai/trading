@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from aat_strategy_lab.signal_aggregator import StrategySignal
 
@@ -17,6 +18,8 @@ class StrategySignalContext:
     strategy_id: str
     strategy_version: int
     instrument: str
+    instrument_id: UUID
+    venue: str
     timeframe: str
     signal_ts: datetime
     data_ts: datetime
@@ -67,10 +70,12 @@ def build_strategy_signal(
         raise ValueError("strategy_id is required")
     if type(context.strategy_version) is not int or context.strategy_version < 1:
         raise ValueError("strategy_version must be a positive integer")
-    for field in ("instrument", "timeframe", "independence_group"):
+    for field in ("instrument", "venue", "timeframe", "independence_group"):
         value = getattr(context, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} is required")
+    if not isinstance(context.instrument_id, UUID):
+        raise ValueError("instrument_id must be a UUID")
     for field in ("signal_ts", "data_ts", "expires_at"):
         value = getattr(context, field)
         if value.tzinfo is None or value.utcoffset() is None:
@@ -107,6 +112,8 @@ def build_strategy_signal(
         "strategy_id": context.strategy_id,
         "strategy_version": context.strategy_version,
         "instrument": context.instrument,
+        "instrument_id": str(context.instrument_id),
+        "venue": context.venue,
         "timeframe": context.timeframe,
         "direction": direction,
         "signal_ts": context.signal_ts.isoformat(),
@@ -125,6 +132,8 @@ def build_strategy_signal(
         strategy_id=context.strategy_id,
         strategy_version=context.strategy_version,
         instrument=context.instrument,
+        instrument_id=context.instrument_id,
+        venue=context.venue,
         timeframe=context.timeframe,
         direction=direction,
         signal_ts=context.signal_ts,
