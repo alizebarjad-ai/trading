@@ -98,7 +98,7 @@ class StrategyRuntimeCandidate:
 @dataclass(frozen=True)
 class StrategyFamilyResult:
     family: str
-    status: Literal["candidate", "no_signal", "unavailable_context", "error"]
+    status: Literal["candidate", "no_signal", "not_applicable", "unavailable_context", "error"]
     candidate_id: str | None = None
     reason: str | None = None
 
@@ -228,82 +228,96 @@ def _session_context_valid(
     return context_as_of == as_of and context_data_ts == data_ts and context_data_ts <= context_as_of
 
 
-def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
+def _session_family_context_status(
+    family: str,
+    context: dict[str, Any],
+) -> Literal["ready", "not_applicable", "unavailable_context"]:
     active = context.get("active_sessions")
     levels = context.get("session_levels")
     previous = context.get("previous_day")
     if not isinstance(active, list) or not isinstance(levels, dict):
-        return False
+        return "unavailable_context"
 
     def has_level(session: str, key: str) -> bool:
         section = levels.get(session)
         value = section.get(key) if isinstance(section, dict) else None
-        return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(float(value))
+        return (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+        )
+
+    def valid_number(key: str, *, positive: bool = False) -> bool:
+        value = context.get(key)
+        return (
+            isinstance(value, int | float)
+            and not isinstance(value, bool)
+            and math.isfinite(float(value))
+            and (not positive or float(value) > 0)
+        )
 
     if family == "asia_range_breakout":
-        return (
+        if "london" not in active or "new_york" in active:
+            return "not_applicable"
+        if not (
             has_level("asia", "high")
             and has_level("asia", "low")
-            and isinstance(context.get("adr"), int | float)
-            and not isinstance(context.get("adr"), bool)
-            and math.isfinite(float(context["adr"]))
-            and float(context["adr"]) > 0
-            and "london" in active
-            and "new_york" not in active
-        )
+            and valid_number("adr", positive=True)
+        ):
+            return "unavailable_context"
+        return "ready"
     if family == "session_adr":
-        return (
-            isinstance(context.get("adr"), int | float)
-            and not isinstance(context.get("adr"), bool)
-            and math.isfinite(float(context["adr"]))
-            and float(context["adr"]) > 0
-            and isinstance(context.get("adr_consumed_fraction"), int | float)
-            and not isinstance(context.get("adr_consumed_fraction"), bool)
-            and math.isfinite(float(context["adr_consumed_fraction"]))
-            and (
-                (
-                    "london" in active
-                    and "new_york" not in active
-                    and has_level("asia", "high")
-                    and has_level("asia", "low")
-                )
-                or ("new_york" in active and has_level("london", "high") and has_level("london", "low"))
-            )
-        )
+        london_active = "london" in active and "new_york" not in active
+        new_york_active = "new_york" in active
+        if not london_active and not new_york_active:
+            return "not_applicable"
+        if not (
+            valid_number("adr", positive=True)
+            and valid_number("adr_consumed_fraction")
+        ):
+            return "unavailable_context"
+        if london_active and not (has_level("asia", "high") and has_level("asia", "low")):
+            return "unavailable_context"
+        if new_york_active and not (has_level("london", "high") and has_level("london", "low")):
+            return "unavailable_context"
+        return "ready"
     if family == "london_momentum":
-        return (
+        if "london" not in active or "new_york" in active:
+            return "not_applicable"
+        if not (
             has_level("asia", "high")
             and has_level("asia", "low")
             and has_level("london", "high")
             and has_level("london", "low")
-            and isinstance(context.get("adr_consumed_fraction"), int | float)
-            and not isinstance(context.get("adr_consumed_fraction"), bool)
-            and math.isfinite(float(context["adr_consumed_fraction"]))
-            and "london" in active
-            and "new_york" not in active
-        )
+            and valid_number("adr_consumed_fraction")
+        ):
+            return "unavailable_context"
+        return "ready"
     if family == "new_york_continuation":
-        return (
+        if "new_york" not in active or "london" in active:
+            return "not_applicable"
+        if not (
             has_level("london", "high")
             and has_level("london", "low")
-            and isinstance(context.get("adr_consumed_fraction"), int | float)
-            and not isinstance(context.get("adr_consumed_fraction"), bool)
-            and math.isfinite(float(context["adr_consumed_fraction"]))
-            and "new_york" in active
-            and "london" not in active
-        )
+            and valid_number("adr_consumed_fraction")
+        ):
+            return "unavailable_context"
+        return "ready"
     if family == "session_reversal":
-        return (
-            isinstance(previous, dict)
-            and isinstance(previous.get("high"), int | float)
-            and not isinstance(previous.get("high"), bool)
-            and math.isfinite(float(previous["high"]))
-            and isinstance(previous.get("low"), int | float)
-            and not isinstance(previous.get("low"), bool)
-            and math.isfinite(float(previous["low"]))
-            and "new_york" in active
-        )
-    return True
+        if "new_york" not in active:
+            return "not_applicable"
+        if not isinstance(previous, dict):
+            return "unavailable_context"
+        values = (previous.get("high"), previous.get("low"))
+        if any(
+            not isinstance(value, int | float)
+            or isinstance(value, bool)
+            or not math.isfinite(float(value))
+            for value in values
+        ):
+            return "unavailable_context"
+        return "ready"
+    return "ready"
 
 
 def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
@@ -465,17 +479,25 @@ def evaluate_strategy_runtime(
     results: list[StrategyFamilyResult] = []
     for descriptor in descriptors:
         family = descriptor.family
-        if family in SESSION_CONTEXT_FAMILIES and (
-            session_context is None or not _session_requirements_met(family, session_context)
-        ):
-            results.append(
-                StrategyFamilyResult(
-                    family=family,
-                    status="unavailable_context",
-                    reason="required point-in-time session levels/ADR are unavailable",
-                )
+        if family in SESSION_CONTEXT_FAMILIES:
+            context_status = (
+                _session_family_context_status(family, session_context)
+                if session_context is not None
+                else "unavailable_context"
             )
-            continue
+            if context_status != "ready":
+                results.append(
+                    StrategyFamilyResult(
+                        family=family,
+                        status=context_status,
+                        reason=(
+                            "family is outside its active session window"
+                            if context_status == "not_applicable"
+                            else "required point-in-time session levels/ADR are unavailable"
+                        ),
+                    )
+                )
+                continue
         spec = StrategySpec(
             name=f"{family}:{profile.symbol}:{profile.timeframe}",
             family=family,
