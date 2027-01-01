@@ -188,7 +188,9 @@ def _source_refs_valid(source_refs: tuple[dict[str, Any], ...], as_of: datetime)
     for item in source_refs:
         if not isinstance(item, dict):
             return False
-        if not all(item.get(key) for key in ("source", "ingest_run_id", "first_ts", "last_ts", "received_at")):
+        if not all(
+            item.get(key) for key in ("source", "ingest_run_id", "first_ts", "last_ts", "received_at")
+        ):
             return False
         try:
             first = _parse_aware(item["first_ts"], "source.first_ts")
@@ -263,7 +265,12 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
             and not isinstance(context.get("adr_consumed_fraction"), bool)
             and math.isfinite(float(context["adr_consumed_fraction"]))
             and (
-                ("london" in active and "new_york" not in active and has_level("asia", "high") and has_level("asia", "low"))
+                (
+                    "london" in active
+                    and "new_york" not in active
+                    and has_level("asia", "high")
+                    and has_level("asia", "low")
+                )
                 or ("new_york" in active and has_level("london", "high") and has_level("london", "low"))
             )
         )
@@ -415,12 +422,16 @@ def evaluate_strategy_runtime(
     """
     cutoff = _utc(as_of, "as_of")
     if profile.asset_class not in {"forex", "gold", "crypto"}:
-        return blocked_strategy_runtime(profile, as_of=cutoff, reason="asset class is outside the current FX/Gold/Crypto scope")
+        return blocked_strategy_runtime(
+            profile, as_of=cutoff, reason="asset class is outside the current FX/Gold/Crypto scope"
+        )
     if type(max_history_bars) is not int or max_history_bars < 100:
         raise ValueError("max_history_bars must be an integer >= 100")
     visible = tuple(bar for bar in bars if _utc(bar.ts, "bar.ts") <= cutoff)
     if not visible:
-        return blocked_strategy_runtime(profile, as_of=cutoff, reason="no closed bars are visible at the decision timestamp")
+        return blocked_strategy_runtime(
+            profile, as_of=cutoff, reason="no closed bars are visible at the decision timestamp"
+        )
     if len(visible) > max_history_bars:
         visible = visible[-max_history_bars:]
     payload = _bar_payload(visible)
@@ -438,7 +449,9 @@ def evaluate_strategy_runtime(
     descriptors = discover_strategy_families(profile, available_contexts=available_contexts)
     excluded = tuple(sorted(SESSION_CONTEXT_FAMILIES - {item.family for item in descriptors}))
     if not descriptors:
-        return blocked_strategy_runtime(profile, as_of=cutoff, reason="no compatible strategy families were discovered")
+        return blocked_strategy_runtime(
+            profile, as_of=cutoff, reason="no compatible strategy families were discovered"
+        )
     snapshot_hash = _snapshot_hash(profile, as_of=cutoff, bars=visible, source_refs=refs)
 
     candidates: list[StrategyRuntimeCandidate] = []
@@ -537,7 +550,9 @@ def evaluate_strategy_runtime(
             candidates.append(candidate)
             results.append(StrategyFamilyResult(family=family, status="candidate", candidate_id=candidate_id))
         except (SandboxError, TypeError, ValueError, ArithmeticError) as exc:
-            results.append(StrategyFamilyResult(family=family, status="error", reason=f"{type(exc).__name__}: {exc}"))
+            results.append(
+                StrategyFamilyResult(family=family, status="error", reason=f"{type(exc).__name__}: {exc}")
+            )
 
     has_errors = any(item.status == "error" for item in results)
     return StrategyRuntimeBatch(
