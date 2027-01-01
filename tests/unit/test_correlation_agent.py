@@ -355,7 +355,7 @@ def test_fx_currency_strength_is_venue_scoped_and_withholds_thin_currencies() ->
     message = CorrelationAgent()(_ctx(FXGateway()))
     assert message.status is AgentStatus.OK
     fx = message.payload["cross_market"]["fx_currency_strength"]
-    assert fx["status"] == "available"
+    assert fx["status"] == "partial"
     assert set(fx["venues"]) == {"forexer", "yahoo"}
 
     forexer = fx["venues"]["forexer"]

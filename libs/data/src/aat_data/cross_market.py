@@ -222,7 +222,7 @@ def fx_currency_strength(
 
     normalized: list[dict[str, Any]] = []
     seen_instruments: set[str] = set()
-    seen_pairs: set[tuple[str, str]] = set()
+    seen_pairs: set[frozenset[str]] = set()
     for item in pair_series:
         instrument_id = str(item.get("instrument_id", "")).strip()
         symbol = str(item.get("symbol", "")).strip()
@@ -241,13 +241,14 @@ def fx_currency_strength(
             or base == quote
         ):
             raise ValueError("FX pairs require distinct three-letter currency codes")
-        if (base, quote) in seen_pairs:
+        pair_key = frozenset((base, quote))
+        if pair_key in seen_pairs:
             raise ValueError("FX currency strength cannot double-count the same currency pair")
         if not isinstance(closes, dict) or not closes:
             raise ValueError("FX pair closes must be a non-empty timestamp mapping")
         _validate_series(list(closes.values()), name=f"closes for {symbol}", positive=True)
         seen_instruments.add(instrument_id)
-        seen_pairs.add((base, quote))
+        seen_pairs.add(pair_key)
         normalized.append(
             {
                 "instrument_id": instrument_id,

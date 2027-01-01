@@ -137,8 +137,17 @@ class CorrelationAgent:
             )
             for venue, pairs in sorted(fx_pairs_by_venue.items())
         }
+        venue_statuses = {item["status"] for item in currency_strength_by_venue.values()}
+        if "complete" in venue_statuses:
+            fx_strength_status = "complete"
+        elif "partial" in venue_statuses:
+            fx_strength_status = "partial"
+        elif currency_strength_by_venue:
+            fx_strength_status = "insufficient_pair_coverage"
+        else:
+            fx_strength_status = "unavailable"
         cross_market["fx_currency_strength"] = {
-            "status": "available" if currency_strength_by_venue else "unavailable",
+            "status": fx_strength_status,
             "venues": currency_strength_by_venue,
             "semantics": "FX venues are analyzed separately; Yahoo observations never substitute for Forexer.",
         }
