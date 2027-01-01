@@ -530,9 +530,7 @@ def test_official_calendar_sync_reports_partial_provider_failure(monkeypatch) ->
         return {"events": len(events), "upcoming": len(events), "inserted": len(events), "first": None}
 
     monkeypatch.setattr(calendar, "_persist_events", persist)
-    result = sync_official_calendars(
-        object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,)
-    )
+    result = sync_official_calendars(object(), get=get, now=datetime(2027, 1, 2, tzinfo=UTC), years=(2027,))
     assert result["errors"]["boj"] == "CalendarError: HTTP 503"
     assert result["sources"]["fed"] == 1
     assert persisted
