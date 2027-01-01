@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
@@ -209,6 +210,13 @@ def build_session_candidates(
             reason="session candidate provenance is incomplete or grants unexpected authority",
         )
 
+    if session.get("reference_price_semantics") != "latest_closed_bar_close":
+        return StrategyCandidateBatch(
+            status="blocked",
+            candidates=(),
+            rejected=(),
+            reason="session reference price is not identified as the latest closed-bar close",
+        )
     try:
         reference_price = _decimal(session.get("reference_price"), "reference_price")
         data_ts = _utc(session.get("last_bar_at"), "last_bar_at")
@@ -262,7 +270,7 @@ def build_session_candidates(
                 raise ValueError("rationale is required")
             adr_raw = raw.get("adr_consumed_fraction")
             adr_consumed = None if adr_raw is None else float(adr_raw)
-            if adr_consumed is not None and (adr_consumed < 0 or adr_consumed != adr_consumed):
+            if adr_consumed is not None and (not math.isfinite(adr_consumed) or adr_consumed < 0):
                 raise ValueError("adr_consumed_fraction must be finite and non-negative")
             stop_price = reference_price - stop_distance if direction == "long" else reference_price + stop_distance
             take_profit_price = (
