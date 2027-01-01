@@ -22,6 +22,7 @@ from aat_news.analysis import (
     untrusted_block,
     validate_llm_fields,
 )
+from aat_news.providers import BloombergNewsProvider, LSEGNewsProvider
 from aat_news.rss import clean_text, parse_rss
 from aat_news.sync import hamming, simhash
 
@@ -110,6 +111,109 @@ def _ctx(gateway: Any, *, symbol: str | None = "AAPL", as_of: datetime = AS_OF) 
         asset_class="equity",
         symbol=symbol,
     )
+
+
+
+class _FakeLSEGClient:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.story_calls: list[str] = []
+
+    def get_headlines(
+        self, *, query: str, count: int, start: datetime | None, end: datetime
+    ) -> list[dict[str, Any]]:
+        self.calls.append({"query": query, "count": count, "start": start, "end": end})
+        return [
+            {
+                "headline": "Reuters: EUR rises after ECB decision",
+                "storyId": "urn:newsml:reuters.com:20270101:story-1:1",
+                "sourceCode": "NS:RTRS",
+                "versionCreated": end - timedelta(minutes=5),
+            },
+            {
+                "headline": "Future Reuters story",
+                "storyId": "urn:newsml:reuters.com:future:1",
+                "sourceCode": "NS:RTRS",
+                "versionCreated": end + timedelta(minutes=1),
+            },
+        ]
+
+    def get_story(self, story_id: str) -> str:
+        self.story_calls.append(story_id)
+        return "<p>Full Reuters story text.</p>"
+
+
+def test_lseg_provider_normalizes_reuters_headlines_without_fetching_story_text() -> None:
+    client = _FakeLSEGClient()
+    provider = LSEGNewsProvider(
+        client,
+        queries={"EUR-USD": "R:EUR= AND Language:LEN"},
+    )
+    items = provider.fetch_for_instrument(
+        "EUR-USD",
+        start=AS_OF - timedelta(days=1),
+        end=AS_OF,
+        limit=150,
+    )
+    assert len(items) == 1
+    assert items[0].source == "reuters"
+    assert items[0].source_url == "urn:newsml:reuters.com:20270101:story-1:1"
+    assert items[0].title == "Reuters: EUR rises after ECB decision"
+    assert items[0].body == ""
+    assert items[0].trust_score == 0.9
+    assert client.calls[0]["query"] == "R:EUR= AND Language:LEN"
+    assert client.calls[0]["count"] == 100
+    assert client.story_calls == []
+
+
+def test_lseg_story_storage_requires_explicit_authorization() -> None:
+    client = _FakeLSEGClient()
+    with pytest.raises(ValueError, match="license/retention authorization"):
+        LSEGNewsProvider(
+            client,
+            queries={"EUR-USD": "R:EUR="},
+            include_story_text=True,
+        )
+    provider = LSEGNewsProvider(
+        client,
+        queries={"EUR-USD": "R:EUR="},
+        include_story_text=True,
+        allow_story_text_storage=True,
+    )
+    items = provider.fetch_for_instrument("EUR-USD", start=None, end=AS_OF, limit=10)
+    assert items[0].body == "Full Reuters story text."
+    assert client.story_calls == ["urn:newsml:reuters.com:20270101:story-1:1"]
+
+
+def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body_by_default() -> None:
+    class FakeBloombergClient:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def fetch_news(
+            self, *, query: str, start: datetime | None, end: datetime, limit: int
+        ) -> list[dict[str, Any]]:
+            self.calls += 1
+            return [
+                {
+                    "headline": "Bloomberg: gold yields move lower",
+                    "story_id": "bbg-story-1",
+                    "published_at": end - timedelta(minutes=2),
+                    "body": "Licensed full story text",
+                }
+            ]
+
+    client = FakeBloombergClient()
+    provider = BloombergNewsProvider(client, queries={"XAU-USD": "GOLD AND Language:EN"})
+    items = provider.fetch_for_instrument("XAU-USD", start=None, end=AS_OF, limit=20)
+    assert client.calls == 1
+    assert len(items) == 1
+    assert items[0].source == "bloomberg"
+    assert items[0].source_url == "bloomberg://bbg-story-1"
+    assert items[0].body == ""
+    assert items[0].trust_score == 0.9
+    assert provider.fetch_for_instrument("BTC-USD", start=None, end=AS_OF, limit=20) == []
+    assert client.calls == 1
 
 
 def test_rss_parse_cleans_text_and_drops_future_items() -> None:
