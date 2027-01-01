@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
@@ -62,6 +62,11 @@ class NewsRecord:
     contradictions: list[str]
     model_ref: str | None
     sentiment_confidence: float | None = None
+    provider_item_id: str | None = None
+    provider_version: str | None = None
+    language: str | None = None
+    content_type: str = "headline"
+    provider_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -228,7 +233,8 @@ class DataGateway:
             params["since"] = to_utc(since)
         sql = (
             "SELECT n.news_id, n.source, n.source_url, n.title, n.body, n.published_at, "
-            "n.received_at, n.trust_score, a.importance, a.instruments, a.topics, a.event_class, "
+            "n.received_at, n.trust_score, n.provider_item_id, n.provider_version, n.language, "
+            "n.content_type, n.provider_metadata, a.importance, a.instruments, a.topics, a.event_class, "
             "a.sentiment, a.sentiment_confidence, a.impact_horizon, a.contradictions, a.model_ref "
             "FROM intel.news_items n LEFT JOIN intel.news_analysis a ON a.news_id = n.news_id "
             f"WHERE {' AND '.join(clauses)} ORDER BY n.published_at DESC LIMIT :limit"
@@ -256,6 +262,11 @@ class DataGateway:
                 impact_horizon=r["impact_horizon"],
                 contradictions=[str(c) for c in (r["contradictions"] or [])],
                 model_ref=r["model_ref"],
+                provider_item_id=r["provider_item_id"],
+                provider_version=r["provider_version"],
+                language=r["language"],
+                content_type=str(r["content_type"]),
+                provider_metadata=dict(r["provider_metadata"] or {}),
             )
             for r in rows
         ]
