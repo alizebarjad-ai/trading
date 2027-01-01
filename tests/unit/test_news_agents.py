@@ -6,6 +6,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
+import pytest
+
 from aat_core.config.constants import AgentName, AgentStatus
 from aat_core.contracts.agent import HistoricalAnalog, NewsPayload, SentimentPayload
 from aat_data.gateway import EventImpact, NewsRecord
