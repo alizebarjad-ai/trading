@@ -22,6 +22,7 @@ def upgrade() -> None:
         ADD COLUMN provider_version TEXT,
         ADD COLUMN content_type TEXT NOT NULL DEFAULT 'headline',
         ADD COLUMN provider_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        ADD COLUMN superseded_by_news_id UUID REFERENCES intel.news_items(news_id),
         ADD CONSTRAINT news_items_provider_metadata_object
           CHECK (jsonb_typeof(provider_metadata) = 'object')
         """
@@ -33,14 +34,23 @@ def upgrade() -> None:
         WHERE provider_item_id IS NOT NULL
         """
     )
+    op.execute(
+        """
+        CREATE INDEX ix_news_items_active_published
+        ON intel.news_items (published_at DESC)
+        WHERE superseded_by_news_id IS NULL
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP INDEX IF EXISTS ix_news_items_active_published")
     op.execute("DROP INDEX IF EXISTS ix_news_items_provider_identity")
     op.execute(
         """
         ALTER TABLE intel.news_items
         DROP CONSTRAINT IF EXISTS news_items_provider_metadata_object,
+        DROP COLUMN IF EXISTS superseded_by_news_id,
         DROP COLUMN IF EXISTS provider_metadata,
         DROP COLUMN IF EXISTS content_type,
         DROP COLUMN IF EXISTS provider_version,
