@@ -18,7 +18,6 @@ from aat_core.config.constants import AgentStatus
 from aat_data.canonical import Bar
 from aat_data.gateway import DataGateway
 from aat_data.ingest import RawCapture, ingest_bars
-from aat_news.rss import FeedItem
 from aat_fred.calendar import sync_calendar
 from aat_fred.sync import sync_series
 from aat_intel.agents.base import AgentContext
@@ -34,7 +33,7 @@ from aat_intel.llm_gateway import (
 )
 from aat_intel.news.event_impact import compute_event_impact
 from aat_intel.service import resolve_instrument
-from aat_news.rss import parse_rss
+from aat_news.rss import FeedItem, parse_rss
 from aat_news.sync import analyze_pending, mark_contradictions, sync_news
 from aat_sec.sync import sync_company
 from alembic import command
