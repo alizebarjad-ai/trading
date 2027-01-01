@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import json
 import math
 import time
 from collections.abc import Callable, Mapping
@@ -163,7 +164,7 @@ def _insert_items(
             chash = seed_hash(f"{item.title}\n{item.body}")
             duplicate = (
                 conn.execute(
-                    text("SELECT news_id, trust_score FROM intel.news_items WHERE content_hash = :h"),
+                    text("SELECT news_id, trust_score, provider_item_id FROM intel.news_items WHERE content_hash = :h"),
                     {"h": chash},
                 )
                 .mappings()
@@ -171,16 +172,29 @@ def _insert_items(
             )
             if duplicate is not None:
                 exact_dup += 1
-                if item.trust_score > float(duplicate["trust_score"]):
+                if (
+                    item.trust_score > float(duplicate["trust_score"])
+                    or (item.provider_item_id and not duplicate["provider_item_id"])
+                ):
                     conn.execute(
                         text(
                             "UPDATE intel.news_items SET source = :source, source_url = :url, "
-                            "trust_score = :trust WHERE news_id = :id"
+                            "trust_score = :trust, provider_item_id = COALESCE(:provider_item_id, provider_item_id), "
+                            "provider_version = COALESCE(:provider_version, provider_version), "
+                            "language = COALESCE(:language, language), content_type = :content_type, "
+                            "provider_metadata = CASE WHEN CAST(:metadata AS jsonb) = '{}'::jsonb "
+                            "THEN provider_metadata ELSE CAST(:metadata AS jsonb) END "
+                            "WHERE news_id = :id"
                         ),
                         {
                             "source": item.source,
                             "url": item.source_url,
                             "trust": item.trust_score,
+                            "provider_item_id": item.provider_item_id,
+                            "provider_version": item.provider_version,
+                            "language": item.language,
+                            "content_type": item.content_type,
+                            "metadata": json.dumps(item.provider_metadata, sort_keys=True),
                             "id": duplicate["news_id"],
                         },
                     )
@@ -193,8 +207,9 @@ def _insert_items(
                 text(
                     "INSERT INTO intel.news_items "
                     "(news_id, source, source_url, title, body, published_at, received_at, content_hash, "
-                    "language, trust_score) "
-                    "VALUES (:id, :source, :url, :title, :body, :pub, :recv, :hash, 'en', :trust) "
+                    "language, trust_score, provider_item_id, provider_version, content_type, provider_metadata) "
+                    "VALUES (:id, :source, :url, :title, :body, :pub, :recv, :hash, :language, :trust, "
+                    ":provider_item_id, :provider_version, :content_type, CAST(:provider_metadata AS jsonb)) "
                     "ON CONFLICT (content_hash) DO NOTHING"
                 ),
                 {
@@ -206,7 +221,12 @@ def _insert_items(
                     "pub": item.published_at,
                     "recv": now,
                     "hash": chash,
+                    "language": item.language,
                     "trust": item.trust_score,
+                    "provider_item_id": item.provider_item_id,
+                    "provider_version": item.provider_version,
+                    "content_type": item.content_type,
+                    "provider_metadata": json.dumps(item.provider_metadata, sort_keys=True),
                 },
             )
             if res.rowcount:
