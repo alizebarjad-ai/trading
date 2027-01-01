@@ -261,9 +261,13 @@ def test_default_agents_are_wired() -> None:
     }
     equity = {a.name for a in default_agents("equity")}
     assert equity == names | {AgentName.FUNDAMENTAL.value}
-    # fundamental is equities only (docs/04 §4)
+    crypto = {a.name for a in default_agents("crypto")}
+    assert crypto == names | {AgentName.DERIVATIVES.value}
+    # Fundamental is equities only; derivatives context is crypto-only.
     for asset_class in ("crypto", "forex", "etf", None):
         assert AgentName.FUNDAMENTAL.value not in {a.name for a in default_agents(asset_class)}
+    for asset_class in ("forex", "etf", "equity", None):
+        assert AgentName.DERIVATIVES.value not in {a.name for a in default_agents(asset_class)}
 
 
 def test_chief_includes_macro_and_fundamental_context() -> None:

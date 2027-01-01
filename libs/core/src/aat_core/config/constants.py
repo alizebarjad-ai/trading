@@ -145,6 +145,7 @@ class AgentName(StrEnum):
     DIRECTION_MODEL = "direction_model_agent"
     NEWS = "news_agent"
     EVENT_RISK = "event_risk_agent"
+    DERIVATIVES = "derivatives_agent"
     SENTIMENT = "sentiment_agent"
     MARKET_REGIME = "market_regime_agent"
     CORRELATION = "correlation_agent"

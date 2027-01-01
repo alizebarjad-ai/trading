@@ -255,6 +255,12 @@ def test_analysis_produces_structured_output_for_each_market(
         AgentName.SENTIMENT.value,
         AgentName.CORRELATION.value,
     }
+    if symbol == "BTC-USD":
+        expected_agents.add(AgentName.DERIVATIVES.value)
+        assert report.messages[AgentName.DERIVATIVES.value].status is AgentStatus.DEGRADED
+        assert report.chief_message is not None
+        assert report.chief_message.payload["optional_degraded_agents"] == [AgentName.DERIVATIVES.value]
+        assert report.chief_message.payload["derivatives_context"]["status"] == AgentStatus.DEGRADED.value
     if symbol == "AAPL":
         expected_agents.add(AgentName.FUNDAMENTAL.value)
     assert set(report.messages) == expected_agents
