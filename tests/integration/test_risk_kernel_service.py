@@ -649,22 +649,22 @@ def _seed_fx_rate_bars(
         )
         for instrument_id, symbol, venue, base_ccy, quote_ccy, close, ts in rows:
             conn.execute(
-                    text(
-                        "INSERT INTO market_data.instruments "
-                        "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
-                        "contract_size, tick_size, lot_step, min_notional, tradable) "
-                        "VALUES (:id, :symbol, 'forex', :venue, :base, :quote, "
-                        "100000, 0.00001, 0.01, 1000, FALSE) "
-                        "ON CONFLICT (instrument_id) DO NOTHING"
-                    ),
-                    {
-                        "id": instrument_id,
-                        "symbol": symbol,
-                        "venue": venue,
-                        "base": base_ccy,
-                        "quote": quote_ccy,
-                    },
-                )
+                text(
+                    "INSERT INTO market_data.instruments "
+                    "(instrument_id, symbol, asset_class, venue, base_ccy, quote_ccy, "
+                    "contract_size, tick_size, lot_step, min_notional, tradable) "
+                    "VALUES (:id, :symbol, 'forex', :venue, :base, :quote, "
+                    "100000, 0.00001, 0.01, 1000, FALSE) "
+                    "ON CONFLICT (instrument_id) DO NOTHING"
+                ),
+                {
+                    "id": instrument_id,
+                    "symbol": symbol,
+                    "venue": venue,
+                    "base": base_ccy,
+                    "quote": quote_ccy,
+                },
+            )
             conn.execute(
                 text(
                     "INSERT INTO market_data.bars "
@@ -682,7 +682,6 @@ def _seed_fx_rate_bars(
                     "received": NOW,
                 },
             )
-
 
 def test_fx_conversion_uses_forexer_instead_of_same_pair_yahoo(engine: Engine) -> None:
     _seed_fx_rate_bars(
