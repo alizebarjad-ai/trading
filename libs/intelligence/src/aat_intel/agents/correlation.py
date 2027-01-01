@@ -25,11 +25,11 @@ from aat_core.contracts.agent import (
     EvidenceRef,
     TopPair,
 )
-from aat_data.cross_market import cross_market_summary
+from aat_data.cross_market import cross_market_summary, fx_currency_strength
 
 from aat_intel.agents.base import AgentContext, agent_message, degraded_message, load_bars_for
 
-AGENT_VERSION = "1.2.0"
+AGENT_VERSION = "1.3.0"
 WINDOW_BARS = 60
 SHORT_WINDOW_BARS = 20
 MIN_RETURNS = 30
@@ -59,6 +59,7 @@ class CorrelationAgent:
         instrument_ids: dict[str, str] = {}
         instrument_symbols: dict[str, str] = {}
         instrument_venues: dict[str, str] = {}
+        instrument_metadata: dict[str, Any] = {}
         for inst in ctx.gateway.list_instruments():
             bars = load_bars_for(
                 ctx.gateway, inst.instrument_id, ctx.timeframe, ctx.as_of, count=WINDOW_BARS + 10
@@ -71,6 +72,7 @@ class CorrelationAgent:
                 instrument_ids[instrument_key] = inst.instrument_id
                 instrument_symbols[instrument_key] = inst.symbol
                 instrument_venues[instrument_key] = inst.venue
+                instrument_metadata[instrument_key] = inst
         if len(closes) < MIN_INSTRUMENTS:
             return degraded_message(
                 agent=AgentName.CORRELATION,
@@ -98,6 +100,47 @@ class CorrelationAgent:
         }
         aligned_closes = {key: [closes[key][ts] for ts in common] for key in instrument_keys}
         cross_market = cross_market_summary(aligned_closes)
+        fx_pairs_by_venue: dict[str, list[dict[str, Any]]] = {}
+        for instrument_key, instrument in instrument_metadata.items():
+            if str(getattr(instrument, "asset_class", "")).casefold() != "forex":
+                continue
+            base_currency = str(getattr(instrument, "base_ccy", "") or "").strip().upper()
+            quote_currency = str(getattr(instrument, "quote_ccy", "") or "").strip().upper()
+            if not (
+                len(base_currency) == 3
+                and len(quote_currency) == 3
+                and base_currency.isascii()
+                and quote_currency.isascii()
+                and base_currency.isalpha()
+                and quote_currency.isalpha()
+                and base_currency != quote_currency
+            ):
+                continue
+            venue = instrument.venue.strip()
+            fx_pairs_by_venue.setdefault(venue, []).append(
+                {
+                    "instrument_id": instrument.instrument_id,
+                    "symbol": instrument.symbol,
+                    "venue": venue,
+                    "base_currency": base_currency,
+                    "quote_currency": quote_currency,
+                    "closes": closes[instrument_key],
+                }
+            )
+        currency_strength_by_venue = {
+            venue: fx_currency_strength(
+                pairs,
+                min_returns=MIN_RETURNS,
+                max_returns=WINDOW_BARS,
+                min_pairs_per_currency=2,
+            )
+            for venue, pairs in sorted(fx_pairs_by_venue.items())
+        }
+        cross_market["fx_currency_strength"] = {
+            "status": "available" if currency_strength_by_venue else "unavailable",
+            "venues": currency_strength_by_venue,
+            "semantics": "FX venues are analyzed separately; Yahoo observations never substitute for Forexer.",
+        }
 
         pairs: list[tuple[float, str, str]] = [
             (matrix[a][b], a, b) for a, b in combinations(instrument_keys, 2)
@@ -123,7 +166,7 @@ class CorrelationAgent:
         last_ts = common[-1]
         universe_material = "|".join(instrument_keys)
         universe_hash = hashlib.sha256(universe_material.encode("utf-8")).hexdigest()[:12]
-        matrix_ref = f"corr:v3:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}:{universe_hash}"
+        matrix_ref = f"corr:v4:{ctx.timeframe}:{last_ts.isoformat()}:{n_returns}:{universe_hash}"
         payload: dict[str, Any] = CorrelationPayload(
             matrix_ref=matrix_ref,
             timeframe=ctx.timeframe,
@@ -153,8 +196,19 @@ class CorrelationAgent:
                     ref=matrix_ref,
                     published_at=last_ts,
                     note=f"{len(instrument_keys)} instruments, {n_returns} returns",
-                )
+                ),
+                *[
+                    EvidenceRef(
+                        kind="fx_currency_strength",
+                        ref=f"fx-strength:{venue}:{ctx.timeframe}:{summary['window_end']}",
+                        published_at=last_ts,
+                        note=f"{len(summary['pair_contributions'])} {venue} FX pairs; "
+                        f"{summary['window_returns']} aligned returns",
+                    )
+                    for venue, summary in currency_strength_by_venue.items()
+                    if summary.get("window_returns", 0) > 0
+                ],
             ],
             rationale=f"{len(alerts)} correlation shift alerts",
-            model_ref="correlation_pearson_cross_market:v3",
+            model_ref="correlation_pearson_cross_market:v4",
         )

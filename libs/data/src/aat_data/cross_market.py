@@ -185,3 +185,145 @@ def cross_market_summary(
         "divergence": divergence_results,
         "contagion": contagion,
     }
+
+
+def fx_currency_strength(
+    pair_series: list[dict[str, Any]],
+    *,
+    min_returns: int = 30,
+    max_returns: int = 60,
+    min_pairs_per_currency: int = 2,
+) -> dict[str, Any]:
+    """Estimate venue-scoped relative FX momentum from aligned, stored closes.
+
+    Pair returns are converted to log-return basis points. A positive pair
+    return contributes positively to its base currency and negatively to its
+    quote currency. Currency scores are equal-weighted across observed pairs;
+    currencies with insufficient pair coverage are withheld.
+    """
+    if min_returns < 2:
+        raise ValueError("min_returns must be at least two")
+    if max_returns < min_returns:
+        raise ValueError("max_returns must be greater than or equal to min_returns")
+    if min_pairs_per_currency < 1:
+        raise ValueError("min_pairs_per_currency must be positive")
+    if not pair_series:
+        return {
+            "status": "unavailable",
+            "reason": "no FX pairs with explicit currency metadata",
+            "window_returns": 0,
+            "currency_strength": {},
+            "pair_contributions": [],
+        }
+
+    venue_values = {str(item.get("venue", "")).strip() for item in pair_series}
+    if len(venue_values) != 1 or not next(iter(venue_values)):
+        raise ValueError("currency strength inputs must contain exactly one non-empty venue")
+
+    normalized: list[dict[str, Any]] = []
+    seen_instruments: set[str] = set()
+    for item in pair_series:
+        instrument_id = str(item.get("instrument_id", "")).strip()
+        symbol = str(item.get("symbol", "")).strip()
+        base = str(item.get("base_currency", "")).strip().upper()
+        quote = str(item.get("quote_currency", "")).strip().upper()
+        closes = item.get("closes")
+        if not instrument_id or not symbol or instrument_id in seen_instruments:
+            raise ValueError("FX pair identity must be non-empty and unique")
+        if (
+            len(base) != 3
+            or len(quote) != 3
+            or not base.isascii()
+            or not quote.isascii()
+            or not base.isalpha()
+            or not quote.isalpha()
+            or base == quote
+        ):
+            raise ValueError("FX pairs require distinct three-letter currency codes")
+        if not isinstance(closes, dict) or not closes:
+            raise ValueError("FX pair closes must be a non-empty timestamp mapping")
+        _validate_series(list(closes.values()), name=f"closes for {symbol}", positive=True)
+        seen_instruments.add(instrument_id)
+        normalized.append(
+            {
+                "instrument_id": instrument_id,
+                "symbol": symbol,
+                "venue": next(iter(venue_values)),
+                "base_currency": base,
+                "quote_currency": quote,
+                "closes": closes,
+            }
+        )
+
+    common = sorted(set.intersection(*(set(item["closes"]) for item in normalized)))
+    if len(common) < min_returns + 1:
+        return {
+            "status": "insufficient_common_history",
+            "venue": next(iter(venue_values)),
+            "window_returns": max(0, len(common) - 1),
+            "minimum_returns": min_returns,
+            "currency_strength": {},
+            "pair_contributions": [],
+            "reason": "FX pairs do not have enough common point-in-time bars",
+        }
+
+    common = common[-(max_returns + 1) :]
+    contributions: dict[str, list[float]] = {}
+    pair_contributions: list[dict[str, Any]] = []
+    for item in normalized:
+        start_price = float(item["closes"][common[0]])
+        end_price = float(item["closes"][common[-1]])
+        pair_return_bps = math.log(end_price / start_price) * 10_000.0
+        base_contribution = round(pair_return_bps, 4)
+        quote_contribution = round(-pair_return_bps, 4)
+        base = item["base_currency"]
+        quote = item["quote_currency"]
+        contributions.setdefault(base, []).append(base_contribution)
+        contributions.setdefault(quote, []).append(quote_contribution)
+        pair_contributions.append(
+            {
+                "instrument_id": item["instrument_id"],
+                "symbol": item["symbol"],
+                "venue": item["venue"],
+                "base_currency": base,
+                "quote_currency": quote,
+                "pair_return_bps": round(pair_return_bps, 4),
+                "base_contribution_bps": base_contribution,
+                "quote_contribution_bps": quote_contribution,
+            }
+        )
+
+    currency_strength: dict[str, Any] = {}
+    eligible = 0
+    for currency, values in sorted(contributions.items()):
+        enough_pairs = len(values) >= min_pairs_per_currency
+        eligible += int(enough_pairs)
+        currency_strength[currency] = {
+            "strength_bps": round(sum(values) / len(values), 4) if enough_pairs else None,
+            "pair_count": len(values),
+            "status": "available" if enough_pairs else "insufficient_pair_coverage",
+        }
+
+    if eligible == len(currency_strength):
+        status = "complete"
+    elif eligible:
+        status = "partial"
+    else:
+        status = "insufficient_pair_coverage"
+
+    return {
+        "status": status,
+        "venue": next(iter(venue_values)),
+        "method": "equal_weighted_pair_log_return_bps",
+        "window_start": common[0].isoformat(),
+        "window_end": common[-1].isoformat(),
+        "window_returns": len(common) - 1,
+        "minimum_returns": min_returns,
+        "minimum_pairs_per_currency": min_pairs_per_currency,
+        "currency_strength": currency_strength,
+        "pair_contributions": pair_contributions,
+        "semantics": (
+            "Relative historical FX momentum only; equal-weighted across observed pairs. "
+            "Scores with insufficient pair coverage are withheld. Not a trade signal."
+        ),
+    }

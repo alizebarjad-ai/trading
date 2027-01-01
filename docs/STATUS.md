@@ -385,7 +385,7 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 تست‌های گراف، تست‌های یکپارچه و CI روی PR و main موفق شدند. هیچ دیپلوی Vercel انجام نشد.
 
 
-## ممیزی فاز خبر — Providerهای حرفه‌ای (PR #126، در حال بازبینی)
+## ممیزی فاز خبر — Providerهای حرفه‌ای (PR #126، ادغام‌شده)
 
 - Adapter واقعی برای LSEG Data Library Python و Reuters headlines اضافه شده است؛ از Eikon قدیمی استفاده نمی‌شود.
 - Bloomberg از BLPAPI SDK پشتیبانی می‌کند، اما service/request schema باید از محصول و مجوز واقعی حساب تأمین شود؛ کد نام سرویس یا request را حدس نمی‌زند.
@@ -395,3 +395,23 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - نسخه اصلاح‌شده یک خبر، نسخه قبلی را supersede می‌کند؛ DataGateway و Event Impact فقط نسخه فعال را می‌خوانند.
 - تست‌های واحد و PostgreSQL با داده ساختگی نوشته شده‌اند. هیچ اتصال زنده، استخراج داده، migration روی DB کاربر، سفارش یا دیپلوی انجام نشده است.
 - اتصال عملیاتی Reuters/Bloomberg هنوز تأیید نشده؛ پس از اتمام کدنویسی و با مجوز حساب باید جداگانه تست شود.
+
+
+## PR #127 — Bybit derivatives market data (merged)
+
+- PR #127 merged to main as `fc2b675aa9d0edb73f3637604390d9d0aa5437d5`.
+- Point-in-time funding, open interest, long/short account ratio, liquidation events and immutable order-book snapshots are represented with explicit venue/product identity, units and source timestamps.
+- Parser, idempotency, schema and integration tests passed in CI. No live extraction, user database migration or order execution was performed.
+
+## PR #128 — Bybit derivatives intelligence integration (merged)
+
+- PR #128 merged to main as `a9301f45f254ac5fcb05d4fc896322acc41781c5`; post-merge checks, integration and dashboard CI jobs all succeeded.
+- Crypto analysis now includes a Bybit derivatives context agent. It requires an exact seeded linear or inverse derivative instrument, uses point-in-time observations and a 300-second order-book freshness limit, and exposes evidence only.
+- Missing/ambiguous derivatives context is visible as optional degradation and does not downgrade a valid spot-market vote. The agent has no trade-signal or execution authority.
+- No new market data was extracted, no Neon migration/upload was run, and no Vercel deployment or backtest was created.
+
+## FX currency-strength context — implementation under review
+
+- The correlation context is being extended with venue-separated FX relative-momentum and currency-exposure contributions using only aligned stored Forexer/Yahoo bars and explicit base/quote metadata.
+- Currency scores require at least two observed pairs; single-pair currencies remain explicitly unavailable. The output is contextual evidence, not a directional signal.
+- No provider request, market-data extraction, database write, migration, backtest or deployment is part of this change.
