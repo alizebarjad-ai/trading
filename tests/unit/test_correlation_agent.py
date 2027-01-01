@@ -134,8 +134,12 @@ def test_correlation_matrix_and_top_pairs() -> None:
     payload = CorrelationPayload.model_validate(msg.payload)
     keys = [_key(symbol) for symbol in ("A", "B", "C")]
     assert payload.instruments == keys
-    assert payload.instrument_ids == {key: INSTRUMENT_IDS[symbol] for key, symbol in zip(keys, ("A", "B", "C"), strict=True)}
-    assert payload.instrument_symbols == {key: symbol for key, symbol in zip(keys, ("A", "B", "C"), strict=True)}
+    assert payload.instrument_ids == {
+        key: INSTRUMENT_IDS[symbol] for key, symbol in zip(keys, ("A", "B", "C"), strict=True)
+    }
+    assert payload.instrument_symbols == {
+        key: symbol for key, symbol in zip(keys, ("A", "B", "C"), strict=True)
+    }
     assert payload.instrument_venues == {key: "test" for key in keys}
     assert payload.matrix[keys[0]][keys[0]] == 1.0
     assert payload.matrix[keys[0]][keys[1]] > 0.8
