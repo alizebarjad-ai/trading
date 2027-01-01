@@ -25,6 +25,7 @@ from sqlalchemy import Engine, text
 FOMC_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 BOJ_URL = "https://www.boj.or.jp/en/mopo/mpmsche_minu"
 JP_CPI_URL = "https://stat.go.jp/english/data/cpi/1582.html"
+JP_GDP_URL = "https://www.esri.cao.go.jp/en/sna/kouhyou/kouhyou_top.html"
 BLS_URL = "https://www.bls.gov/schedule/{year}/home.htm"
 BEA_URL = "https://www.bea.gov/news/schedule/next-year?year={year}"
 RELEASE_KIND = "macro_calendar"
@@ -573,6 +574,69 @@ def parse_japan_cpi_calendar(html: str, *, source_url: str = JP_CPI_URL) -> list
     return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
 
 
+def parse_japan_gdp_calendar(html: str, *, source_url: str = JP_GDP_URL) -> list[dict[str, Any]]:
+    """Parse exact-date preliminary quarterly GDP releases from the Cabinet Office schedule.
+
+    Conditional or approximate release dates are deliberately omitted until the
+    official schedule provides a calendar date.
+    """
+    quarter_by_label = {
+        "jan.-mar.": 1,
+        "apr.-jun.": 2,
+        "jul.-sep.": 3,
+        "oct.-dec.": 4,
+    }
+    events: list[dict[str, Any]] = []
+    for row in _table_rows(html):
+        if len(row) < 3:
+            continue
+        period_match = re.search(
+            r"\b(Jan\.-Mar\.|Apr\.-Jun\.|Jul\.-Sep\.|Oct\.-Dec\.)\s*(20\d{2})\b",
+            row[0],
+            re.IGNORECASE,
+        )
+        stage_match = re.search(r"\bThe\s+(First|Second)\s+Preliminary\b", row[0], re.IGNORECASE)
+        date_match = re.search(
+            r"\b(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),\s+"
+            r"([A-Za-z]+\s+\d{1,2},\s+\d{4})",
+            row[1],
+            re.IGNORECASE,
+        )
+        time_match = re.search(r"\b(\d{1,2}:\d{2}\s*[AP]M)\b", row[2], re.IGNORECASE)
+        if period_match is None or stage_match is None or date_match is None or time_match is None:
+            continue
+        quarter = quarter_by_label[period_match.group(1).casefold()]
+        year = int(period_match.group(2))
+        stage = stage_match.group(1).casefold()
+        try:
+            day = datetime.strptime(date_match.group(1), "%B %d, %Y").date()
+            clock = datetime.strptime(time_match.group(1).upper(), "%I:%M %p").time()
+        except ValueError:
+            continue
+        period = f"{year}-Q{quarter}:{stage}"
+        events.append(
+            _base_event(
+                source="japan_cabinet_office",
+                source_url=source_url,
+                event_key=f"japan-gdp:{year}-Q{quarter}:{stage}",
+                event_code="JP_GDP",
+                name=f"Japan GDP {stage} preliminary estimate",
+                day=day,
+                impact="high",
+                country="JP",
+                currency="JPY",
+                category="growth",
+                timezone="Asia/Tokyo",
+                time_precision="minute",
+                scheduled_at=_utc_iso(day, clock, "Asia/Tokyo"),
+                reference_period=period,
+                related_indicators=["real_GDP", "GDP_deflator", "private_consumption", "business_investment"],
+            )
+        )
+    unique = {event["event_key"]: event for event in events}
+    return sorted(unique.values(), key=lambda event: (event["date"], event["event_key"]))
+
+
 def _persist_events(engine: Engine, events: list[dict[str, Any]], now_utc: datetime) -> dict[str, Any]:
     today = now_utc.date().isoformat()
     upcoming = [event for event in events if str(event.get("date") or "") >= today]
@@ -981,7 +1045,7 @@ def sync_official_calendars(
     now: datetime | None = None,
     years: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
-    """Sync official Fed, BLS, BEA, BOJ, Japan CPI, ECB, BOE, ONS and Eurostat schedules with source-level failure reporting."""
+    """Sync official Fed, BLS, BEA, BOJ, Japan CPI/GDP, ECB, BOE, ONS and Eurostat schedules with source-level failure reporting."""
     now_utc = to_utc(now or datetime.now(UTC))
     calendar_years = years or (now_utc.year, now_utc.year + 1)
     events: list[dict[str, Any]] = []
@@ -1022,6 +1086,7 @@ def sync_official_calendars(
         lambda body: parse_boj_calendar(body, years=set(calendar_years), source_url=BOJ_URL),
     )
     fetch_source("japan_cpi", JP_CPI_URL, {}, parse_japan_cpi_calendar)
+    fetch_source("japan_gdp", JP_GDP_URL, {}, parse_japan_gdp_calendar)
     for year in calendar_years:
         ecb_url = f"{ECB_URL}?year={year}"
         fetch_source(
