@@ -66,6 +66,33 @@ def test_runtime_discovers_and_invokes_only_non_session_families_without_context
     assert result.as_dict()["execution_allowed"] is False
 
 
+def test_runtime_accepts_gold_market_profile_without_session_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import aat_strategy_runtime.runtime as runtime
+
+    monkeypatch.setattr(runtime, "run_strategy_sequence", lambda *args, **kwargs: None)
+    gold_profile = StrategyMarketProfile(
+        instrument_id=str(uuid4()),
+        symbol="XAU-USD",
+        venue="forexer",
+        asset_class="gold",
+        timeframe="1h",
+    )
+
+    result = evaluate_strategy_runtime(
+        gold_profile,
+        _bars(),
+        as_of=AS_OF,
+        source_refs=_source_refs(_bars()),
+    )
+
+    assert result.status == "ready"
+    assert result.asset_class == "gold"
+    assert result.discovered_count == 7
+    assert len(result.family_results) == 7
+
+
 def test_runtime_preserves_missing_adr_as_unavailable_session_context() -> None:
     bars = _bars()
     session = {
