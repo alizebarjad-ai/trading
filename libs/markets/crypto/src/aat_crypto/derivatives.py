@@ -243,9 +243,7 @@ def parse_funding_history(payload: Mapping[str, Any]) -> list[DerivativeObservat
         observations.append(
             DerivativeObservationCapture(
                 kind="funding_rate",
-                observed_at=_timestamp_ms(
-                    row.get("fundingRateTimestamp"), field="funding-rate"
-                ),
+                observed_at=_timestamp_ms(row.get("fundingRateTimestamp"), field="funding-rate"),
                 value=_decimal(row.get("fundingRate"), field="funding rate"),
                 unit="rate",
                 metadata={
