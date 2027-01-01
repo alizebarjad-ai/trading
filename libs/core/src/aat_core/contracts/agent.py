@@ -109,9 +109,7 @@ class CorrelationPayload(Contract):
 
     @field_validator("instrument_ids", "instrument_symbols", "instrument_venues")
     @classmethod
-    def _instrument_metadata_keys_match(
-        cls, value: dict[str, str], info: Any
-    ) -> dict[str, str]:
+    def _instrument_metadata_keys_match(cls, value: dict[str, str], info: Any) -> dict[str, str]:
         instruments = info.data.get("instruments")
         if value and instruments is not None and set(value) != set(instruments):
             raise ValueError("instrument metadata keys must match instruments")
