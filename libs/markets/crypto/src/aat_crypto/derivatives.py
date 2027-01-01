@@ -204,6 +204,59 @@ def parse_long_short_ratio(payload: Mapping[str, Any]) -> list[DerivativeObserva
     return observations
 
 
+def fetch_funding_history(
+    symbol: str,
+    *,
+    category: str,
+    limit: int = 200,
+    start_ms: int | None = None,
+    end_ms: int | None = None,
+    get: HttpGet = http_get,
+) -> FetchResult:
+    """Fetch raw Bybit V5 funding history for a linear or inverse perpetual."""
+    if category not in DERIVATIVES_CATEGORIES:
+        raise ValueError("funding category must be linear or inverse")
+    if not 1 <= limit <= 200:
+        raise ValueError("funding limit must be in [1, 200]")
+    params: dict[str, Any] = {
+        "category": category,
+        "symbol": symbol.upper(),
+        "limit": str(limit),
+    }
+    if start_ms is not None:
+        params["startTime"] = str(start_ms)
+    if end_ms is not None:
+        params["endTime"] = str(end_ms)
+    return _fetch("/v5/market/funding/history", params, get=get)
+
+
+def parse_funding_history(payload: Mapping[str, Any]) -> list[DerivativeObservationCapture]:
+    """Parse funding rates while retaining their exact exchange timestamp."""
+    result = _result(payload)
+    rows = result.get("list") or []
+    if not isinstance(rows, list):
+        raise VenueError("Bybit funding history list is not an array")
+    observations: list[DerivativeObservationCapture] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            raise VenueError("Bybit funding history row is not an object")
+        observations.append(
+            DerivativeObservationCapture(
+                kind="funding_rate",
+                observed_at=_timestamp_ms(
+                    row.get("fundingRateTimestamp"), field="funding-rate"
+                ),
+                value=_decimal(row.get("fundingRate"), field="funding rate"),
+                unit="rate",
+                metadata={
+                    "symbol": row.get("symbol") or result.get("symbol"),
+                    "category": result.get("category"),
+                },
+            )
+        )
+    return observations
+
+
 def fetch_orderbook_snapshot(
     symbol: str,
     *,
