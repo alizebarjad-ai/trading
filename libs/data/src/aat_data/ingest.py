@@ -178,7 +178,7 @@ def ingest_derivative_observations(
     if not observations and not order_books:
         raise ValueError("at least one derivative observation or order-book snapshot is required")
     received_at = to_utc(now or datetime.now(UTC))
-    normalized_observations = [
+    normalized_observations: list[dict[str, Any]] = [
         {
             "kind": item.kind,
             "observed_at": to_utc(item.observed_at),
@@ -192,7 +192,7 @@ def ingest_derivative_observations(
         }
         for item in observations
     ]
-    normalized_books = [
+    normalized_books: list[dict[str, Any]] = [
         {
             "observed_at": to_utc(book.observed_at),
             "bids": [[str(price), str(size)] for price, size in book.bids],
