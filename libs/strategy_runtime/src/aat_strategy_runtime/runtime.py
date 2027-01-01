@@ -433,19 +433,22 @@ def evaluate_strategy_runtime(
     payload = _bar_payload(visible)
     data_ts = _utc(visible[-1].ts, "bar.ts")
     refs = tuple(dict(item) for item in source_refs)
-    source_window_matches = bool(refs) and (
-        min(_parse_aware(item["first_ts"], "source.first_ts") for item in refs) == _utc(visible[0].ts, "bar.ts")
-        and max(_parse_aware(item["last_ts"], "source.last_ts") for item in refs) == data_ts
-    )
-    if (
-        not _source_refs_valid(refs, cutoff)
-        or sum(int(item["row_count"]) for item in refs) != len(visible)
-        or not source_window_matches
-    ):
+    if not _source_refs_valid(refs, cutoff) or sum(int(item["row_count"]) for item in refs) != len(visible):
         return blocked_strategy_runtime(
             profile,
             as_of=cutoff,
             reason="source/ingest/timestamp provenance is missing, incomplete or not point-in-time eligible",
+        )
+    source_window_matches = (
+        min(_parse_aware(item["first_ts"], "source.first_ts") for item in refs)
+        == _utc(visible[0].ts, "bar.ts")
+        and max(_parse_aware(item["last_ts"], "source.last_ts") for item in refs) == data_ts
+    )
+    if not source_window_matches:
+        return blocked_strategy_runtime(
+            profile,
+            as_of=cutoff,
+            reason="source lineage does not match the exact consumed bar window",
         )
     if not _session_context_valid(session_context, as_of=cutoff, data_ts=data_ts):
         session_context = None
