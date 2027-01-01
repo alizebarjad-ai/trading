@@ -101,9 +101,9 @@ def _licensed_providers() -> list[NewsProvider]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="aat_news", description="Public RSS news pipeline")
+    parser = argparse.ArgumentParser(prog="aat_news", description="Public and licensed news ingestion pipeline")
     sub = parser.add_subparsers(dest="command", required=True)
-    sync = sub.add_parser("sync", help="fetch RSS feeds, dedupe, store and analyze")
+    sync = sub.add_parser("sync", help="fetch configured public and licensed feeds, dedupe, store and analyze")
     sync.add_argument("--symbols", default=DEFAULT_SYMBOLS)
     sync.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="max items per feed")
     args = parser.parse_args(argv)
