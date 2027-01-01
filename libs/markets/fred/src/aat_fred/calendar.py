@@ -981,7 +981,7 @@ def sync_official_calendars(
     now: datetime | None = None,
     years: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
-    """Sync official Fed, BLS, BEA, BOJ, ECB, BOE, ONS and Eurostat schedules with source-level failure reporting."""
+    """Sync official Fed, BLS, BEA, BOJ, Japan CPI, ECB, BOE, ONS and Eurostat schedules with source-level failure reporting."""
     now_utc = to_utc(now or datetime.now(UTC))
     calendar_years = years or (now_utc.year, now_utc.year + 1)
     events: list[dict[str, Any]] = []
