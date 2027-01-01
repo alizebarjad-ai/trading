@@ -785,7 +785,6 @@ class DataGateway:
     ) -> list[Spread]:
         return self.get_spreads(instrument_id=instrument_id, as_of=as_of, start=start, end=end)
 
-
     def get_derivative_observations(
         self,
         *,
