@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine
-
 from aat_crypto.bybit import HttpGet, full_url, http_get
 from aat_crypto.derivatives import (
     fetch_funding_history,
@@ -29,6 +27,7 @@ from aat_crypto.derivatives import (
 )
 from aat_data.gateway import DataGateway
 from aat_data.ingest import IngestResult, RawCapture, ingest_derivative_observations
+from sqlalchemy import Engine
 
 
 @dataclass(frozen=True)
