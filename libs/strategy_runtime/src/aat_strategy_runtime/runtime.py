@@ -310,25 +310,31 @@ def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
         ts = _utc(bar.ts, "bar.ts")
         if previous_ts is not None and ts <= previous_ts:
             raise ValueError("visible bars must be strictly ordered with unique timestamps")
-        values = {
-            "open": float(bar.open),
-            "high": float(bar.high),
-            "low": float(bar.low),
-            "close": float(bar.close),
-            "volume": float(bar.volume) if bar.volume is not None else None,
-        }
-        if any(not math.isfinite(value) for key, value in values.items() if key != "volume") or (
-            values["volume"] is not None and not math.isfinite(values["volume"])
-        ):
-            raise ValueError("bar contains a non-finite OHLCV value")
+        open_price = float(bar.open)
+        high_price = float(bar.high)
+        low_price = float(bar.low)
+        close_price = float(bar.close)
+        volume = float(bar.volume) if bar.volume is not None else None
+        if any(not math.isfinite(value) for value in (open_price, high_price, low_price, close_price)):
+            raise ValueError("bar contains a non-finite OHLC value")
+        if volume is not None and (not math.isfinite(volume) or volume < 0):
+            raise ValueError("bar contains an invalid volume observation")
         if (
-            min(values["open"], values["close"]) < values["low"]
-            or max(values["open"], values["close"]) > values["high"]
-            or values["low"] <= 0
-            or (values["volume"] is not None and values["volume"] < 0)
+            min(open_price, close_price) < low_price
+            or max(open_price, close_price) > high_price
+            or low_price <= 0
         ):
             raise ValueError("bar violates OHLCV invariants")
-        result.append({**values, "timestamp": ts.timestamp()})
+        result.append(
+            {
+                "open": open_price,
+                "high": high_price,
+                "low": low_price,
+                "close": close_price,
+                "volume": volume,
+                "timestamp": ts.timestamp(),
+            }
+        )
         previous_ts = ts
     return result
 
