@@ -8,10 +8,10 @@ guess a service name or request type.
 
 from __future__ import annotations
 
-from importlib import import_module
 import math
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, tzinfo
+from importlib import import_module
 from typing import Any, Protocol
 
 from aat_news.rss import BODY_MAX, TITLE_MAX, FeedItem, clean_text
