@@ -57,6 +57,18 @@ def engine() -> Iterator[Engine]:
         conn.execute(text("DELETE FROM market_data.bars WHERE timeframe = :tf"), {"tf": TF})
         conn.execute(
             text(
+                "DELETE FROM market_data.derivatives_observations WHERE instrument_id = "
+                "'0194a0b1-0000-7000-8000-000000000001'"
+            )
+        )
+        conn.execute(
+            text(
+                "DELETE FROM market_data.order_book_snapshots WHERE instrument_id = "
+                "'0194a0b1-0000-7000-8000-000000000001'"
+            )
+        )
+        conn.execute(
+            text(
                 "DELETE FROM feature_store.feature_values WHERE instrument_id = "
                 "'0194a0b1-0000-7000-8000-000000000001'"
             )
