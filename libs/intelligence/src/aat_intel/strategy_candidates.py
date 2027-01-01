@@ -201,7 +201,10 @@ def build_session_candidates(
             rejected=(),
             reason="session candidate provenance does not prove closed-bar-only analysis",
         )
-    if provenance.get("future_bars_excluded") is not True or provenance.get("execution_authority") is not False:
+    if (
+        provenance.get("future_bars_excluded") is not True
+        or provenance.get("execution_authority") is not False
+    ):
         return StrategyCandidateBatch(
             status="blocked",
             candidates=(),
@@ -243,7 +246,9 @@ def build_session_candidates(
             reason="session signals must be a list",
         )
     if not raw_signals:
-        return StrategyCandidateBatch(status="empty", candidates=(), rejected=(), reason="no session pattern matched")
+        return StrategyCandidateBatch(
+            status="empty", candidates=(), rejected=(), reason="no session pattern matched"
+        )
 
     candidates: list[StrategyCandidate] = []
     rejected: list[CandidateRejection] = []
@@ -271,7 +276,9 @@ def build_session_candidates(
             adr_consumed = None if adr_raw is None else float(adr_raw)
             if adr_consumed is not None and (not math.isfinite(adr_consumed) or adr_consumed < 0):
                 raise ValueError("adr_consumed_fraction must be finite and non-negative")
-            stop_price = reference_price - stop_distance if direction == "long" else reference_price + stop_distance
+            stop_price = (
+                reference_price - stop_distance if direction == "long" else reference_price + stop_distance
+            )
             take_profit_price = (
                 reference_price + take_profit_distance
                 if direction == "long"
