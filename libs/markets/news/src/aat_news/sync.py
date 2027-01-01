@@ -13,6 +13,7 @@ All rows carry `published_at` and `received_at` (look-ahead filter).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import itertools
 import json
@@ -288,20 +289,16 @@ def _insert_items(
                     previous_hash = simhash(
                         f"{previous_provider['title']} {previous_provider['body'] or ''}"
                     )
-                    try:
+                    with contextlib.suppress(ValueError):
                         simhashes.remove(previous_hash)
-                    except ValueError:
-                        pass
                 continue
             sh = simhash(f"{item.title} {item.body}")
             if previous_provider is not None:
                 previous_hash = simhash(
                     f"{previous_provider['title']} {previous_provider['body'] or ''}"
                 )
-                try:
+                with contextlib.suppress(ValueError):
                     simhashes.remove(previous_hash)
-                except ValueError:
-                    pass
             elif any(hamming(sh, other) <= SIMHASH_MAX_DISTANCE for other in simhashes):
                 near_dup += 1
                 continue
