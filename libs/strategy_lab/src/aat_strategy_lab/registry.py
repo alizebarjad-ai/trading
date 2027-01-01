@@ -9,6 +9,7 @@ from aat_strategy_runtime.blocks import (
     SESSION_CONTEXT_FAMILIES,
     param_schema,
 )
+from aat_core.config.constants import TIMEFRAME_SECONDS
 from aat_strategy_runtime.registry import (
     CANONICAL_TIMEFRAMES,
     INTRADAY_TIMEFRAMES,
@@ -27,6 +28,7 @@ __all__ = [
     "SESSION_CONTEXT_ASSET_CLASSES",
     "SESSION_CONTEXT_FAMILIES",
     "StrategyFamilyDescriptor",
+    "TIMEFRAME_SECONDS",
     "StrategyMarketProfile",
     "discover_strategy_families",
     "param_schema",
