@@ -21,6 +21,15 @@ from sqlalchemy import Engine
 
 from aat_intel.service import analyze, resolve_instrument, state_payload
 
+DEFAULT_INSTRUMENT_VENUES = {
+    "BTC-USD": "bybit",
+    "ETH-USD": "bybit",
+    "EUR-USD": "forexer",
+    "GBP-USD": "forexer",
+    "USD-JPY": "forexer",
+    "XAU-USD": "forexer",
+}
+
 
 def _load_dotenv(path: Path = Path(".env")) -> None:
     if not path.exists():
@@ -58,9 +67,19 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     as_of = _parse_as_of(args.as_of)
     failed = False
     for symbol in symbols:
-        instrument = resolve_instrument(engine, symbol)
+        venue = args.venue or DEFAULT_INSTRUMENT_VENUES.get(symbol.upper())
+        try:
+            instrument = resolve_instrument(engine, symbol, venue=venue)
+        except ValueError as exc:
+            print(f"[FAIL] {symbol}: {exc}", file=sys.stderr)
+            failed = True
+            continue
         if instrument is None:
-            print(f"[FAIL] {symbol}: instrument not seeded", file=sys.stderr)
+            print(
+                f"[FAIL] {symbol}: instrument not seeded"
+                + (f" at venue {venue}" if venue else ""),
+                file=sys.stderr,
+            )
             failed = True
             continue
         try:
@@ -90,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("analyze", help="run the analysis graph on stored data")
     run.add_argument("--symbols", default="BTC-USD,ETH-USD,EUR-USD,GBP-USD,USD-JPY")
     run.add_argument("--timeframe", default="1h")
+    run.add_argument("--venue", default=None, help="explicit venue for all requested symbols; otherwise use safe defaults")
     run.add_argument("--as-of", default=None, help="ISO-8601 UTC instant (default: now)")
     run.add_argument("--no-persist", action="store_true", help="do not write intel.graph_runs rows")
     run.set_defaults(func=cmd_analyze)
