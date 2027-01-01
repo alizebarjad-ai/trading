@@ -440,7 +440,7 @@ def test_official_calendar_sync_routes_all_sources_and_persists_one_snapshot(mon
     ecb = """<dl><dt>04/02/2027</dt><dd>Monetary policy meeting (Day 2)</dd></dl>"""
     boe = """<h2>2027 confirmed dates</h2><table>
 <tr><td>Thursday 4 February</td><td>February MPC Summary and minutes</td></tr></table>"""
-    ons = """<ol><li><a href="/releases/consumer-price-inflation-uk-june-2027"
+    jp_cpi = """<table><tr><th>Japan</th><th>Date of release</th><th>Tokyo</th><th>Date of release</th><th>Remarks</th></tr>\n<tr><td>December, 2026</td><td>January 22, 2027</td><td>January, 2027</td><td>January 29, 2027</td><td></td></tr></table>"""\n    ons = """<ol><li><a href="/releases/consumer-price-inflation-uk-june-2027"
 data-gtm-release-title="Consumer price inflation, UK: June 2027"
 data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
 <span>Confirmed</span></li></ol>"""
@@ -480,17 +480,17 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
     )
     codes = {event["event_code"] for event in persisted["events"]}
     assert {"US_FOMC", "US_EMPLOYMENT_SITUATION", "US_GDP", "BOJ_MPM_DECISION",
-            "ECB_MONETARY_POLICY_DECISION", "BOE_MPC_DECISION", "UK_CPI"} <= codes
+            "ECB_MONETARY_POLICY_DECISION", "BOE_MPC_DECISION", "UK_CPI", "JP_CPI"} <= codes
     assert result["errors"] == {}
     assert result["sources"]["fed"] == 1
     assert result["sources"]["bls:2027"] == 1
     assert result["sources"]["bea:2027"] == 1
-    assert result["sources"]["boj"] == 4
+    assert result["sources"]["boj"] == 4\n    assert result["sources"]["japan_cpi"] == 2
     assert result["sources"]["ecb:2027"] == 1
     assert result["sources"]["boe"] == 1
     assert result["sources"]["ons:type-upcoming:1"] == 1
     assert result["events"] == len(persisted["events"])
-    assert len(calls) == 15
+    assert len(calls) == 16
 
 
 def test_official_calendar_sync_reports_partial_provider_failure(monkeypatch) -> None:
