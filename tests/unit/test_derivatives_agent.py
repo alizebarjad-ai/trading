@@ -63,9 +63,7 @@ def test_derivatives_agent_emits_only_source_backed_advisory_context():
         metadata={"category": "linear"},
         side=None,
     )
-    message = DerivativesAgent()(
-        _context(_Gateway([instrument], [observation]))
-    )
+    message = DerivativesAgent()(_context(_Gateway([instrument], [observation])))
     assert message.status is AgentStatus.OK
     assert message.payload["funding"]["value"] == "-0.0001"
     assert message.payload["is_trade_signal"] is False
@@ -80,9 +78,7 @@ def test_derivatives_agent_fails_closed_for_non_bybit_source():
         symbol="BTC-USD",
         venue="bybit_linear",
     )
-    message = DerivativesAgent()(
-        _context(_Gateway([instrument], []), venue="forexer")
-    )
+    message = DerivativesAgent()(_context(_Gateway([instrument], []), venue="forexer"))
     assert message.status is AgentStatus.DEGRADED
     assert "Bybit derivatives" in str(message.rationale)
 
