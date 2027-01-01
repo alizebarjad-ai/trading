@@ -569,6 +569,23 @@ def test_sentiment_agent_aggregates_weighted_score_and_flags_anomaly() -> None:
     assert normal.anomaly is True  # high dispersion
 
 
+def test_sentiment_agent_includes_all_provider_sources() -> None:
+    record = _rec(
+        source="bloomberg",
+        provider_metadata={
+            "provider_observations": [
+                {"source": "bloomberg", "provider_item_id": "bbg-9"},
+                {"source": "reuters", "provider_item_id": "rtr-9"},
+            ]
+        },
+    )
+    message = SentimentAgent()(_ctx(FakeGateway([record])))
+    payload = SentimentPayload.model_validate(message.payload)
+    assert payload.sources == ["bloomberg", "reuters"]
+    assert "bbg-9" in message.evidence[0].note
+    assert "rtr-9" in message.evidence[0].note
+
+
 def test_fomc_calendar_parser_extracts_decision_days() -> None:
     events = parse_fomc_calendar(FOMC_HTML)
     assert [e["date"] for e in events] == [
