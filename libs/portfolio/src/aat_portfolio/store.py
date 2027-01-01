@@ -399,7 +399,7 @@ def _conversion_observation(
     as_of: datetime,
     venue: str,
 ) -> FXConversion | None:
-    """Resolve one exact Forexer pair; no cross-venue or multi-leg triangulation."""
+    """Resolve one exact pair on the selected venue; no venue fallback or triangulation."""
     direct = (
         conn.execute(
             text(
@@ -419,7 +419,7 @@ def _conversion_observation(
             conn.execute(
                 text(
                     "SELECT instrument_id FROM market_data.instruments "
-                    "WHERE venue = 'forexer' AND asset_class = 'forex' "
+                    "WHERE venue = :venue AND asset_class = 'forex' "
                     "AND base_ccy = :base AND quote_ccy = :quote "
                     "ORDER BY instrument_id LIMIT 2"
                 ),
@@ -429,7 +429,7 @@ def _conversion_observation(
             .all()
         )
     if len(candidates) > 1:
-        raise LookupError(f"ambiguous Forexer FX conversion for {currency}/{portfolio_currency}")
+        raise LookupError(f"ambiguous FX conversion for {currency}/{portfolio_currency}")
     if not candidates:
         return None
     instrument_id = str(candidates[0])
@@ -442,7 +442,7 @@ def _conversion_observation(
         return None
     close = Decimal(str(row["close"]))
     if not close.is_finite() or close <= 0:
-        raise ValueError(f"invalid Forexer FX conversion close for {instrument_id}")
+        raise ValueError(f"invalid FX conversion close for {instrument_id}")
     rate = close if direct else Decimal("1") / close
     return FXConversion(
         currency=currency,
