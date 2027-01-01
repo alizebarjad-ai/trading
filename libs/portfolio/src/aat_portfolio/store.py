@@ -409,9 +409,7 @@ def _conversion_observation(
     if not candidates:
         return None
     instrument_id = str(candidates[0])
-    row = _latest_exposure_bar(
-        conn, instrument_id=instrument_id, timeframe=timeframe, as_of=as_of
-    )
+    row = _latest_exposure_bar(conn, instrument_id=instrument_id, timeframe=timeframe, as_of=as_of)
     if row is None:
         return None
     observed = _as_utc(row["ts"])
@@ -483,13 +481,9 @@ def portfolio_currency_exposure(
         currencies: set[str] = set()
         for row in rows:
             instrument_id = str(row["instrument_id"])
-            mark = _latest_exposure_bar(
-                conn, instrument_id=instrument_id, timeframe=timeframe, as_of=cutoff
-            )
+            mark = _latest_exposure_bar(conn, instrument_id=instrument_id, timeframe=timeframe, as_of=cutoff)
             if mark is None:
-                raise LookupError(
-                    f"no point-in-time {timeframe} mark for open position {row['position_id']}"
-                )
+                raise LookupError(f"no point-in-time {timeframe} mark for open position {row['position_id']}")
             observed = _as_utc(mark["ts"])
             received = _as_utc(mark["received_at"])
             if observed > received or received > cutoff or cutoff - observed > max_age:
