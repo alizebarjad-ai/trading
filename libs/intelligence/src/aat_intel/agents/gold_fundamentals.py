@@ -58,7 +58,7 @@ def _normalize(releases: Iterable[Release], expected_kind: str) -> list[dict[str
             "methodology": methodology,
             "revision_id": str(payload.get("revision_id") or "") or None,
             "published_at": release.published_at.astimezone(UTC).isoformat(),
-            "received_at": release.received_at.astimezone(timezone.utc).isoformat(),
+            "received_at": release.received_at.astimezone(UTC).isoformat(),
             "source": release.source,
             "source_url": release.source_url,
             "release_id": release.release_id,
