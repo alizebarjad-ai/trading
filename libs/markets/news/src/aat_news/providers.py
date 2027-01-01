@@ -204,8 +204,12 @@ class LSEGNewsProvider:
                     published_at=published,
                     trust_score=self.trust_score,
                     provider_item_id=story_id,
-                    provider_version=str(record.get("versionCreated") or record.get("firstCreated") or "") or None,
-                    language=str(record.get("language") or "") or None,
+                    provider_version=published.isoformat(),
+                    language=(
+                        str(record.get("language"))
+                        if not _is_missing(record.get("language"))
+                        else None
+                    ),
                     content_type="story" if body else "headline",
                     provider_metadata={"source_code": source_code},
                 )
@@ -393,8 +397,16 @@ class BloombergNewsProvider:
                     published_at=published,
                     trust_score=self.trust_score,
                     provider_item_id=provider_id,
-                    provider_version=str(record.get(self.version_field) or "") or None,
-                    language=str(record.get(self.language_field) or "") or None,
+                    provider_version=(
+                        str(record.get(self.version_field))
+                        if not _is_missing(record.get(self.version_field))
+                        else None
+                    ),
+                    language=(
+                        str(record.get(self.language_field))
+                        if not _is_missing(record.get(self.language_field))
+                        else None
+                    ),
                     content_type="story" if body else "headline",
                     provider_metadata=(
                         {
