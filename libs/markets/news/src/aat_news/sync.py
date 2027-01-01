@@ -179,6 +179,21 @@ def _insert_items(
                 },
             )
         for item in items:
+            previous_provider = None
+            if item.provider_item_id:
+                previous_provider = (
+                    conn.execute(
+                        text(
+                            "SELECT news_id, title, body FROM intel.news_items "
+                            "WHERE source = :source AND provider_item_id = :provider_item_id "
+                            "AND superseded_by_news_id IS NULL "
+                            "ORDER BY received_at DESC LIMIT 1"
+                        ),
+                        {"source": item.source, "provider_item_id": item.provider_item_id},
+                    )
+                    .mappings()
+                    .first()
+                )
             chash = seed_hash(f"{item.title}\n{item.body}")
             duplicate = (
                 conn.execute(
@@ -238,22 +253,28 @@ def _insert_items(
                             "id": duplicate["news_id"],
                         },
                     )
-                continue
-            previous_provider = None
-            if item.provider_item_id:
-                previous_provider = (
+                if (
+                    previous_provider is not None
+                    and str(previous_provider["news_id"]) != str(duplicate["news_id"])
+                ):
                     conn.execute(
                         text(
-                            "SELECT news_id, title, body FROM intel.news_items "
-                            "WHERE source = :source AND provider_item_id = :provider_item_id "
-                            "AND superseded_by_news_id IS NULL "
-                            "ORDER BY received_at DESC LIMIT 1"
+                            "UPDATE intel.news_items SET superseded_by_news_id = :new_id "
+                            "WHERE news_id = :previous_id AND superseded_by_news_id IS NULL"
                         ),
-                        {"source": item.source, "provider_item_id": item.provider_item_id},
+                        {
+                            "new_id": duplicate["news_id"],
+                            "previous_id": previous_provider["news_id"],
+                        },
                     )
-                    .mappings()
-                    .first()
-                )
+                    previous_hash = simhash(
+                        f"{previous_provider['title']} {previous_provider['body'] or ''}"
+                    )
+                    try:
+                        simhashes.remove(previous_hash)
+                    except ValueError:
+                        pass
+                continue
             sh = simhash(f"{item.title} {item.body}")
             if previous_provider is not None:
                 previous_hash = simhash(
