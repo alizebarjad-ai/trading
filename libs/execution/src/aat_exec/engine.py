@@ -79,9 +79,13 @@ class _Outcome:
     reject_code: str | None = None
 
 
-def flatten_key(position_id: UUID, quantity: Decimal) -> str:
-    """Idempotency key for a manual flatten of a position at a given quantity."""
+def flatten_key(position_id: UUID, quantity: Decimal, *, attempt: int = 0) -> str:
+    """Stable key for a flatten attempt; retries get a distinct key only after a terminal no-fill outcome."""
+    if attempt < 0:
+        raise ValueError("flatten attempt must be non-negative")
     raw = f"flatten:{position_id}:{quantity}"
+    if attempt:
+        raw = f"{raw}:attempt:{attempt}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -1074,31 +1078,45 @@ class ExecutionEngine:
             if str(pos["state"]) == PositionState.CLOSED.value:
                 raise ExecutionError("POSITION_CLOSED", "position is already closed", status=409)
             quantity = Decimal(str(pos["quantity"]))
-            key = flatten_key(position_id, quantity)
-            existing = (
+            base_key = flatten_key(position_id, quantity)
+            prior_attempts = (
                 conn.execute(
-                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
-                    {"k": key},
+                    text(
+                        "SELECT d.decision_id, d.idempotency_key, o.order_id, o.state, o.filled_quantity "
+                        "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
+                        "WHERE d.intent_type = 'flatten' AND (d.signal ->> 'position_id' = :pid "
+                        "OR d.idempotency_key = :base_key OR d.signal ->> 'base_idempotency_key' = :base_key) "
+                        "ORDER BY d.created_at DESC, d.decision_id DESC"
+                    ),
+                    {"pid": str(position_id), "base_key": base_key},
                 )
                 .mappings()
-                .first()
+                .all()
             )
-            if existing is not None:
-                order = (
-                    conn.execute(
-                        text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
-                        {"d": str(existing["decision_id"])},
-                    )
-                    .mappings()
-                    .first()
-                )
-                if order is not None:
+            attempt = len(prior_attempts)
+            if prior_attempts:
+                latest = prior_attempts[0]
+                latest_state = OrderState(str(latest["state"]))
+                if latest_state in {
+                    OrderState.RISK_APPROVED,
+                    OrderState.SUBMITTING,
+                    OrderState.UNKNOWN_SUBMIT,
+                    OrderState.ACKNOWLEDGED,
+                    OrderState.PARTIALLY_FILLED,
+                }:
                     return {
-                        "order_id": UUID(str(order["order_id"])),
-                        "decision_id": UUID(str(existing["decision_id"])),
-                        "state": OrderState(str(order["state"])),
+                        "order_id": UUID(str(latest["order_id"])),
+                        "decision_id": UUID(str(latest["decision_id"])),
+                        "state": latest_state,
                         "idempotent_replay": True,
                     }
+                if latest_state not in {OrderState.REJECTED, OrderState.CANCELED}:
+                    raise ExecutionError(
+                        "FLATTEN_RECONCILIATION_REQUIRED",
+                        f"previous flatten attempt is {latest_state.value}; reconcile before retrying",
+                        status=409,
+                    )
+            key = flatten_key(position_id, quantity, attempt=attempt)
             account = (
                 conn.execute(
                     text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
@@ -1145,7 +1163,16 @@ class ExecutionEngine:
                     "side": side,
                     "bar": bar["ts"],
                     "key": key,
-                    "signal": json.dumps({"reason": reason, "actor": actor}, sort_keys=True),
+                    "signal": json.dumps(
+                        {
+                            "reason": reason,
+                            "actor": actor,
+                            "position_id": str(position_id),
+                            "base_idempotency_key": base_key,
+                            "flatten_attempt": attempt,
+                        },
+                        sort_keys=True,
+                    ),
                     "rid": str(uuid5(_NS, key)),
                     "qty": str(quantity),
                     "ref": str(close_price),
