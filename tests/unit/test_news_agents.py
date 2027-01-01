@@ -22,7 +22,7 @@ from aat_news.analysis import (
     untrusted_block,
     validate_llm_fields,
 )
-from aat_news.providers import BloombergNewsProvider, LSEGNewsProvider
+from aat_news.providers import BloombergBLPAPIClient, BloombergNewsProvider, LSEGNewsProvider
 from aat_news.rss import clean_text, parse_rss
 from aat_news.sync import hamming, simhash
 
@@ -183,6 +183,108 @@ def test_lseg_story_storage_requires_explicit_authorization() -> None:
     items = provider.fetch_for_instrument("EUR-USD", start=None, end=AS_OF, limit=10)
     assert items[0].body == "Full Reuters story text."
     assert client.story_calls == ["urn:newsml:reuters.com:20270101:story-1:1"]
+
+
+def test_bloomberg_blpapi_client_uses_explicit_product_schema_callbacks() -> None:
+    from types import SimpleNamespace
+
+    class FakeEvent:
+        def __init__(self, event_type: int, messages: list[dict[str, Any]]) -> None:
+            self._event_type = event_type
+            self._messages = messages
+
+        def eventType(self) -> int:
+            return self._event_type
+
+        def __iter__(self):
+            return iter(self._messages)
+
+    class FakeService:
+        def createRequest(self, request_type: str) -> dict[str, Any]:
+            return {"request_type": request_type}
+
+    class FakeSession:
+        def __init__(self, options: Any) -> None:
+            self.options = options
+            self.stopped = False
+            self.request: dict[str, Any] | None = None
+
+        def start(self) -> bool:
+            return True
+
+        def openService(self, service_name: str) -> bool:
+            return service_name == "//blp/news-entitled"
+
+        def getService(self, service_name: str) -> FakeService:
+            return FakeService()
+
+        def sendRequest(self, request: dict[str, Any]) -> None:
+            self.request = request
+
+        def nextEvent(self, timeout_ms: int) -> FakeEvent:
+            return FakeEvent(2, [{"records": [{"headline": "A", "story_id": "id-1"}]}])
+
+        def stop(self) -> None:
+            self.stopped = True
+
+    class FakeOptions:
+        def setServerHost(self, host: str) -> None:
+            self.host = host
+
+        def setServerPort(self, port: int) -> None:
+            self.port = port
+
+    session_holder: dict[str, FakeSession] = {}
+
+    def make_session(options: Any) -> FakeSession:
+        session = FakeSession(options)
+        session_holder["session"] = session
+        return session
+
+    fake_blpapi = SimpleNamespace(
+        SessionOptions=FakeOptions,
+        Session=make_session,
+        Event=SimpleNamespace(TIMEOUT=0, RESPONSE=2),
+    )
+
+    def build_request(
+        request: dict[str, Any],
+        *,
+        query: str,
+        start: datetime | None,
+        end: datetime,
+        limit: int,
+    ) -> None:
+        request.update({"query": query, "start": start, "end": end, "limit": limit})
+
+    def parse_message(message: dict[str, Any]) -> list[dict[str, Any]]:
+        return message["records"]
+
+    client = BloombergBLPAPIClient(
+        host="127.0.0.1",
+        port=8194,
+        service_name="//blp/news-entitled",
+        request_type="EntitledNewsSearchRequest",
+        request_builder=build_request,
+        response_parser=parse_message,
+        blpapi_module=fake_blpapi,
+    )
+    records = client.fetch_news(
+        query="AAPL",
+        start=AS_OF - timedelta(days=1),
+        end=AS_OF,
+        limit=10,
+    )
+    assert records == [{"headline": "A", "story_id": "id-1"}]
+    assert session_holder["session"].request == {
+        "request_type": "EntitledNewsSearchRequest",
+        "query": "AAPL",
+        "start": AS_OF - timedelta(days=1),
+        "end": AS_OF,
+        "limit": 10,
+    }
+    client.close()
+    assert session_holder["session"].stopped is True
 
 
 def test_bloomberg_provider_uses_configured_client_and_does_not_store_story_body_by_default() -> None:
