@@ -14,7 +14,15 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from aat_crypto.bybit import BASE_URL, FetchResult, HttpGet, VenueError, full_url, http_get
+from aat_crypto.bybit import (
+    BASE_URL,
+    FetchResult,
+    FundingRate,
+    HttpGet,
+    VenueError,
+    full_url,
+    http_get,
+)
 
 
 def _fetch_result(path: str, params: dict[str, Any], *, get: HttpGet) -> FetchResult:
@@ -157,6 +165,43 @@ class DerivativeObservation:
     unit: str
     payload: dict[str, Any]
     source_url: str | None = None
+
+
+def funding_request(
+    symbol: str, *, limit: int = 200, category: str = "linear"
+) -> tuple[str, dict[str, Any]]:
+    if not 1 <= limit <= 200:
+        raise ValueError("funding-history limit must be in [1, 200]")
+    return f"{BASE_URL}/v5/market/funding/history", {
+        "category": category,
+        "symbol": symbol,
+        "limit": str(limit),
+    }
+
+
+def fetch_funding_result(
+    symbol: str, *, limit: int = 200, category: str = "linear", get: HttpGet = http_get
+) -> FetchResult:
+    url, params = funding_request(symbol, limit=limit, category=category)
+    return _fetch_result(url.removeprefix(BASE_URL), params, get=get)
+
+
+def parse_funding_history(
+    result: FetchResult, *, symbol: str, category: str = "linear"
+) -> list[FundingRate]:
+    rows = decode(result).get("result", {}).get("list") or []
+    rates = [
+        FundingRate(
+            symbol=symbol,
+            funding_rate=float(row.get("fundingRate")),
+            funding_time=_timestamp_ms(row.get("fundingRateTimestamp")),
+            category=category,
+        )
+        for row in rows
+    ]
+    if any(not math.isfinite(rate.funding_rate) for rate in rates):
+        raise VenueError("Bybit funding rates must be finite")
+    return sorted(rates, key=lambda rate: rate.funding_time)
 
 
 def open_interest_request(
@@ -359,10 +404,13 @@ def parse_recent_trades(
         side = str(row.get("side") or "")
         if side not in {"Buy", "Sell"}:
             raise VenueError(f"invalid Bybit trade side {side!r}")
+        trade_id = str(row.get("execId") or "")
+        if not trade_id:
+            raise VenueError("Bybit public trade is missing execId")
         trades.append(
             PublicTrade(
                 symbol=symbol,
-                trade_id=str(row.get("execId") or ""),
+                trade_id=trade_id,
                 side=side,
                 price=_decimal(row.get("price"), field="trade price"),
                 size=_decimal(row.get("size"), field="trade size"),
@@ -376,6 +424,8 @@ def parse_recent_trades(
 def aggregate_taker_flow(
     trades: list[PublicTrade], *, start_at: datetime, end_at: datetime
 ) -> TakerFlow:
+    if start_at.tzinfo is None or end_at.tzinfo is None:
+        raise ValueError("taker-flow window timestamps must be timezone-aware")
     start = start_at.astimezone(UTC)
     end = end_at.astimezone(UTC)
     if end <= start:
@@ -438,7 +488,7 @@ def to_observations(
     instrument_id: str,
     venue: str,
     open_interest: list[OpenInterestPoint],
-    funding_rates: list[Any],
+    funding_rates: list[FundingRate],
     account_ratios: list[AccountRatioPoint],
     orderbook: OrderbookSnapshot | None,
     taker_flow: TakerFlow | None,
