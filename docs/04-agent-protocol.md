@@ -42,8 +42,8 @@ class AgentMessage(BaseModel):
 | `news_agent` | `events[]` هر کدام با `importance`، `sentiment`، `instruments[]`، `impact_horizon`، `event_class` (برای Event Impact Learning)، `historical_analog{mean_return,hit_rate,sample_size}` |
 | `sentiment_agent` | `score` [-1,1]، `dispersion`، `sources[]`، `anomaly` (bool) |
 | `market_regime_agent` | `regime` از مجموعهٔ ثابت `{bull, bear, sideways, high_volatility, low_volatility, crisis_shock, trend_transition}`، `regime_probabilities{}` (جمع=۱)، `model_ref` (HMM نسخه‌دار) |
-| `correlation_agent` | `matrix_ref` (نسخه)، `top_pairs[]`، `regime_conditioned`، `change_alerts[]` |
-| `correlation_agent` خروجی `regime` را از `market_regime_agent` می‌گیرد و ماتریس به‌روز را در `feature_store` ذخیره می‌کند. |
+| `correlation_agent` | `matrix_ref` (نسخه)، `instruments[]` با کلید `venue:symbol:instrument_id`، نگاشت‌های `instrument_ids/symbols/venues`، `top_pairs[]`، `regime_conditioned`، `change_alerts[]` |
+| `correlation_agent` خروجی `regime` را از `market_regime_agent` می‌گیرد و ماتریس به‌روز را با instrument_id دقیق در `feature_store` ذخیره می‌کند. نماد تکراری در دو Venue هرگز با bare symbol ادغام یا به Venue دلخواه resolve نمی‌شود. |
 | `chief_intelligence_agent` | `summary` ساختاریافته: رأی تجمیعی هر ابزار `{direction, probability_up, probability_down, probability_flat, confidence}`، `conflicts[]`، `regime`، `degraded_agents[]` |
 | `strategy_research_agent` | `hypotheses[]` هر کدام با `family`، `asset_class`، `market_regime_fit[]`، `rules_nl`، `rationale_features[]` |
 | `strategy_evaluation_agent` | `verdict` (accept/reject/revise)، `gates{ G1..G12 }` (سند ۰۷)، `notes` |
