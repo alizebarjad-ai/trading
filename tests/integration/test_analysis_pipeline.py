@@ -69,7 +69,7 @@ def engine() -> Iterator[Engine]:
         conn.execute(
             text(
                 "DELETE FROM feature_store.feature_values WHERE timeframe = :tf AND feature_set_id IN "
-                "(SELECT feature_set_id FROM feature_store.feature_sets WHERE name = 'correlation_v1')"
+                "(SELECT feature_set_id FROM feature_store.feature_sets WHERE name = 'correlation_v2')"
             ),
             {"tf": TF},
         )
@@ -346,8 +346,8 @@ def test_correlation_matrix_is_stored_in_feature_store(engine: Engine, seeded: d
             instrument_id=corr.instrument_ids[instrument_key],
             timeframe=TF,
             as_of=AS_OF + timedelta(minutes=5),
-            name="correlation_v1",
-            version=1,
+            name="correlation_v2",
+            version=2,
         )
         matching = [r for r in rows if r["ts"].astimezone(UTC) == AS_OF]
         assert len(matching) == 1
