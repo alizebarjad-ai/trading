@@ -86,7 +86,7 @@ qty = floor_to_step(raw_qty, lot_step)        # همیشه رو به پایین�
 گام‌های کامل اجرا:
 
 1. `equity` = NAV پرتفوی از آخرین snapshot معتبر (`risk.daily_state` یا snapshot تازه‌تر از ۶۰ ثانیه).
-2. تبدیل ارز: `value_per_unit` نهایی باید به ارز پایهٔ حساب تبدیل شود (با نرخ لحظه‌ای `as_of`، از `market_data`).
+2. تبدیل ارز: `value_per_unit` نهایی باید به ارز پایهٔ حساب تبدیل شود. Risk Kernel فقط از جفت‌ارز دقیق با `venue='forexer'` و `asset_class='forex'` استفاده می‌کند؛ نرخ از کندل بستهٔ `1h` با `ts <= as_of` و `received_at <= as_of` خوانده می‌شود و بیش از دو بازهٔ یک‌ساعته کهنه مجاز نیست. نرخ مبهم، مفقود، کهنه یا ارز نامشخص باعث `risk-context-unavailable` می‌شود؛ Yahoo یا برابری فرضی USD/USDT جایگزین نمی‌شود.
 3. هزینه‌ها: `risk_per_unit` شامل اسپرد جاری و کمیسیون رفت‌وبرگشت نمی‌شود (stop فاصله را تعیین می‌کند)، اما بررسی R018 اسپرد و R013 سقف ریسک را به‌طور جدا اعمال می‌کنند. در بک‌تست و گزارش، هزینه‌ها از سود کم می‌شوند (سند ۰۷).
 4. گرد کردن: به مضرب `lot_step` رو به پایین. اگر `qty < min_qty` یا `qty × price < min_notional` → `reject` با `R013_BELOW_MIN_SIZE`.
 5. سقف‌های R014–R017 به‌صورت `resize` اعمال می‌شوند: `qty = min(qty, remaining_capacity_i)` برای هر سقف.
