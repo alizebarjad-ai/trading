@@ -256,6 +256,8 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
     if family == "session_adr":
         return (
             isinstance(context.get("adr"), int | float)
+            and not isinstance(context.get("adr"), bool)
+            and math.isfinite(float(context["adr"]))
             and float(context["adr"]) > 0
             and isinstance(context.get("adr_consumed_fraction"), int | float)
             and not isinstance(context.get("adr_consumed_fraction"), bool)
@@ -302,7 +304,7 @@ def _session_requirements_met(family: str, context: dict[str, Any]) -> bool:
 
 
 def _bar_payload(bars: tuple[Bar, ...]) -> list[dict[str, Any]]:
-    result: list[dict[str, float]] = []
+    result: list[dict[str, Any]] = []
     previous_ts: datetime | None = None
     for bar in bars:
         ts = _utc(bar.ts, "bar.ts")
