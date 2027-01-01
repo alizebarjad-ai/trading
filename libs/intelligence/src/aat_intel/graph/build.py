@@ -275,9 +275,7 @@ def _chief_message(
             if isinstance(e, dict)
         ]
         weight_sum = sum(weight for _, weight in weighted)
-        news_score = (
-            sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
-        )
+        news_score = sum(score * weight for score, weight in weighted) / weight_sum if weight_sum > 0 else 0.0
         payload["news"] = {
             "event_count": len(events),
             "contradictions": contradictions,
