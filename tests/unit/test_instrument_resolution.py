@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import TracebackType
 from typing import Any, cast
 
-from sqlalchemy import Engine
-
 import pytest
+from sqlalchemy import Engine
 
 from aat_intel.service import resolve_instrument
 
