@@ -462,6 +462,8 @@ data-gtm-release-date="20270714" data-gtm-release-time="09:30">CPI</a>
             return 200, boj
         if url == calendar.JP_CPI_URL:
             return 200, jp_cpi
+        if url == calendar.JP_GDP_URL:
+            return 200, jp_gdp
         if url.startswith(calendar.ECB_URL):
             return 200, ecb
         if url == calendar.BOE_URL:
