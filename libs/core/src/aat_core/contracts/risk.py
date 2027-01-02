@@ -79,7 +79,7 @@ class TradeIntent(Contract):
             side=self.side,
             intent_type=self.intent_type,
         )
-        if self.intent_type is IntentType.FLATTEN and self.position_id is not None:
+        if self.intent_type == IntentType.FLATTEN and self.position_id is not None:
             import hashlib
 
             return hashlib.sha256(
