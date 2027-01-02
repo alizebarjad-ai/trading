@@ -35,7 +35,7 @@ def run_portfolio_backtest(
     max_dd_halt: float,
     fx_rate: float | dict[str, float] | None,
     market_context: BacktestMarketContext | None = None,
-    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
+    session_context_by_symbol: dict[str, dict[datetime | str, dict[str, Any]]] | None = None,
 ) -> BacktestResult:
     # Import at call time: engine.py delegates here only for multi-symbol runs.
     from aat_strategy_lab.engine import (
