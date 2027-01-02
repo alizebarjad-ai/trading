@@ -1,3 +1,11 @@
+> **Current verified snapshot — 2027-01-02 (supersedes stale phase labels below):** main `2f384a543e7d6b6d1efb7187fa44b4d3a359df9d`. PR #147 (strategy-family persistence, point-in-time Session Context propagation, volatility stress and stop/target invariants), PR #148 (fail-closed Opportunity input validation), and PR #149 (position-bound signed flatten through Risk Kernel) are merged. Main CI for the latest merge is successful (workflow run `53314902547`). No PR is currently open. PR #150 was closed without merge; its standalone integration test is not part of main and must not be recreated. No new test suite or out-of-plan test was added after the user's instruction. No backtest, research batch, data extraction, user-database migration, broker order, Paper activation or Vercel deployment is authorized.
+>
+> **Current remaining gates:** exact Family-to-Regime policy values from the user's previously supplied Artifact are unavailable in the accessible project history and must not be guessed; G10 read-only local-data inventory remains unverified because this repository-only session has no access to the user's local PostgreSQL/filesystem; G4 live provider credentials/entitlements and actual/consensus coverage remain unverified; G8/G9 operational Paper and full local dev-cycle readiness are not certified. Runtime-to-Signal path is already integrated in PR #146 and synthetic E2E coverage exists there; PR #150 was redundant and is closed.
+>
+> **Vercel safety:** project `aat-trading-dashboard` has been configured with ignored-build command `exit 0` and preview deployments disabled. This is a guard against accidental deployments while dashboard work is inactive. Existing deployments were only inspected; no new deployment was created.
+>
+> ---
+>
 > **مرجع توسعه جاری:** [GOVERNING_SPECIFICATION_v1.2.md](../GOVERNING_SPECIFICATION_v1.2.md) — نسخه ۱.۲، CURRENT / AUTHORITATIVE، مورخ 2027-01-01. این فایل صرفاً وضعیت پیاده‌سازی را ثبت می‌کند و ترتیب فازها/دروازه‌ها را از سند جاری می‌گیرد.
 
 # وضعیت تحویل
