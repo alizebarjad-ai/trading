@@ -51,6 +51,13 @@ from aat_strategy_lab.registry import (
     StrategyMarketProfile,
     discover_strategy_families,
 )
+from aat_strategy_lab.runtime_signal_pipeline import (
+    RuntimeDecisionCycleResult,
+    RuntimeDecisionEvidence,
+    RuntimeSignalPipelineResult,
+    process_runtime_batch,
+    run_strategy_decision_cycle,
+)
 from aat_strategy_lab.sandbox import SandboxError, scan_source
 from aat_strategy_lab.session_adr import *  # noqa: F403
 from aat_strategy_lab.session_levels import forex_trading_day, session_levels, session_levels_by_day
@@ -77,6 +84,9 @@ __all__ = [
     "Opportunity",
     "PaperPortfolio",
     "RankedOpportunity",
+    "RuntimeDecisionCycleResult",
+    "RuntimeDecisionEvidence",
+    "RuntimeSignalPipelineResult",
     "SandboxError",
     "SessionStrategyConfig",
     "SessionStrategySignal",
@@ -111,11 +121,13 @@ __all__ = [
     "opportunity_summary",
     "price_behavior_summary",
     "probability_of_backtest_overfitting",
+    "process_runtime_batch",
     "query_experiments",
     "rank_candidates",
     "rank_opportunities",
     "rejected_opportunities",
     "run_backtest",
+    "run_strategy_decision_cycle",
     "scan_source",
     "session_levels",
     "session_levels_by_day",
