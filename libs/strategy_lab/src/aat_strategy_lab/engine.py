@@ -129,23 +129,27 @@ def _session_context_for_bar(
     symbol_context = contexts.get(symbol)
     if symbol_context is None:
         return None
-    value = symbol_context.get(ts)
+    value = symbol_context.get(ts, symbol_context.get(ts.isoformat()))
     if value is None:
         return None
     if not isinstance(value, dict):
         raise SandboxError("session_context must be a mapping")
-    as_of = value.get("as_of")
-    last_bar_at = value.get("last_bar_at")
-    if (
-        not isinstance(as_of, datetime)
-        or as_of.tzinfo is None
-        or as_of.utcoffset() is None
-        or as_of != ts
-        or not isinstance(last_bar_at, datetime)
-        or last_bar_at.tzinfo is None
-        or last_bar_at.utcoffset() is None
-        or last_bar_at > ts
-    ):
+
+    def aware_timestamp(raw: Any) -> datetime | None:
+        if isinstance(raw, datetime):
+            parsed = raw
+        elif isinstance(raw, str):
+            try:
+                parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+        else:
+            return None
+        return parsed if parsed.tzinfo is not None and parsed.utcoffset() is not None else None
+
+    as_of = aware_timestamp(value.get("as_of"))
+    last_bar_at = aware_timestamp(value.get("last_bar_at"))
+    if as_of != ts or last_bar_at is None or last_bar_at > ts:
         raise SandboxError("session_context must be point-in-time and contain no future bars")
     return value
 
@@ -287,6 +291,7 @@ def _run_symbol(
             risk_stop = (
                 entry_price - risk_distance if sig["direction"] == "long" else entry_price + risk_distance
             )
+            _validate_protective_prices(sig["direction"], entry_price, risk_stop, tp)
             evaluation = evaluate_backtest_entry(
                 symbol=symbol,
                 signal={
