@@ -46,6 +46,13 @@ from aat_strategy_lab.opportunity_engine import (
 from aat_strategy_lab.paper_trading import PaperPortfolio
 from aat_strategy_lab.price_action import *  # noqa: F403
 from aat_strategy_lab.price_behavior import price_behavior_summary
+from aat_strategy_lab.runtime_signal_pipeline import (
+    RuntimeDecisionCycleResult,
+    RuntimeDecisionEvidence,
+    RuntimeSignalPipelineResult,
+    process_runtime_batch,
+    run_strategy_decision_cycle,
+)
 from aat_strategy_lab.registry import (
     StrategyFamilyDescriptor,
     StrategyMarketProfile,
@@ -77,6 +84,11 @@ __all__ = [
     "Opportunity",
     "PaperPortfolio",
     "RankedOpportunity",
+    "run_strategy_decision_cycle",
+    "process_runtime_batch",
+    "RuntimeSignalPipelineResult",
+    "RuntimeDecisionEvidence",
+    "RuntimeDecisionCycleResult",
     "SandboxError",
     "SessionStrategyConfig",
     "SessionStrategySignal",
