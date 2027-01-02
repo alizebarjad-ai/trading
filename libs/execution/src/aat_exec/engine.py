@@ -316,7 +316,7 @@ class ExecutionEngine:
                 raise ExecutionError("ACCOUNT_LOCKED", locked, status=409)
             instrument = (
                 conn.execute(
-                    text("SELECT symbol FROM market_data.instruments WHERE instrument_id = :iid"),
+                    text("SELECT symbol, contract_size, quote_ccy FROM market_data.instruments WHERE instrument_id = :iid"),
                     {"iid": str(intent.instrument_id)},
                 )
                 .mappings()
@@ -528,6 +528,8 @@ class ExecutionEngine:
             time_in_force=order.time_in_force.value,
             reduce_only=order.reduce_only,
             reference_price=intent.entry_ref_price,
+            contract_size=Decimal(str(instrument["contract_size"])),
+            fee_currency=str(instrument["quote_ccy"]),
         )
         outcome = self._dispatch(order_id, request, now=now)
         if (
