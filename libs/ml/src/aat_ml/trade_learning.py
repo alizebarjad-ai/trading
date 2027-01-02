@@ -1282,21 +1282,25 @@ def run_trade_learning_cycle(
     reports_list: list[TradeAttributionReport] = []
     for position_id in position_ids:
         with engine.connect() as conn:
-            scope = conn.execute(
-                text(
-                    "SELECT instrument_id, strategy_id FROM trading.positions WHERE position_id = :position_id"
-                ),
-                {"position_id": str(UUID(position_id))},
-            ).mappings().first()
+            scope = (
+                conn.execute(
+                    text(
+                        "SELECT instrument_id, strategy_id FROM trading.positions WHERE position_id = :position_id"
+                    ),
+                    {"position_id": str(UUID(position_id))},
+                )
+                .mappings()
+                .first()
+            )
         if (
             scope is None
             or str(scope["instrument_id"]) != canonical_instrument_id
             or str(scope["strategy_id"]) != canonical_strategy_id
         ):
-            raise TradeLearningError("all cycle positions must match the requested instrument and strategy scope")
-        reports_list.append(
-            attribute_closed_position(engine, position_id=position_id, policy=policy)
-        )
+            raise TradeLearningError(
+                "all cycle positions must match the requested instrument and strategy scope"
+            )
+        reports_list.append(attribute_closed_position(engine, position_id=position_id, policy=policy))
     reports = tuple(reports_list)
     proposal = evaluate_trade_learning_drift(
         engine,
