@@ -32,6 +32,8 @@ class OrderRequest:
     time_in_force: str = "GTC"
     reduce_only: bool = False
     reference_price: Decimal | None = None
+    contract_size: Decimal = Decimal("1")
+    fee_currency: str = "USD"
 
 
 @dataclass(frozen=True)
