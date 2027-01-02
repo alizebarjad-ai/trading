@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 from aat_core.config.constants import IntentType, Mode, OrderSide, RiskVerdict
 from aat_risk.context import RiskContext
@@ -207,7 +208,7 @@ def test_r012_signal_validity() -> None:
 
 
 def test_signed_emergency_flatten_is_position_bound_and_survives_entry_halts() -> None:
-    position_id = __import__("uuid").uuid4()
+    position_id = uuid4()
     intent = make_intent(
         intent_type=IntentType.FLATTEN,
         side=OrderSide.SELL,
