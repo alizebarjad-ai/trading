@@ -5,13 +5,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import json
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as URLRequest
+from urllib.request import urlopen
 from uuid import UUID
 
 from aat_core.config.constants import IntentType
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent
 from aat_core.contracts.signing import verify_decision
 from aat_exec.adapter import BrokerAdapter
 from aat_exec.engine import ExecutionEngine
@@ -76,10 +81,15 @@ def create_app(
     now_fn: Callable[[], datetime] | None = None,
     enable_scheduler: bool = False,
     reconciliation_interval_s: int = 60,
+    risk_decision_provider: Callable[[TradeIntent, OrderSpec, datetime], RiskDecision] | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     if cfg.aat_env != "dev" and cfg.internal_service_token is None:
         raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
+    if cfg.aat_env != "dev" and (cfg.risk_kernel_url is None or cfg.risk_kernel_token is None):
+        raise RuntimeError(
+            "RISK_KERNEL_URL and RISK_KERNEL_SERVICE_TOKEN are required in paper/live environments"
+        )
     # Paper is a development-only default. Silently falling back to a simulator
     # in paper/live mode can make an operator believe a real venue is connected.
     if adapter is None and cfg.aat_env != "dev":
@@ -94,7 +104,59 @@ def create_app(
         engine = make_engine(cfg.database_url)
     key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
-    runner = ExecutionEngine(engine, broker)
+
+    def remote_risk_decider(intent: TradeIntent, order: OrderSpec, decided_at: datetime) -> RiskDecision:
+        del decided_at
+        if not cfg.risk_kernel_url:
+            raise ExecutionError(
+                "RISK_KERNEL_UNAVAILABLE",
+                "RISK_KERNEL_URL is not configured; flatten is fail-closed",
+                status=503,
+            )
+        payload = json.dumps(
+            {
+                "intent": intent.model_dump(mode="json"),
+                "order": order.model_dump(mode="json"),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if cfg.risk_kernel_token is not None:
+            headers["X-Service-Token"] = cfg.risk_kernel_token.get_secret_value()
+        request = URLRequest(
+            f"{cfg.risk_kernel_url.rstrip('/')}/internal/risk/evaluate",
+            data=payload,
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=5) as response:
+                body = response.read()
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise ExecutionError(
+                "RISK_KERNEL_REJECTED",
+                f"Risk Kernel returned HTTP {exc.code}: {detail[:1000]}",
+                status=422 if 400 <= exc.code < 500 else 503,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ExecutionError(
+                "RISK_KERNEL_UNAVAILABLE",
+                f"Risk Kernel request failed: {type(exc).__name__}",
+                status=503,
+            ) from exc
+        try:
+            return RiskDecision.model_validate_json(body)
+        except Exception as exc:
+            raise ExecutionError(
+                "RISK_KERNEL_INVALID_RESPONSE",
+                "Risk Kernel returned an invalid decision payload",
+                status=503,
+            ) from exc
+
+    decision_provider = risk_decision_provider or remote_risk_decider
+
+    runner = ExecutionEngine(engine, broker, risk_decider=decision_provider)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
@@ -261,11 +323,55 @@ def create_app(
     )
     def flatten_endpoint(
         position_id: UUID,
+        body: OrderSubmission,
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
         x_actor: Annotated[str | None, Header(alias="X-Actor")] = None,
     ) -> JSONResponse:
         now = clock()
-        actor = x_actor or "user:operator"
-        result = runner.flatten_position(position_id, now=now, actor=actor)
+        if idempotency_key is None or not idempotency_key.strip():
+            raise ProblemError(
+                status=422,
+                kind="idempotency-key-required",
+                title="Missing Idempotency-Key",
+                detail="Idempotency-Key header is required and must equal RiskDecision.decision_ref",
+            )
+        if not getattr(app.state, "ready", True):
+            raise ProblemError(
+                status=503,
+                kind="service-not-ready",
+                title="Service not ready",
+                detail="startup recovery incomplete; no new orders accepted",
+            )
+        intent = body.intent
+        if intent.intent_type is not IntentType.FLATTEN or intent.position_id != position_id:
+            raise ProblemError(
+                status=422,
+                kind="flatten-intent-mismatch",
+                title="Flatten intent mismatch",
+                detail="flatten endpoint requires a FLATTEN intent bound to the URL position_id",
+            )
+        if not body.order.reduce_only or body.order.order_type.value != "market":
+            raise ProblemError(
+                status=422,
+                kind="flatten-order-invalid",
+                title="Invalid flatten order",
+                detail="flatten requires a market reduce_only order",
+            )
+        error = verify_decision(body.risk_decision, key, now=now, max_age_s=cfg.exit_decision_max_age_s)
+        if error is not None:
+            raise ProblemError(
+                status=422,
+                kind="decision-invalid",
+                title="Invalid risk decision",
+                detail=error,
+            )
+        result = runner.submit_order(
+            intent=intent,
+            decision=body.risk_decision,
+            order=body.order,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
         accepted = FlattenAccepted(
             order_id=str(result["order_id"]),
             decision_id=str(result["decision_id"]),
@@ -318,6 +424,8 @@ def create_app(
         extra = {
             "submitting_to_unknown": int(summary.get("submitting_to_unknown", 0)),
             "unprotected_positions": int(summary.get("unprotected_positions", 0)),
+            "flatten_attempts": int(summary.get("flatten_attempts", 0)),
+            "flatten_failures": summary.get("flatten_failures", []),
             "flattened_positions": int(summary.get("flattened_positions", 0)),
         }
         return ReconcileResponse(

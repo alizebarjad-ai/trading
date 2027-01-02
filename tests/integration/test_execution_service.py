@@ -66,6 +66,7 @@ class ScriptedAdapter:
         self.requests: list[OrderRequest] = []
         self.venue_open: tuple[VenueOrderView, ...] = ()
         self.venue_positions: tuple[VenuePositionView, ...] = ()
+        self.venue_positions_by_account: dict[str, tuple[VenuePositionView, ...]] = {}
         self.venue_history: dict[str, VenueOrderView] = {}
         self.execution_history: dict[str, tuple[VenueFill, ...]] = {}
 
@@ -133,7 +134,8 @@ class ScriptedAdapter:
         return self.execution_history.get(client_order_id, ())
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
-        del account_ref
+        if self.venue_positions_by_account:
+            return self.venue_positions_by_account.get(account_ref, ())
         return self.venue_positions
 
     def connected(self) -> bool:
@@ -157,6 +159,8 @@ def test_non_dev_environment_refuses_implicit_paper_adapter() -> None:
         DATABASE_URL=TEST_DB_URL,
         RISK_SIGNING_KEY=KEY.decode(),
         INTERNAL_SERVICE_TOKEN="integration-service-token",
+        RISK_KERNEL_URL="http://risk-kernel.internal",
+        RISK_KERNEL_SERVICE_TOKEN="risk-kernel-service-token",
     )
 
     with pytest.raises(RuntimeError, match="explicit broker adapter is required"):
@@ -170,6 +174,12 @@ def _client(engine: Engine, adapter: Any, *, now: datetime = NOW) -> TestClient:
         adapter=adapter,
         signing_key=KEY,
         now_fn=lambda: now,
+        risk_decision_provider=lambda intent, order, decided_at: _decision_for(
+            intent,
+            quantity=str(intent.requested_quantity),
+            decided_at=decided_at,
+            order=order,
+        ),
     )
     return TestClient(app)
 
@@ -225,6 +235,14 @@ def _seed_portfolio(engine: Engine) -> dict[str, str]:
                 "VALUES (:aid, :pid, 'paper', :ref, '{equity}', 'USD', 'vault://test', 'enabled')"
             ),
             {"aid": account_id, "pid": portfolio_id, "ref": account_id},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO risk.connectivity_status (venue, connected, reported_at, detail) "
+                "VALUES ('paper', TRUE, :at, '{}'::jsonb) "
+                "ON CONFLICT (venue) DO UPDATE SET connected = TRUE, reported_at = EXCLUDED.reported_at"
+            ),
+            {"at": NOW},
         )
         conn.execute(
             text(
@@ -323,6 +341,52 @@ def _body(intent: TradeIntent, decision: RiskDecision, **order: Any) -> dict[str
         "intent": intent.model_dump(mode="json"),
         "order": order_spec,
     }
+
+
+def _flatten_payload(
+    engine: Engine,
+    ids: dict[str, str],
+    position_id: str,
+    *,
+    attempt: int = 0,
+    emergency_exit: bool = False,
+) -> tuple[dict[str, Any], str]:
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT instrument_id, strategy_id, strategy_version, side, quantity "
+                    "FROM trading.positions WHERE position_id = :pid"
+                ),
+                {"pid": position_id},
+            )
+            .mappings()
+            .one()
+        )
+    quantity = Decimal(str(row["quantity"]))
+    intent = TradeIntent.model_validate(
+        {
+            "portfolio_id": ids["portfolio_id"],
+            "account_id": ids["account_id"],
+            "mode": "paper",
+            "strategy_id": str(row["strategy_id"]),
+            "strategy_version": int(row["strategy_version"]),
+            "instrument_id": str(row["instrument_id"]),
+            "side": "sell" if str(row["side"]) == "long" else "buy",
+            "intent_type": "flatten",
+            "signal_bar_ts": BAR_TS,
+            "entry_ref_price": "150",
+            "requested_quantity": str(quantity),
+            "position_id": position_id,
+            "flatten_attempt": attempt,
+            "emergency_exit": emergency_exit,
+            "signal": {"reason": "TEST_FLATTEN"},
+            "as_of": NOW,
+        }
+    )
+    order = OrderSpec(reduce_only=True)
+    decision = _decision_for(intent, quantity=str(quantity), order=order)
+    return _body(intent, decision, reduce_only=True), decision.decision_ref
 
 
 def _order_rows(engine: Engine, ids: dict[str, str]) -> list[dict[str, Any]]:
@@ -568,7 +632,15 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     positions = _positions(engine, ids)
     position_id = str(positions[0]["position_id"])
 
-    flat = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    unsigned = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert unsigned.status_code == 422
+
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    flat = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=flatten_body,
+        headers={"Idempotency-Key": flatten_key},
+    )
     assert flat.status_code == 202, flat.text
     assert flat.json()["state"] == "FILLED"
     positions = _positions(engine, ids)
@@ -583,11 +655,22 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     assert adapter.open_orders(ids["account_id"]) == ()
 
     # Flattening a closed position is rejected.
-    again = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    assert again.status_code == 409
+    again = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=flatten_body,
+        headers={"Idempotency-Key": flatten_key},
+    )
+    assert again.status_code == 202
+    assert again.json()["idempotent_replay"] is True
 
-    missing = client.post(f"/internal/execution/positions/{uuid4()}/flatten")
-    assert missing.status_code == 404
+    missing_id = uuid4()
+    missing_body, missing_key = flatten_body, flatten_key
+    missing = client.post(
+        f"/internal/execution/positions/{missing_id}/flatten",
+        json=missing_body,
+        headers={"Idempotency-Key": missing_key},
+    )
+    assert missing.status_code == 422
 
 
 def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> None:
@@ -613,11 +696,21 @@ def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> N
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    first_body, first_key = _flatten_payload(engine, ids, position_id, attempt=0)
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=first_body,
+        headers={"Idempotency-Key": first_key},
+    )
     assert first.status_code == 202, first.text
     assert first.json()["state"] == "REJECTED"
 
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    second_body, second_key = _flatten_payload(engine, ids, position_id, attempt=1)
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=second_body,
+        headers={"Idempotency-Key": second_key},
+    )
     assert second.status_code == 202, second.text
     assert second.json()["state"] == "FILLED"
     assert first.json()["order_id"] != second.json()["order_id"]
@@ -659,8 +752,14 @@ def test_flatten_does_not_duplicate_an_unresolved_or_acknowledged_order(engine: 
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    headers = {"Idempotency-Key": flatten_key}
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
     assert first.status_code == second.status_code == 202
     assert first.json()["order_id"] == second.json()["order_id"]
     assert first.json()["idempotent_replay"] is False
@@ -683,8 +782,14 @@ def test_flatten_does_not_resubmit_unknown_submit(engine: Engine) -> None:
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    headers = {"Idempotency-Key": flatten_key}
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
     assert first.status_code == second.status_code == 202
     assert first.json()["state"] == "UNKNOWN_SUBMIT"
     assert second.json()["state"] == "UNKNOWN_SUBMIT"
@@ -748,11 +853,48 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
 
     # Fresh adapter = venue lost its resting stop; recovery must flatten.
     lost_venue = ScriptedAdapter(behaviors=["fill"])
+    local_position = _positions(engine, ids)[0]
+    with engine.connect() as conn:
+        account_ref = conn.execute(
+            text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
+            {"aid": ids["account_id"]},
+        ).scalar_one()
+    lost_venue.venue_positions_by_account[account_ref] = (
+        VenuePositionView(
+            symbol="AAPL",
+            side=str(local_position["side"]),
+            quantity=Decimal(str(local_position["quantity"])),
+            avg_entry_price=Decimal("150"),
+        ),
+    )
     client2 = _client(engine, lost_venue)
     recover = client2.post("/internal/execution/recover")
     assert recover.status_code == 200, recover.text
     assert recover.json()["extra"]["unprotected_positions"] >= 1
+    assert recover.json()["extra"]["flatten_attempts"] >= 1
+    assert recover.json()["extra"]["flatten_failures"] == []
+    with engine.connect() as conn:
+        decision_records = (
+            conn.execute(
+                text(
+                    "SELECT d.intent_type, d.position_id, d.signal ->> 'position_id' AS signal_position_id, "
+                    "o.state, o.reduce_only, o.quantity, o.filled_quantity "
+                    "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
+                    "WHERE d.portfolio_id = :pid "
+                    "ORDER BY d.created_at DESC, d.decision_id DESC"
+                ),
+                {"pid": ids["portfolio_id"]},
+            )
+            .mappings()
+            .all()
+        )
+    flatten_record = next(row for row in decision_records if row["intent_type"] == "flatten")
+    assert str(flatten_record["position_id"]) == position_id
     assert recover.json()["extra"]["flattened_positions"] >= 1
+    assert flatten_record["signal_position_id"] == position_id
+    assert flatten_record["state"] == "FILLED"
+    assert flatten_record["reduce_only"] is True
+    assert Decimal(str(flatten_record["filled_quantity"])) == Decimal(str(flatten_record["quantity"]))
     positions = _positions(engine, ids)
     assert positions[0]["state"] == "CLOSED"
     with engine.connect() as conn:

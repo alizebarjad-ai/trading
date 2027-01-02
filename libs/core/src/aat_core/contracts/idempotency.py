@@ -36,7 +36,7 @@ def decision_idempotency_key(
         ts,
         side.value,
     ]
-    if intent_type is not IntentType.ENTRY:
+    if intent_type != IntentType.ENTRY:
         parts.append(intent_type.value)
     return _sha256(parts)
 

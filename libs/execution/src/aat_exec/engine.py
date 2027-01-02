@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -98,11 +99,17 @@ def client_order_key(*, reduce_only: bool, order_type: str, decision_ref: str, o
 
 class ExecutionEngine:
     def __init__(
-        self, engine: Engine, adapter: BrokerAdapter, *, kill_switch_file: str | None = None
+        self,
+        engine: Engine,
+        adapter: BrokerAdapter,
+        *,
+        kill_switch_file: str | None = None,
+        risk_decider: Callable[[TradeIntent, OrderSpec, datetime], RiskDecision] | None = None,
     ) -> None:
         self._engine = engine
         self._adapter = adapter
         self._kill_switch_file = kill_switch_file or os.environ.get("KILL_SWITCH_FILE")
+        self._risk_decider = risk_decider
 
     # ------------------------------------------------------------------ submit
 
@@ -136,7 +143,8 @@ class ExecutionEngine:
             state = (
                 str(payload.get("state", "no_new_orders")) if isinstance(payload, dict) else "no_new_orders"
             )
-            if state != "up":
+            is_entry_intent = intent.intent_type is IntentType.ENTRY
+            if state != "up" and (is_entry_intent or state not in {"no_new_orders", "up"}):
                 raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
         if not self._adapter.connected():
             raise ExecutionError("VENUE_DISCONNECTED", "venue is not connected", status=503)
@@ -166,17 +174,47 @@ class ExecutionEngine:
             raise ExecutionError(
                 "EXIT_REQUIRES_REDUCE_ONLY", "exit/reduce/flatten orders must be reduce_only"
             )
+        if intent.intent_type is IntentType.FLATTEN:
+            if intent.position_id is None:
+                raise ExecutionError(
+                    "FLATTEN_POSITION_REQUIRED", "flatten intent must bind an exact position"
+                )
+            if order.order_type is not OrderType.MARKET:
+                raise ExecutionError("FLATTEN_MARKET_ONLY", "flatten orders must use market execution")
 
         with self._engine.connect() as conn:
             existing = (
                 conn.execute(
-                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
+                    text(
+                        "SELECT decision_id, intent_type, position_id, portfolio_id, strategy_id, "
+                        "strategy_version, instrument_id, side FROM trading.decisions "
+                        "WHERE idempotency_key = :k"
+                    ),
                     {"k": idempotency_key},
                 )
                 .mappings()
                 .first()
             )
             if existing is not None:
+                same_intent = (
+                    str(existing["intent_type"]) == intent.intent_type.value
+                    and str(existing["portfolio_id"]) == str(intent.portfolio_id)
+                    and str(existing["strategy_id"]) == str(intent.strategy_id)
+                    and int(existing["strategy_version"]) == intent.strategy_version
+                    and str(existing["instrument_id"]) == str(intent.instrument_id)
+                    and str(existing["side"]) == intent.side.value
+                    and (
+                        str(existing["position_id"]) == str(intent.position_id)
+                        if intent.intent_type == IntentType.FLATTEN
+                        else existing["position_id"] is None
+                    )
+                )
+                if not same_intent:
+                    raise ExecutionError(
+                        "IDEMPOTENCY_CONFLICT",
+                        "idempotency key is already bound to a different trade intent",
+                        status=409,
+                    )
                 row = (
                     conn.execute(
                         text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
@@ -192,7 +230,88 @@ class ExecutionEngine:
                         "decision_id": UUID(str(existing["decision_id"])),
                         "idempotent_replay": True,
                     }
-            locked = self._lock_reason(conn, intent.account_id)
+            if intent.intent_type is IntentType.FLATTEN:
+                position = (
+                    conn.execute(
+                        text(
+                            "SELECT portfolio_id, account_id, instrument_id, strategy_id, strategy_version, "
+                            "side, quantity, state FROM trading.positions WHERE position_id = :pid"
+                        ),
+                        {"pid": str(intent.position_id), "pfid": str(intent.portfolio_id)},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if position is None or str(position["state"]) == PositionState.CLOSED.value:
+                    raise ExecutionError(
+                        "FLATTEN_POSITION_NOT_OPEN", "flatten position is not open", status=409
+                    )
+                expected_side = closing_side_for_position(str(position["side"]))
+                if (
+                    str(position["portfolio_id"]) != str(intent.portfolio_id)
+                    or str(position["account_id"]) != str(intent.account_id)
+                    or str(position["instrument_id"]) != str(intent.instrument_id)
+                    or str(position["strategy_id"]) != str(intent.strategy_id)
+                    or int(position["strategy_version"]) != intent.strategy_version
+                    or intent.side.value != expected_side
+                ):
+                    raise ExecutionError(
+                        "FLATTEN_POSITION_MISMATCH",
+                        "signed flatten intent does not match the selected position",
+                        status=422,
+                    )
+                if decision.approved_quantity is None or decision.approved_quantity > Decimal(
+                    str(position["quantity"])
+                ):
+                    raise ExecutionError(
+                        "FLATTEN_QUANTITY_EXCEEDS_POSITION",
+                        "risk-approved quantity exceeds the currently open position",
+                        status=422,
+                    )
+                attempts = (
+                    conn.execute(
+                        text(
+                            "SELECT d.idempotency_key, COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, "
+                            "o.state FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
+                            "WHERE d.intent_type = 'flatten' AND d.portfolio_id = :pfid "
+                            "AND COALESCE(d.position_id::text, d.signal ->> 'position_id') = :pid "
+                            "ORDER BY attempt DESC, d.created_at DESC"
+                        ),
+                        {"pid": str(intent.position_id), "pfid": str(intent.portfolio_id)},
+                    )
+                    .mappings()
+                    .all()
+                )
+                active = [
+                    row
+                    for row in attempts
+                    if str(row["state"])
+                    in {"RISK_APPROVED", "SUBMITTING", "UNKNOWN_SUBMIT", "ACKNOWLEDGED", "PARTIALLY_FILLED"}
+                ]
+                if active:
+                    raise ExecutionError(
+                        "FLATTEN_ATTEMPT_ACTIVE",
+                        "an unresolved flatten attempt already exists for this position",
+                        status=409,
+                    )
+                expected_attempt = int(attempts[0]["attempt"]) + 1 if attempts else 0
+                if intent.flatten_attempt != expected_attempt:
+                    raise ExecutionError(
+                        "FLATTEN_ATTEMPT_SEQUENCE",
+                        f"expected flatten attempt {expected_attempt}, received {intent.flatten_attempt}",
+                        status=409,
+                    )
+                if attempts and str(attempts[0]["state"]) not in {"REJECTED", "CANCELED"}:
+                    raise ExecutionError(
+                        "FLATTEN_RECONCILIATION_REQUIRED",
+                        "previous flatten attempt requires venue reconciliation before retry",
+                        status=409,
+                    )
+            locked = self._lock_reason(
+                conn,
+                intent.account_id,
+                allow_unprotected_exit=intent.intent_type is IntentType.FLATTEN,
+            )
             if locked is not None:
                 raise ExecutionError("ACCOUNT_LOCKED", locked, status=409)
             instrument = (
@@ -231,9 +350,9 @@ class ExecutionEngine:
             conn.execute(
                 text(
                     "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
-                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
+                    "instrument_id, position_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
                     "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
-                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
+                    "VALUES (:did, :sid, :sv, :pid, :iid, :position_id, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
                     ":rid, :qty, :ref, :stop, :tp, :as_of, :created_at)"
                 ),
                 {
@@ -242,11 +361,24 @@ class ExecutionEngine:
                     "sv": intent.strategy_version,
                     "pid": str(intent.portfolio_id),
                     "iid": str(intent.instrument_id),
+                    "position_id": str(intent.position_id)
+                    if intent.intent_type is IntentType.FLATTEN
+                    else None,
                     "side": intent.side.value,
                     "itype": intent.intent_type.value,
                     "bar": intent.signal_bar_ts,
                     "key": idempotency_key,
-                    "signal": json.dumps(intent.signal, sort_keys=True, default=str),
+                    "signal": json.dumps(
+                        {
+                            **intent.signal,
+                            "position_id": str(intent.position_id),
+                            "flatten_attempt": intent.flatten_attempt,
+                        }
+                        if intent.intent_type is IntentType.FLATTEN and intent.position_id is not None
+                        else intent.signal,
+                        sort_keys=True,
+                        default=str,
+                    ),
                     "rid": str(decision.risk_decision_id),
                     "qty": str(quantity),
                     "ref": str(intent.entry_ref_price),
@@ -275,6 +407,19 @@ class ExecutionEngine:
                 actor=EXECUTION_ACTOR,
                 audit_action="order.created",
             )
+            if intent.intent_type is IntentType.FLATTEN and intent.position_id is not None:
+                set_position_state(
+                    conn,
+                    position_id=intent.position_id,
+                    event=PositionEvent.EXIT_SENT,
+                    occurred_at=now,
+                    audit_action="position.exiting",
+                    payload={
+                        "reason": intent.signal.get("reason", "SIGNED_FLATTEN"),
+                        "position_id": str(intent.position_id),
+                        "order_id": str(order_id),
+                    },
+                )
             transition_order_state(
                 conn,
                 order_id=order_id,
@@ -386,7 +531,8 @@ class ExecutionEngine:
                     text(
                         "SELECT o.order_id, o.decision_id, o.account_id, o.symbol, o.side, o.quantity, "
                         "o.filled_quantity, o.reduce_only, o.state, d.strategy_id, d.strategy_version, "
-                        "d.portfolio_id, d.instrument_id, d.entry_ref_price, d.stop_price, d.take_profit "
+                        "d.portfolio_id, d.instrument_id, d.position_id, d.entry_ref_price, d.stop_price, d.take_profit, "
+                        "d.intent_type, d.signal "
                         "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.order_id = :id FOR UPDATE OF o"
                     ),
@@ -481,6 +627,7 @@ class ExecutionEngine:
                         "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
                         "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
                         "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
+                        "AND (CAST(:flatten_position_id AS uuid) IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
                         "FOR UPDATE"
                     ),
                     {
@@ -488,6 +635,10 @@ class ExecutionEngine:
                         "iid": str(instrument_id),
                         "sid": str(strategy_id),
                         "sv": strategy_version,
+                        "flatten_position_id": str(row["position_id"])
+                        if str(row["intent_type"]) == IntentType.FLATTEN.value
+                        and row["position_id"] is not None
+                        else None,
                     },
                 )
                 .mappings()
@@ -662,6 +813,11 @@ class ExecutionEngine:
                             "quantity_closed": str(close_qty),
                         },
                     )
+            elif reduce_only:
+                raise ExecutionError(
+                    "EXIT_POSITION_NOT_FOUND",
+                    "reduce-only fill is not bound to an open position",
+                )
         if not reduce_only:
             self._release_risk_reservation_for_order(
                 order_id, status="consumed", reason="filled", now=fill_at
@@ -1057,16 +1213,26 @@ class ExecutionEngine:
         actor: str = "user:operator",
         reason: str = "MANUAL_FLATTEN",
     ) -> dict[str, Any]:
-        """Close a position now with a market reduce_only order (docs/03 §4)."""
+        """Create a position-bound emergency intent and route it through signed Risk Kernel approval."""
         now = as_utc(now)
-        with self._engine.begin() as conn:
+        if self._risk_decider is None:
+            raise ExecutionError(
+                "RISK_DECIDER_UNAVAILABLE",
+                "flatten requires an available Risk Kernel decision provider",
+                status=503,
+            )
+
+        with self._engine.connect() as conn:
             pos = (
                 conn.execute(
                     text(
                         "SELECT p.position_id, p.portfolio_id, p.account_id, p.instrument_id, p.strategy_id, "
-                        "p.strategy_version, p.side, p.quantity, p.state, i.symbol "
-                        "FROM trading.positions p JOIN market_data.instruments i "
-                        "ON i.instrument_id = p.instrument_id WHERE p.position_id = :id FOR UPDATE OF p"
+                        "p.strategy_version, p.side, p.quantity, p.state, p.opened_at, p.avg_entry_price, "
+                        "i.symbol, pf.mode "
+                        "FROM trading.positions p "
+                        "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                        "JOIN core.portfolios pf ON pf.portfolio_id = p.portfolio_id "
+                        "WHERE p.position_id = :id"
                     ),
                     {"id": str(position_id)},
                 )
@@ -1077,12 +1243,7 @@ class ExecutionEngine:
                 raise ExecutionError("POSITION_NOT_FOUND", f"position not found: {position_id}", status=404)
             if str(pos["state"]) == PositionState.CLOSED.value:
                 raise ExecutionError("POSITION_CLOSED", "position is already closed", status=409)
-            quantity = Decimal(str(pos["quantity"]))
-            base_key = flatten_key(position_id, quantity)
-            # Older flatten rows did not persist position_id in their signal.
-            # If one is still active for this account/instrument/strategy, its
-            # relationship to this position cannot be proven safely: reconcile
-            # it before creating another reduce-only order.
+
             legacy_active = (
                 conn.execute(
                     text(
@@ -1107,35 +1268,35 @@ class ExecutionEngine:
             if legacy_active:
                 raise ExecutionError(
                     "FLATTEN_RECONCILIATION_REQUIRED",
-                    "an unbound legacy flatten order is still active for this account/instrument/strategy",
+                    "an unbound legacy flatten order is still active; reconcile it before a new flatten",
                     status=409,
                 )
-            prior_attempts = (
+
+            attempts = (
                 conn.execute(
                     text(
-                        "SELECT d.decision_id, d.idempotency_key, o.order_id, o.state, o.filled_quantity "
+                        "SELECT d.decision_id, d.idempotency_key, o.order_id, "
+                        "COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, o.state "
                         "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
-                        "WHERE d.intent_type = 'flatten' AND (d.signal ->> 'position_id' = :pid "
-                        "OR d.idempotency_key = :base_key OR d.signal ->> 'base_idempotency_key' = :base_key) "
-                        "ORDER BY COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) DESC, "
-                        "d.created_at DESC, d.decision_id DESC"
+                        "WHERE d.intent_type = 'flatten' AND d.portfolio_id = :pfid "
+                        "AND COALESCE(d.position_id::text, d.signal ->> 'position_id') = :pid "
+                        "ORDER BY attempt DESC, d.created_at DESC, d.decision_id DESC"
                     ),
-                    {"pid": str(position_id), "base_key": base_key},
+                    {"pid": str(position_id), "pfid": str(pos["portfolio_id"])},
                 )
                 .mappings()
                 .all()
             )
-            attempt = len(prior_attempts)
             active_attempts = [
                 row
-                for row in prior_attempts
-                if OrderState(str(row["state"]))
+                for row in attempts
+                if str(row["state"])
                 in {
-                    OrderState.RISK_APPROVED,
-                    OrderState.SUBMITTING,
-                    OrderState.UNKNOWN_SUBMIT,
-                    OrderState.ACKNOWLEDGED,
-                    OrderState.PARTIALLY_FILLED,
+                    "RISK_APPROVED",
+                    "SUBMITTING",
+                    "UNKNOWN_SUBMIT",
+                    "ACKNOWLEDGED",
+                    "PARTIALLY_FILLED",
                 }
             ]
             if len(active_attempts) > 1:
@@ -1152,26 +1313,19 @@ class ExecutionEngine:
                     "state": OrderState(str(active["state"])),
                     "idempotent_replay": True,
                 }
-            if prior_attempts:
-                latest = prior_attempts[0]
-                latest_state = OrderState(str(latest["state"]))
-                if latest_state not in {OrderState.REJECTED, OrderState.CANCELED}:
+            elif attempts:
+                latest = attempts[0]
+                latest_state = str(latest["state"])
+                if latest_state not in {"REJECTED", "CANCELED"}:
                     raise ExecutionError(
                         "FLATTEN_RECONCILIATION_REQUIRED",
-                        f"previous flatten attempt is {latest_state.value}; reconcile before retrying",
+                        f"previous flatten attempt is {latest_state}; reconcile before retrying",
                         status=409,
                     )
-            key = flatten_key(position_id, quantity, attempt=attempt)
-            account = (
-                conn.execute(
-                    text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
-                    {"aid": str(pos["account_id"])},
-                )
-                .mappings()
-                .first()
-            )
-            if account is None:
-                raise ExecutionError("ACCOUNT_NOT_FOUND", "account for position not found", status=404)
+                attempt = int(latest["attempt"]) + 1
+            else:
+                attempt = 0
+
             bar = (
                 conn.execute(
                     text(
@@ -1183,106 +1337,46 @@ class ExecutionEngine:
                 .mappings()
                 .first()
             )
-            if bar is None:
-                raise ExecutionError(
-                    "NO_REFERENCE_PRICE", "no visible bar to price the flatten order", status=422
-                )
-            close_price = Decimal(str(bar["close"]))
+            reference_price = (
+                Decimal(str(bar["close"])) if bar is not None else Decimal(str(pos["avg_entry_price"]))
+            )
+            signal_bar_ts = bar["ts"] if bar is not None else pos["opened_at"]
+            quantity = Decimal(str(pos["quantity"]))
             side = closing_side_for_position(str(pos["side"]))
-            decision_id = uuid7(now)
-            order_id = uuid7(now)
-            conn.execute(
-                text(
-                    "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
-                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
-                    "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
-                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, 'flatten', :bar, :key, CAST(:signal AS jsonb), "
-                    ":rid, :qty, :ref, NULL, NULL, :as_of, :created_at)"
-                ),
-                {
-                    "did": str(decision_id),
-                    "sid": str(pos["strategy_id"]),
-                    "sv": int(pos["strategy_version"]),
-                    "pid": str(pos["portfolio_id"]),
-                    "iid": str(pos["instrument_id"]),
-                    "side": side,
-                    "bar": bar["ts"],
-                    "key": key,
-                    "signal": json.dumps(
-                        {
-                            "reason": reason,
-                            "actor": actor,
-                            "position_id": str(position_id),
-                            "base_idempotency_key": base_key,
-                            "flatten_attempt": attempt,
-                        },
-                        sort_keys=True,
-                    ),
-                    "rid": str(uuid5(_NS, key)),
-                    "qty": str(quantity),
-                    "ref": str(close_price),
-                    "as_of": now,
-                    "created_at": now,
-                },
-            )
-            insert_order_row(
-                conn,
-                order_id=order_id,
-                decision_id=decision_id,
-                account_id=UUID(str(pos["account_id"])),
-                symbol=str(pos["symbol"]),
-                side=side,
-                order_type="market",
-                quantity=quantity,
-                limit_price=None,
-                stop_price=None,
-                time_in_force="GTC",
-                reduce_only=True,
-                occurred_at=now,
-            )
-            set_position_state(
-                conn,
-                position_id=position_id,
-                event=PositionEvent.EXIT_SENT,
-                occurred_at=now,
-                audit_action="position.exiting",
-                payload={"reason": reason, "actor": actor, "order_id": str(order_id)},
-            )
-            transition_order_state(
-                conn,
-                order_id=order_id,
-                expected=OrderState.RISK_APPROVED,
-                event=OrderEvent.SEND,
-                occurred_at=now,
-                audit_action="order.sent",
-                payload={"decision_id": str(decision_id), "reason": reason, "actor": actor},
-            )
-            account_ref = str(account["venue_account_ref"])
-            symbol = str(pos["symbol"])
-        request = OrderRequest(
-            client_order_id=str(order_id),
-            account_ref=account_ref,
-            symbol=symbol,
+
+        intent = TradeIntent(
+            portfolio_id=UUID(str(pos["portfolio_id"])),
+            account_id=UUID(str(pos["account_id"])),
+            mode=str(pos["mode"]),
+            strategy_id=UUID(str(pos["strategy_id"])),
+            strategy_version=int(pos["strategy_version"]),
+            instrument_id=UUID(str(pos["instrument_id"])),
             side=side,
-            order_type="market",
-            quantity=quantity,
-            time_in_force="GTC",
-            reduce_only=True,
-            reference_price=close_price,
+            intent_type=IntentType.FLATTEN,
+            signal_bar_ts=signal_bar_ts,
+            entry_ref_price=reference_price,
+            requested_quantity=quantity,
+            position_id=position_id,
+            flatten_attempt=attempt,
+            emergency_exit=True,
+            signal={"reason": reason, "actor": actor},
+            as_of=now,
         )
-        outcome = self._dispatch(order_id, request, now=now)
-        if (
-            outcome.state is OrderState.ACKNOWLEDGED
-            and outcome.ack is not None
-            and outcome.ack.fill is not None
-        ):
-            self._apply_fill(order_id, outcome.ack.fill, now=now)
-        return {
-            "order_id": order_id,
-            "decision_id": decision_id,
-            "state": self._order_state(order_id),
-            "idempotent_replay": False,
-        }
+        order = OrderSpec(order_type=OrderType.MARKET, reduce_only=True)
+        decision = self._risk_decider(intent, order, now)
+        if decision.verdict is RiskVerdict.REJECT:
+            raise ExecutionError(
+                "RISK_REJECTED",
+                f"Risk Kernel rejected flatten: {','.join(decision.reason_codes)}",
+                status=422,
+            )
+        return self.submit_order(
+            intent=intent,
+            decision=decision,
+            order=order,
+            idempotency_key=intent.idempotency_key,
+            now=now,
+        )
 
     # -------------------------------------------------------- reconciliation
 
@@ -1319,7 +1413,9 @@ class ExecutionEngine:
                 },
             )
 
-    def _lock_reason(self, conn: Connection, account_id: UUID) -> str | None:
+    def _lock_reason(
+        self, conn: Connection, account_id: UUID, *, allow_unprotected_exit: bool = False
+    ) -> str | None:
         row = conn.execute(
             text(
                 "SELECT order_id FROM trading.orders WHERE account_id = :aid "
@@ -1331,10 +1427,20 @@ class ExecutionEngine:
             return "account has an order in UNKNOWN_SUBMIT awaiting reconciliation"
         issue = conn.execute(
             text(
-                "SELECT issue_type FROM ops.reconciliation_issues WHERE account_id = :aid "
-                "AND resolved_at IS NULL LIMIT 1"
+                "SELECT ri.issue_type FROM ops.reconciliation_issues ri "
+                "WHERE ri.account_id = :aid AND ri.resolved_at IS NULL "
+                "AND NOT ("
+                "  :allow_unprotected_exit = TRUE AND ("
+                "    ri.issue_type = 'POSITION_UNPROTECTED' OR ("
+                "      ri.issue_type IN ('ORDER_HISTORY_NOT_FOUND', 'ORDER_MISSING_AT_VENUE') AND EXISTS ("
+                "        SELECT 1 FROM trading.orders o WHERE o.order_id::text = ri.subject_id "
+                "        AND o.reduce_only = TRUE AND o.order_type IN ('stop', 'stop_limit')"
+                "      )"
+                "    )"
+                "  )"
+                ") LIMIT 1"
             ),
-            {"aid": str(account_id)},
+            {"aid": str(account_id), "allow_unprotected_exit": allow_unprotected_exit},
         ).first()
         if issue is not None:
             return f"account has an unresolved reconciliation issue: {issue[0]}"
@@ -1907,7 +2013,7 @@ class ExecutionEngine:
             positions = (
                 conn.execute(
                     text(
-                        "SELECT p.position_id, p.account_id, p.state, i.symbol, a.venue_account_ref "
+                        "SELECT p.position_id, p.account_id, p.state, p.side, p.quantity, i.symbol, a.venue_account_ref "
                         "FROM trading.positions p "
                         "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
                         "JOIN core.accounts a ON a.account_id = p.account_id "
@@ -1920,7 +2026,24 @@ class ExecutionEngine:
             )
         unprotected = 0
         flattened = 0
+        flatten_attempts = 0
+        flatten_failures: list[dict[str, str]] = []
         for pos in positions:
+            venue_positions = self._adapter.positions(str(pos["venue_account_ref"]))
+            venue_match = next(
+                (
+                    venue_position
+                    for venue_position in venue_positions
+                    if venue_position.symbol == str(pos["symbol"])
+                    and venue_position.side == str(pos["side"])
+                    and abs(venue_position.quantity - Decimal(str(pos["quantity"]))) <= _EIGHT
+                ),
+                None,
+            )
+            # Never submit a close when the authoritative venue position is absent
+            # or its side/size differs from the local mirror. Reconcile first.
+            if venue_match is None:
+                continue
             open_orders = self._adapter.open_orders(str(pos["venue_account_ref"]))
             protected = any(
                 o.reduce_only and o.order_type in {"stop", "stop_limit"} and o.symbol == str(pos["symbol"])
@@ -1965,16 +2088,23 @@ class ExecutionEngine:
                         occurred_at=now,
                     )
             try:
-                self.flatten_position(
+                result = self.flatten_position(
                     UUID(str(pos["position_id"])),
                     now=now,
                     actor="system:recovery",
                     reason="UNPROTECTED_ON_STARTUP",
                 )
-                flattened += 1
-            except ExecutionError:
+                flatten_attempts += 1
+                if result["state"] is OrderState.FILLED:
+                    flattened += 1
+            except ExecutionError as exc:
+                flatten_failures.append(
+                    {"position_id": str(pos["position_id"]), "code": exc.code, "detail": exc.detail}
+                )
                 continue
         summary["unprotected_positions"] = unprotected
+        summary["flatten_attempts"] = flatten_attempts
+        summary["flatten_failures"] = flatten_failures
         summary["flattened_positions"] = flattened
         return summary
 

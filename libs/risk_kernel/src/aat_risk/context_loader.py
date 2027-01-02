@@ -494,7 +494,7 @@ def _load_open_positions(
     rows = (
         conn.execute(
             text(
-                "SELECT p.instrument_id, i.symbol, i.quote_ccy, i.contract_size, s.family, "
+                "SELECT p.position_id, p.instrument_id, i.symbol, i.quote_ccy, i.contract_size, s.family, "
                 "p.strategy_id, p.side, p.quantity, p.avg_entry_price, p.stop_price "
                 "FROM trading.positions p "
                 "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
@@ -515,6 +515,7 @@ def _load_open_positions(
         fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now)
         out.append(
             OpenPosition(
+                position_id=UUID(str(row["position_id"])),
                 instrument_id=UUID(str(row["instrument_id"])),
                 symbol=str(row["symbol"]),
                 family=str(row["family"] or ""),

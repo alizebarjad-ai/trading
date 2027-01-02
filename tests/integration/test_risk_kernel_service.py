@@ -256,6 +256,36 @@ def test_evaluate_approves_persists_and_signing_verifies(engine: Engine) -> None
     assert int(audit_count or 0) == 1
 
 
+def test_flatten_decision_requires_reduce_only_market_order(engine: Engine) -> None:
+    _seed_market(engine)
+    _seed_regime(engine)
+    ids = _seed_portfolio(engine)
+    client = _client(engine)
+    flatten_intent = _intent(
+        ids,
+        intent_type="flatten",
+        side="sell",
+        stop_price=None,
+        requested_quantity="1",
+        position_id=str(uuid4()),
+    )
+    not_reduce_only = {
+        **flatten_intent,
+        "order": {"order_type": "market", "reduce_only": False},
+    }
+    rejected = client.post("/internal/risk/evaluate", json=not_reduce_only)
+    assert rejected.status_code == 422
+    assert rejected.json()["type"].endswith("/exit-requires-reduce-only")
+
+    non_market = {
+        **flatten_intent,
+        "order": {"order_type": "limit", "limit_price": "149", "reduce_only": True},
+    }
+    rejected_market = client.post("/internal/risk/evaluate", json=non_market)
+    assert rejected_market.status_code == 422
+    assert rejected_market.json()["type"].endswith("/flatten-market-only")
+
+
 def test_evaluate_replays_idempotently_for_same_intent(engine: Engine) -> None:
     _seed_market(engine)
     _seed_regime(engine)

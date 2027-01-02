@@ -136,9 +136,13 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
 
     # R006 KILL_SWITCH
     ks_hit, ks_hits = _kill_switch_triggered(intent, ctx)
-    if ks_hit:
+    if ks_hit and is_entry:
         return reject("R006", {"triggered": ks_hits})
-    pass_check("R006", {"triggered": []})
+    pass_check(
+        "R006",
+        {"triggered": ks_hits, "exit_allowed": is_exit},
+        "R006_EXIT_REDUCES_RISK" if ks_hit and is_exit else None,
+    )
 
     # R007 DAILY_LOSS_LIMIT (halts new entries; exits remain allowed)
     r007_breach, r007_inputs = _daily_loss_breached(policy, ctx)
@@ -169,28 +173,35 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
 
     # ---------------- exit / reduce / flatten path ----------------
     if is_exit:
-        # R011 STRATEGY_DEPLOYMENT
-        if not ctx.deployment_active:
-            return reject("R011", {"deployment_active": False})
-        pass_check("R011", {"deployment_active": True, "deployment_mode": ctx.deployment_mode})
+        # R011 is an entry-admission control; an existing position must remain closable.
+        pass_check(
+            "R011",
+            {
+                "deployment_active": ctx.deployment_active,
+                "deployment_mode": ctx.deployment_mode,
+                "exit_allowed": True,
+            },
+            "R011_EXIT_ALLOWED_WHEN_DEPLOYMENT_INACTIVE" if not ctx.deployment_active else None,
+        )
 
         # R012 SIGNAL_VALIDITY
         max_age_s = policy.max_exit_decision_age_s
         plan_age = (ctx.now - intent.as_of).total_seconds()
         bar_age = (ctx.now - ctx.last_bar_ts).total_seconds() if ctx.last_bar_ts is not None else None
-        r012_ok = (
+        bar_is_fresh = (
             ctx.last_bar_ts is not None
             and intent.signal_bar_ts == ctx.last_bar_ts
             and bar_age is not None
             and bar_age <= policy.max_bar_staleness_bars * ctx.timeframe_seconds
-            and 0 <= plan_age <= max_age_s
         )
+        r012_ok = 0 <= plan_age <= max_age_s and (bar_is_fresh or intent.emergency_exit)
         r012_inputs = {
             "last_bar_ts": ctx.last_bar_ts.isoformat() if ctx.last_bar_ts else None,
             "signal_bar_ts": intent.signal_bar_ts.isoformat(),
             "bar_age_s": bar_age,
             "plan_age_s": plan_age,
             "max_age_s": max_age_s,
+            "emergency_exit": intent.emergency_exit,
         }
         if not r012_ok:
             return reject("R012", r012_inputs, "R012_SIGNAL_VALIDITY")
@@ -210,7 +221,39 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         pass_check("R018", exit_spread_inputs, "R018_EXIT_BYPASS")
 
         qty = intent.requested_quantity
-        if qty is None:
+        if intent.intent_type is IntentType.FLATTEN:
+            matching = [
+                p
+                for p in ctx.open_positions
+                if p.position_id == intent.position_id
+                and p.instrument_id == intent.instrument_id
+                and p.strategy_id == intent.strategy_id
+            ]
+            if len(matching) != 1:
+                return reject(
+                    "R013",
+                    {"position_id": str(intent.position_id), "matches": len(matching)},
+                    "R013_FLATTEN_POSITION_NOT_FOUND_OR_AMBIGUOUS",
+                )
+            position = matching[0]
+            expected_side = OrderSide.SELL if position.side == "long" else OrderSide.BUY
+            if intent.side is not expected_side:
+                return reject(
+                    "R013",
+                    {
+                        "position_id": str(intent.position_id),
+                        "position_side": position.side,
+                        "intent_side": intent.side.value,
+                    },
+                    "R013_FLATTEN_SIDE_MISMATCH",
+                )
+            if qty is None or qty <= ZERO or qty > position.quantity:
+                return reject(
+                    "R013",
+                    {"requested_quantity": str(qty), "open_quantity": str(position.quantity)},
+                    "R013_FLATTEN_QUANTITY_EXCEEDS_POSITION",
+                )
+        elif qty is None:
             matching = [p for p in ctx.open_positions if p.strategy_id == intent.strategy_id]
             if len(matching) == 1:
                 qty = matching[0].quantity
