@@ -344,9 +344,9 @@ class ExecutionEngine:
             conn.execute(
                 text(
                     "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
-                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
+                    "instrument_id, position_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
                     "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
-                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
+                    "VALUES (:did, :sid, :sv, :pid, :iid, :position_id, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
                     ":rid, :qty, :ref, :stop, :tp, :as_of, :created_at)"
                 ),
                 {
@@ -355,6 +355,7 @@ class ExecutionEngine:
                     "sv": intent.strategy_version,
                     "pid": str(intent.portfolio_id),
                     "iid": str(intent.instrument_id),
+                    "position_id": str(intent.position_id) if intent.intent_type is IntentType.FLATTEN else None,
                     "side": intent.side.value,
                     "itype": intent.intent_type.value,
                     "bar": intent.signal_bar_ts,
@@ -522,7 +523,7 @@ class ExecutionEngine:
                     text(
                         "SELECT o.order_id, o.decision_id, o.account_id, o.symbol, o.side, o.quantity, "
                         "o.filled_quantity, o.reduce_only, o.state, d.strategy_id, d.strategy_version, "
-                        "d.portfolio_id, d.instrument_id, d.entry_ref_price, d.stop_price, d.take_profit, "
+                        "d.portfolio_id, d.instrument_id, d.position_id, d.entry_ref_price, d.stop_price, d.take_profit, "
                         "d.intent_type, d.signal "
                         "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.order_id = :id FOR UPDATE OF o"
@@ -618,7 +619,7 @@ class ExecutionEngine:
                         "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
                         "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
                         "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
-                        "AND (CAST(:flatten_position_id AS uuid) IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
+                        "AND (:flatten_position_id IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
                         "FOR UPDATE"
                     ),
                     {
@@ -626,8 +627,8 @@ class ExecutionEngine:
                         "iid": str(instrument_id),
                         "sid": str(strategy_id),
                         "sv": strategy_version,
-                        "flatten_position_id": row["signal"].get("position_id")
-                        if str(row["intent_type"]) == IntentType.FLATTEN.value
+                        "flatten_position_id": str(row["position_id"])
+                        if str(row["intent_type"]) == IntentType.FLATTEN.value and row["position_id"] is not None
                         else None,
                     },
                 )
@@ -1268,7 +1269,8 @@ class ExecutionEngine:
                         "SELECT d.decision_id, d.idempotency_key, o.order_id, "
                         "COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, o.state "
                         "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
-                        "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                        "WHERE d.intent_type = 'flatten' "
+                        "AND COALESCE(d.position_id::text, d.signal ->> 'position_id') = :pid "
                         "ORDER BY attempt DESC, d.created_at DESC, d.decision_id DESC"
                     ),
                     {"pid": str(position_id)},
