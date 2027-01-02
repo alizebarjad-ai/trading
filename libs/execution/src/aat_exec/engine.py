@@ -1432,7 +1432,7 @@ class ExecutionEngine:
                 "AND NOT ("
                 "  :allow_unprotected_exit = TRUE AND ("
                 "    ri.issue_type = 'POSITION_UNPROTECTED' OR ("
-                "      ri.issue_type = 'ORDER_HISTORY_NOT_FOUND' AND EXISTS ("
+                "      ri.issue_type IN ('ORDER_HISTORY_NOT_FOUND', 'ORDER_MISSING_AT_VENUE') AND EXISTS ("
                 "        SELECT 1 FROM trading.orders o WHERE o.order_id::text = ri.subject_id "
                 "        AND o.reduce_only = TRUE AND o.order_type IN ('stop', 'stop_limit')"
                 "      )"
