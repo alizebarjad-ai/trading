@@ -314,9 +314,20 @@ model was trained or activated, and no backtest or deployment was run.
 
 ### Pre-backtest blockers (do not mark G0–G10 complete)
 
-- Exact Family-to-Regime table recovered from the user's saved correction Artifact: `adx_trend` → bull/bear/trend_transition; `price_action` and `price_action_structure` → bull/bear/sideways/trend_transition; `asia_range_breakout` → sideways/low_volatility/trend_transition; `session_adr` → bull/bear/sideways; `london_momentum` and `new_york_continuation` → bull/bear/trend_transition; `session_reversal` → sideways/low_volatility; `crisis_shock` remains empty. Risk Kernel implementation and versioned persisted-policy rollout remain pending.
+- Exact Family-to-Regime table recovered from the user's saved correction Artifact and implemented in PR #152 defaults: `adx_trend` → bull/bear/trend_transition; `price_action` and `price_action_structure` → bull/bear/sideways/trend_transition; `asia_range_breakout` → sideways/low_volatility/trend_transition; `session_adr` → bull/bear/sideways; `london_momentum` and `new_york_continuation` → bull/bear/trend_transition; `session_reversal` → sideways/low_volatility; `crisis_shock` remains empty. `create_family_regime_policy_version` supports a new append-only persisted version with explicit approver; it has not been run against any user DB.
 - G10 local read-only inventory (Forexer/Bybit files and local PostgreSQL) is not verified in this repository-only session.
 - Commission, swap/financing and historical cost provenance remain unverified where source evidence is absent.
 - Licensed provider credentials, entitlement, account-approved queries and actual/consensus event coverage remain unverified; adapters and fixtures do not prove live connectivity.
 - Paper activation and any broker order remain prohibited before the prescribed gates and explicit authorization.
 - Backtest engine validation and research execution remain deferred until G10 and the user's return-to-backtest instruction.
+
+
+## PR #152 — risk policy and backtest diagnostics implementation
+
+| Capability | Code evidence | Status in PR #152 | Boundary |
+|---|---|---|---|
+| Approved Family-to-Regime defaults | `aat_risk.policy.DEFAULT_ALLOWED_FAMILIES_BY_REGIME` | IMPLEMENTED | `crisis_shock` remains empty; no additional families are inferred. |
+| Persisted policy versioning | `aat_risk.store.create_family_regime_policy_version` | IMPLEMENTED AS EXPLICIT OPERATOR FUNCTION | Requires a supplied approver; no existing policy row was mutated in this work. |
+| Required family identity | `aat_strategy_lab.risk_adapter`, `engine`, `portfolio_engine`, `optimizer`, `walkforward`, `sensitivity`, `research` | IMPLEMENTED | Missing family now fails closed rather than defaulting to `mean_reversion` or being added to every regime. |
+| Risk rejection diagnostics | `BacktestResult.metrics["risk_gate"]` in single and portfolio engines | IMPLEMENTED | Counts generated/evaluated/approved/resized/rejected signals and per-rule rejection codes. No backtest was run. |
+
