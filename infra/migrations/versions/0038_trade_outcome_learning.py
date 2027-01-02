@@ -103,7 +103,7 @@ def upgrade() -> None:
           meta_training_row_id UUID REFERENCES ml.meta_training_rows(row_id) ON DELETE RESTRICT,
           meta_inference_id UUID REFERENCES ml.meta_inference_logs(inference_id) ON DELETE RESTRICT,
           instrument_id UUID NOT NULL REFERENCES market_data.instruments(instrument_id) ON DELETE RESTRICT,
-          strategy_id UUID NOT NULL,
+          strategy_id UUID NOT NULL REFERENCES strategy.strategies(strategy_id) ON DELETE RESTRICT,
           strategy_version INTEGER NOT NULL CHECK (strategy_version > 0),
           venue TEXT NOT NULL,
           side TEXT NOT NULL CHECK (side IN ('long','short')),
@@ -153,7 +153,7 @@ def upgrade() -> None:
         CREATE TABLE ml.trade_learning_proposals (
           proposal_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           instrument_id UUID REFERENCES market_data.instruments(instrument_id) ON DELETE RESTRICT,
-          strategy_id UUID,
+          strategy_id UUID REFERENCES strategy.strategies(strategy_id) ON DELETE RESTRICT,
           scope_key TEXT NOT NULL,
           status TEXT NOT NULL CHECK (status IN ('insufficient_data','stable','drift_detected')),
           severity TEXT NOT NULL CHECK (severity IN ('insufficient_data','low','moderate','high')),
