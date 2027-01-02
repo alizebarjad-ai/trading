@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -162,6 +162,7 @@ def _validate_price_ref(
     instrument_id: str,
     venue: str,
     source_data_version: str,
+    known_by: datetime | None = None,
 ) -> None:
     ref = refs.get(key)
     if not isinstance(ref, dict):
@@ -179,12 +180,10 @@ def _validate_price_ref(
     observed_at = _reference_timestamp(ref, key, "observed_at")
     received_at = _reference_timestamp(ref, key, "received_at")
     _aware(expected_observation_at, f"{key}.expected_observation_at")
-    if (
-        observed_at != expected_observation_at
-        or observed_at > received_at
-        or received_at > expected_observation_at
-    ):
-        raise MetaLabelError(f"{key} price reference is stale or was not available at its observation time")
+    visibility_cutoff = known_by or expected_observation_at
+    _aware(visibility_cutoff, f"{key}.known_by")
+    if observed_at != expected_observation_at or observed_at > received_at or received_at > visibility_cutoff:
+        raise MetaLabelError(f"{key} price reference was not observed and received by the label timestamp")
     ref_value = _finite_decimal(ref["value"], f"{key}.value")
     if ref_value != expected_value:
         raise MetaLabelError(f"{key} reference value does not match the observed price")
@@ -198,6 +197,7 @@ def _validate_cost_ref(
     expected_value: Decimal,
     as_of: datetime,
     source_data_version: str,
+    known_by: datetime | None = None,
 ) -> None:
     _validate_reference_scope(
         ref,
@@ -211,8 +211,10 @@ def _validate_cost_ref(
         raise MetaLabelError("cost reference must include its numeric value")
     observed_at = _reference_timestamp(ref, "cost", "observed_at")
     received_at = _reference_timestamp(ref, "cost", "received_at")
-    if observed_at > received_at or received_at > as_of:
-        raise MetaLabelError("transaction cost reference was not known at decision time")
+    visibility_cutoff = known_by or as_of
+    _aware(visibility_cutoff, "cost.known_by")
+    if observed_at > received_at or received_at > visibility_cutoff:
+        raise MetaLabelError("transaction cost reference was not received by the label timestamp")
     if _finite_decimal(ref["value"], "cost.value") != expected_value:
         raise MetaLabelError("transaction cost reference does not match cost_return")
 
@@ -230,6 +232,7 @@ def persist_meta_training_label(
     cost_return: Decimal | int | float | str | None,
     outcome_refs: dict[str, Any],
     source_data_version: str,
+    label_recorded_at: datetime | None = None,
 ) -> str:
     """Persist an immutable label after independently sourced future observations are supplied."""
     try:
@@ -238,6 +241,8 @@ def persist_meta_training_label(
         raise MetaLabelError("row_id must be a UUID") from exc
     if not source_data_version.strip():
         raise MetaLabelError("source_data_version must not be empty")
+    recorded_at = label_recorded_at or datetime.now(UTC)
+    _aware(recorded_at, "label_recorded_at")
     if not isinstance(outcome_refs, dict):
         raise MetaLabelError("outcome_refs must be an object")
     expected_ref_keys = {"entry", "exit"} | ({"cost"} if cost_return is not None else set())
@@ -286,6 +291,7 @@ def persist_meta_training_label(
         instrument_id=instrument_id,
         venue=venue,
         source_data_version=source_data_version,
+        known_by=recorded_at,
     )
     _validate_price_ref(
         outcome_refs,
@@ -295,6 +301,7 @@ def persist_meta_training_label(
         instrument_id=instrument_id,
         venue=venue,
         source_data_version=source_data_version,
+        known_by=recorded_at,
     )
     if cost_return is not None:
         cost_ref = outcome_refs.get("cost")
@@ -308,6 +315,7 @@ def persist_meta_training_label(
             expected_value=outcome.cost_return,
             as_of=as_of,
             source_data_version=source_data_version,
+            known_by=recorded_at,
         )
     elif "cost" in outcome_refs:
         raise MetaLabelError("cost reference cannot be supplied when transaction costs are unknown")
@@ -331,6 +339,7 @@ def persist_meta_training_label(
         "label_end_at": outcome.label_end_at,
         "outcome_refs": _canonical_json(outcome_refs),
         "source_data_version": source_data_version,
+        "created_at": recorded_at,
     }
     with engine.begin() as conn:
         inserted = conn.execute(
@@ -340,12 +349,12 @@ def persist_meta_training_label(
                   row_id, policy_name, policy_version, policy_sha256, horizon_seconds,
                   entry_at, exit_at, entry_price, exit_price, side, gross_return,
                   cost_return, net_return, success_threshold, cost_complete, label,
-                  label_end_at, outcome_refs, source_data_version
+                  label_end_at, outcome_refs, source_data_version, created_at
                 ) VALUES (
                   :row_id, :policy_name, :policy_version, :policy_sha256, :horizon_seconds,
                   :entry_at, :exit_at, :entry_price, :exit_price, :side, :gross_return,
                   :cost_return, :net_return, :success_threshold, :cost_complete, :label,
-                  :label_end_at, CAST(:outcome_refs AS jsonb), :source_data_version
+                  :label_end_at, CAST(:outcome_refs AS jsonb), :source_data_version, :created_at
                 )
                 ON CONFLICT (row_id, policy_name, policy_version) DO NOTHING
                 RETURNING label_id
