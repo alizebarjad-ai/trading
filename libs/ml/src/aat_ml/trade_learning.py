@@ -8,15 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Iterable
+from typing import Any
 from uuid import UUID
 
+from aat_core.drift import performance_drift
 from sqlalchemy import Engine, text
 
-from aat_core.drift import performance_drift
 from aat_ml.meta_labels import MetaLabelError, MetaOutcomePolicy, persist_meta_training_label
 
 
@@ -469,9 +470,12 @@ def attribute_closed_position(
     exit_fills = [row for row in fills if row["reduce_only"]]
     if not entry_fills or not exit_fills:
         reasons.append("entry_or_exit_fills_missing")
-    if entry_fills and exit_fills:
-        if max(row["filled_at"] for row in entry_fills) >= min(row["filled_at"] for row in exit_fills):
-            reasons.append("interleaved_entry_exit_fills_unsupported")
+    if (
+        entry_fills
+        and exit_fills
+        and max(row["filled_at"] for row in entry_fills) >= min(row["filled_at"] for row in exit_fills)
+    ):
+        reasons.append("interleaved_entry_exit_fills_unsupported")
     if meta_row is None:
         reasons.append("meta_training_row_unlinked")
     elif (
