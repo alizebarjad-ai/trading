@@ -266,7 +266,6 @@ def test_rejected_signal_does_not_reach_paper() -> None:
     assert any(a == "signal.risk_rejected" for a, _ in audit_events)
 
 
-
 def test_runtime_pipeline_to_real_risk_kernel_and_paper_broker() -> None:
     """Exercise the actual runtime bridge, coordinator, Risk Kernel and Paper adapter.
 

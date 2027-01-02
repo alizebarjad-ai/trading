@@ -180,6 +180,12 @@ def _validate_evidence(
         isinstance(evidence.expires_at, datetime)
         and evidence.expires_at.tzinfo is not None
         and evidence.expires_at.utcoffset() is not None
+        and isinstance(as_of, datetime)
+        and as_of.tzinfo is not None
+        and as_of.utcoffset() is not None
+        and isinstance(candidate.signal_ts, datetime)
+        and candidate.signal_ts.tzinfo is not None
+        and candidate.signal_ts.utcoffset() is not None
         and (evidence.expires_at <= as_of or evidence.expires_at <= candidate.signal_ts)
     ):
         reasons.append("expiry_policy_expired_or_invalid")
