@@ -398,6 +398,31 @@ class ExecutionEngine:
                             "META_INFERENCE_SCOPE_MISMATCH",
                             "MetaInferenceLog must be available and bound to the exact MetaTrainingRow",
                         )
+            if intent.position_id is not None:
+                bound_position = (
+                    conn.execute(
+                        text(
+                            "SELECT instrument_id, account_id, strategy_id, side, quantity, state "
+                            "FROM trading.positions WHERE position_id = :position_id FOR UPDATE"
+                        ),
+                        {"position_id": str(intent.position_id)},
+                    )
+                    .mappings()
+                    .first()
+                )
+                expected_close_side = "sell" if bound_position and bound_position["side"] == "long" else "buy"
+                if (
+                    bound_position is None
+                    or str(bound_position["instrument_id"]) != str(intent.instrument_id)
+                    or str(bound_position["account_id"]) != str(intent.account_id)
+                    or str(bound_position["strategy_id"]) != str(intent.strategy_id)
+                    or str(bound_position["state"]) == PositionState.CLOSED.value
+                    or intent.side.value != expected_close_side
+                ):
+                    raise ExecutionError(
+                        "POSITION_SCOPE_MISMATCH",
+                        "exit intent must bind the exact open position, instrument, account, strategy and closing side",
+                    )
             conn.execute(
                 text(
                     "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
