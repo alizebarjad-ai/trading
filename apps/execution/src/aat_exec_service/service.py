@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import json
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as URLRequest, urlopen
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -12,6 +15,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from aat_core.config.constants import IntentType
+from aat_core.contracts.risk import OrderSpec, RiskDecision, TradeIntent
 from aat_core.contracts.signing import verify_decision
 from aat_exec.adapter import BrokerAdapter
 from aat_exec.engine import ExecutionEngine
@@ -76,10 +80,13 @@ def create_app(
     now_fn: Callable[[], datetime] | None = None,
     enable_scheduler: bool = False,
     reconciliation_interval_s: int = 60,
+    risk_decision_provider: Callable[[TradeIntent, OrderSpec, datetime], RiskDecision] | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     if cfg.aat_env != "dev" and cfg.internal_service_token is None:
         raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
+    if cfg.aat_env != "dev" and (cfg.risk_kernel_url is None or cfg.risk_kernel_token is None):
+        raise RuntimeError("RISK_KERNEL_URL and RISK_KERNEL_SERVICE_TOKEN are required in paper/live environments")
     # Paper is a development-only default. Silently falling back to a simulator
     # in paper/live mode can make an operator believe a real venue is connected.
     if adapter is None and cfg.aat_env != "dev":
@@ -95,36 +102,60 @@ def create_app(
     key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
 
-    def risk_decider(intent: Any, order: Any, decided_at: datetime) -> Any:
-        from aat_risk.context_loader import ContextUnavailable, load_risk_context
-        from aat_risk.kernel import evaluate, evaluate_decision
-        from aat_risk.policy import load_policy
-        from aat_risk.store import persist_decision
-
-        try:
-            policy = load_policy(engine, intent.portfolio_id)
-            context = load_risk_context(
-                engine, intent, now=decided_at, environment=cfg.aat_env
-            )
-        except (ContextUnavailable, LookupError) as exc:
+    def remote_risk_decider(
+        intent: TradeIntent, order: OrderSpec, decided_at: datetime
+    ) -> RiskDecision:
+        del decided_at
+        if not cfg.risk_kernel_url:
             raise ExecutionError(
-                "RISK_CONTEXT_UNAVAILABLE",
-                f"Risk Kernel context unavailable for flatten: {exc}",
+                "RISK_KERNEL_UNAVAILABLE",
+                "RISK_KERNEL_URL is not configured; flatten is fail-closed",
+                status=503,
+            )
+        payload = json.dumps(
+            {
+                "intent": intent.model_dump(mode="json"),
+                "order": order.model_dump(mode="json"),
+            },
+            separators=(",", ":"),
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if cfg.risk_kernel_token is not None:
+            headers["X-Service-Token"] = cfg.risk_kernel_token.get_secret_value()
+        request = URLRequest(
+            f"{cfg.risk_kernel_url.rstrip('/')}/internal/risk/evaluate",
+            data=payload,
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=5) as response:
+                body = response.read()
+        except HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise ExecutionError(
+                "RISK_KERNEL_REJECTED",
+                f"Risk Kernel returned HTTP {exc.code}: {detail[:1000]}",
+                status=422 if 400 <= exc.code < 500 else 503,
+            ) from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise ExecutionError(
+                "RISK_KERNEL_UNAVAILABLE",
+                f"Risk Kernel request failed: {type(exc).__name__}",
                 status=503,
             ) from exc
-        evaluation = evaluate(intent, policy, context)
-        decision = evaluate_decision(
-            intent, policy, context, signing_key=key, order=order
-        )
-        persist_decision(
-            engine,
-            decision,
-            halted=evaluation.halted,
-            trading_day=decided_at.astimezone(UTC).date(),
-        )
-        return decision
+        try:
+            return RiskDecision.model_validate_json(body)
+        except Exception as exc:
+            raise ExecutionError(
+                "RISK_KERNEL_INVALID_RESPONSE",
+                "Risk Kernel returned an invalid decision payload",
+                status=503,
+            ) from exc
 
-    runner = ExecutionEngine(engine, broker, risk_decider=risk_decider)
+    decision_provider = risk_decision_provider or remote_risk_decider
+
+    runner = ExecutionEngine(engine, broker, risk_decider=decision_provider)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
