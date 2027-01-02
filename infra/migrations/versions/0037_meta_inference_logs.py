@@ -3,6 +3,7 @@
 Revision ID: 0037_meta_inference_logs
 Revises: 0036_execution_decision_position
 """
+
 from __future__ import annotations
 
 from alembic import op
@@ -51,84 +52,10 @@ def upgrade() -> None:
             CHECK (
               feature_schema_sha256 ~ '^[0-9a-f]{64}$'
               AND feature_row_sha256 ~ '^[0-9a-f]{64}$'
-              AND (feature_vector_sha256 IS NULL OR feature_vector_sha256 ~ '^[0-9a-f]{64}
-            ),
-          CONSTRAINT meta_inference_output_object_check
-            CHECK (output IS NULL OR jsonb_typeof(output) = 'object')
-        )
-        """
-    )
-    op.execute(
-        """
-        CREATE INDEX ix_meta_inference_logs_graph
-          ON ml.meta_inference_logs (graph_run_id, created_at DESC)
-        """
-    )
-    op.execute(
-        """
-        CREATE OR REPLACE FUNCTION ml.forbid_meta_inference_log_mutation()
-        RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          RAISE EXCEPTION 'ml.meta_inference_logs is append-only';
-        END
-        $$
-        """
-    )
-    op.execute(
-        """
-        CREATE TRIGGER meta_inference_logs_no_update_delete
-        BEFORE UPDATE OR DELETE ON ml.meta_inference_logs
-        FOR EACH ROW EXECUTE FUNCTION ml.forbid_meta_inference_log_mutation()
-        """
-    )
-
-
-def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS meta_inference_logs_no_update_delete ON ml.meta_inference_logs"
-    )
-    op.execute("DROP FUNCTION IF EXISTS ml.forbid_meta_inference_log_mutation()")
-    op.execute("DROP TABLE IF EXISTS ml.meta_inference_logs")
-)
-              AND log_sha256 ~ '^[0-9a-f]{64}
-            ),
-          CONSTRAINT meta_inference_output_object_check
-            CHECK (output IS NULL OR jsonb_typeof(output) = 'object')
-        )
-        """
-    )
-    op.execute(
-        """
-        CREATE INDEX ix_meta_inference_logs_graph
-          ON ml.meta_inference_logs (graph_run_id, created_at DESC)
-        """
-    )
-    op.execute(
-        """
-        CREATE OR REPLACE FUNCTION ml.forbid_meta_inference_log_mutation()
-        RETURNS trigger LANGUAGE plpgsql AS $$
-        BEGIN
-          RAISE EXCEPTION 'ml.meta_inference_logs is append-only';
-        END
-        $$
-        """
-    )
-    op.execute(
-        """
-        CREATE TRIGGER meta_inference_logs_no_update_delete
-        BEFORE UPDATE OR DELETE ON ml.meta_inference_logs
-        FOR EACH ROW EXECUTE FUNCTION ml.forbid_meta_inference_log_mutation()
-        """
-    )
-
-
-def downgrade() -> None:
-    op.execute(
-        "DROP TRIGGER IF EXISTS meta_inference_logs_no_update_delete ON ml.meta_inference_logs"
-    )
-    op.execute("DROP FUNCTION IF EXISTS ml.forbid_meta_inference_log_mutation()")
-    op.execute("DROP TABLE IF EXISTS ml.meta_inference_logs")
-
+              AND (feature_vector_sha256 IS NULL OR feature_vector_sha256 ~ '^[0-9a-f]{64}$')
+              AND (status = 'failed' OR feature_vector_sha256 IS NOT NULL)
+              AND inference_key ~ '^[0-9a-f]{64}$'
+              AND log_sha256 ~ '^[0-9a-f]{64}$'
             ),
           CONSTRAINT meta_inference_output_object_check
             CHECK (output IS NULL OR jsonb_typeof(output) = 'object')
