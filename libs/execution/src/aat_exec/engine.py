@@ -2017,6 +2017,8 @@ class ExecutionEngine:
             )
         unprotected = 0
         flattened = 0
+        flatten_attempts = 0
+        flatten_failures: list[dict[str, str]] = []
         for pos in positions:
             open_orders = self._adapter.open_orders(str(pos["venue_account_ref"]))
             protected = any(
