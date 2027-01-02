@@ -6,7 +6,6 @@ from decimal import Decimal
 
 import pytest
 from aat_data.canonical import Bar
-
 from aat_strategy_lab.engine import (
     _session_context_for_bar,
     _validate_protective_prices,
