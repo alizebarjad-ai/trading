@@ -261,11 +261,55 @@ def create_app(
     )
     def flatten_endpoint(
         position_id: UUID,
+        body: OrderSubmission,
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
         x_actor: Annotated[str | None, Header(alias="X-Actor")] = None,
     ) -> JSONResponse:
         now = clock()
-        actor = x_actor or "user:operator"
-        result = runner.flatten_position(position_id, now=now, actor=actor)
+        if idempotency_key is None or not idempotency_key.strip():
+            raise ProblemError(
+                status=422,
+                kind="idempotency-key-required",
+                title="Missing Idempotency-Key",
+                detail="Idempotency-Key header is required and must equal RiskDecision.decision_ref",
+            )
+        if not getattr(app.state, "ready", True):
+            raise ProblemError(
+                status=503,
+                kind="service-not-ready",
+                title="Service not ready",
+                detail="startup recovery incomplete; no new orders accepted",
+            )
+        intent = body.intent
+        if intent.intent_type is not IntentType.FLATTEN or intent.position_id != position_id:
+            raise ProblemError(
+                status=422,
+                kind="flatten-intent-mismatch",
+                title="Flatten intent mismatch",
+                detail="flatten endpoint requires a FLATTEN intent bound to the URL position_id",
+            )
+        if not body.order.reduce_only or body.order.order_type.value != "market":
+            raise ProblemError(
+                status=422,
+                kind="flatten-order-invalid",
+                title="Invalid flatten order",
+                detail="flatten requires a market reduce_only order",
+            )
+        error = verify_decision(body.risk_decision, key, now=now, max_age_s=cfg.exit_decision_max_age_s)
+        if error is not None:
+            raise ProblemError(
+                status=422,
+                kind="decision-invalid",
+                title="Invalid risk decision",
+                detail=error,
+            )
+        result = runner.submit_order(
+            intent=intent,
+            decision=body.risk_decision,
+            order=body.order,
+            idempotency_key=idempotency_key,
+            now=now,
+        )
         accepted = FlattenAccepted(
             order_id=str(result["order_id"]),
             decision_id=str(result["decision_id"]),
