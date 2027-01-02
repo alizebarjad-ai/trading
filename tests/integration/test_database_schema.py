@@ -97,6 +97,24 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
+        fill_columns = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'trading' AND table_name = 'fills'"
+                )
+            )
+        }
+        position_columns = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'trading' AND table_name = 'positions'"
+                )
+            )
+        }
     assert rev == "0038_trade_outcome_learning"
     assert {
         "market_data.derivatives_observations",
@@ -110,6 +128,8 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
     assert "message_envelope" in agent_columns
     assert {"source", "version"} <= spread_columns
     assert {"position_id", "meta_training_row_id", "meta_inference_id"} <= decision_columns
+    assert {"fee_reported", "received_at"} <= fill_columns
+    assert "entry_decision_id" in position_columns
     assert {
         "core.investors",
         "core.portfolios",
