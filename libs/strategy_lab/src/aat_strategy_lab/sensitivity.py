@@ -32,7 +32,10 @@ def _perturb(template: str, params: dict[str, Any], name: str, delta: float) -> 
     trial = dict(params)
     trial[name] = value
     try:
-        return validate_params(template, trial)
+        validated = validate_params(template, trial)
+        if "strategy_family" in params:
+            validated["strategy_family"] = params["strategy_family"]
+        return validated
     except ValueError:
         return None
 

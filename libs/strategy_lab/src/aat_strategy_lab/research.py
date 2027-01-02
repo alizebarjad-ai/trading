@@ -409,6 +409,7 @@ def run_research_cycle(engine: Engine, config: ResearchConfig) -> dict[str, Any]
         initial_equity=config.initial_equity,
         max_holding_period=int(best_params.get("max_bars", 0)),
         embargo_bars=int(best_params.get("max_bars", 0)),
+        family=family,
         market_context=config.market_context,
     )
     wf_public = {k: v for k, v in wf.items() if k != "oos_trades"}

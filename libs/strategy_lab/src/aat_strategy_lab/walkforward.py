@@ -46,7 +46,7 @@ def run_walk_forward(
     source: str,
     template: str,
     cost_model: CostModel,
-    family: str | None = None,
+    family: str,
     n_folds: int = 3,
     trials_per_fold: int = 6,
     seed: int = 42,
@@ -58,14 +58,13 @@ def run_walk_forward(
     market_context: BacktestMarketContext | None = None,
     session_context_by_symbol: dict[str, dict[Any, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    # Preserve the canonical family identity in every result. Older callers that
-    # only supplied a template are resolved through the one-to-one registry.
-    resolved_family = family or next(
-        (name for name, registered_template in FAMILY_TO_TEMPLATE.items() if registered_template == template),
-        template,
-    )
-    if family is not None and FAMILY_TO_TEMPLATE.get(family) != template:
-        raise ValueError(f"strategy family {family!r} does not match template {template!r}")
+    # Family identity is mandatory: a template is not a substitute for the
+    # strategy's risk-policy identity.
+    if not isinstance(family, str) or not family.strip():
+        raise ValueError("strategy family is required for walk-forward")
+    resolved_family = family.strip()
+    if FAMILY_TO_TEMPLATE.get(resolved_family) != template:
+        raise ValueError(f"strategy family {resolved_family!r} does not match template {template!r}")
 
     # Purge based on max label horizon and max holding period.
     purge = max(label_horizon, max_holding_period) if purge_bars is None else purge_bars

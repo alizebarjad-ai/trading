@@ -8,6 +8,7 @@ from typing import Any
 import optuna
 from aat_data.canonical import Bar
 
+from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
 from aat_strategy_lab.blocks import PARAM_RANGES
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.engine import run_backtest
@@ -53,10 +54,14 @@ def optimize_params(
     n_trials: int = 20,
     seed: int = 42,
     initial_equity: float = 10000.0,
-    strategy_family: str | None = None,
+    strategy_family: str,
     market_context: BacktestMarketContext | None = None,
     session_context_by_symbol: dict[str, dict[Any, dict[str, Any]]] | None = None,
 ) -> OptimizeResult:
+    if not isinstance(strategy_family, str) or not strategy_family.strip():
+        raise ValueError("strategy_family is required for optimization")
+    if FAMILY_TO_TEMPLATE.get(strategy_family) != template:
+        raise ValueError(f"strategy family {strategy_family!r} does not match template {template!r}")
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(
         direction="maximize",
@@ -66,8 +71,7 @@ def optimize_params(
 
     def objective(trial: optuna.Trial) -> float:
         params = suggest_params(trial, template)
-        if strategy_family is not None:
-            params["strategy_family"] = strategy_family
+        params["strategy_family"] = strategy_family
         result = run_backtest(
             bars_by_symbol,
             source,
@@ -98,8 +102,7 @@ def optimize_params(
     best_params = validate_params(
         template, {k: v for k, v in best_trial.params.items() if k in PARAM_RANGES[template]}
     )
-    if strategy_family is not None:
-        best_params["strategy_family"] = strategy_family
+    best_params["strategy_family"] = strategy_family
     spread = (values[-1] - values[0]) if len(values) > 1 else 0.0
     overfit_flag = bool(
         len(values) > 4 and spread > 0 and (best_score - median) > 0.6 * spread and best_score > 0
