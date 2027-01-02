@@ -94,7 +94,37 @@ def create_app(
         engine = make_engine(cfg.database_url)
     key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
-    runner = ExecutionEngine(engine, broker)
+
+    def risk_decider(intent: Any, order: Any, decided_at: datetime) -> Any:
+        from aat_risk.context_loader import ContextUnavailable, load_risk_context
+        from aat_risk.kernel import evaluate, evaluate_decision
+        from aat_risk.policy import load_policy
+        from aat_risk.store import persist_decision
+
+        try:
+            policy = load_policy(engine, intent.portfolio_id)
+            context = load_risk_context(
+                engine, intent, now=decided_at, environment=cfg.aat_env
+            )
+        except (ContextUnavailable, LookupError) as exc:
+            raise ExecutionError(
+                "RISK_CONTEXT_UNAVAILABLE",
+                f"Risk Kernel context unavailable for flatten: {exc}",
+                status=503,
+            ) from exc
+        evaluation = evaluate(intent, policy, context)
+        decision = evaluate_decision(
+            intent, policy, context, signing_key=key, order=order
+        )
+        persist_decision(
+            engine,
+            decision,
+            halted=evaluation.halted,
+            trading_day=decided_at.astimezone(UTC).date(),
+        )
+        return decision
+
+    runner = ExecutionEngine(engine, broker, risk_decider=risk_decider)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> Any:
