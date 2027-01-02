@@ -1016,6 +1016,9 @@ def test_optimizer_and_walk_forward_respect_bounds() -> None:
         embargo_bars=7,
     )
     assert len(wf["windows"]) == 2
+    assert wf["family"] == "breakout"
+    assert wf["template"] == template
+    assert all(window["family"] == "breakout" for window in wf["windows"])
     assert 0.0 <= wf["positive_fraction"] <= 1.0
     assert "efficiency" in wf
     assert all(window["purge_bars"] == 5 for window in wf["windows"])
