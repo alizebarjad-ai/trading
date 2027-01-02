@@ -43,6 +43,22 @@ class RankedOpportunity:
     composite_score: float
 
 
+def _finite_number(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{field} must be a finite number")
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(f"{field} must be a finite number")
+    return result
+
+
+def _unit_interval(value: Any, field: str) -> float:
+    result = _finite_number(value, field)
+    if not 0.0 <= result <= 1.0:
+        raise ValueError(f"{field} must be between 0 and 1")
+    return result
+
+
 def compute_expected_value(
     probability: float,
     payoff: float,
@@ -50,17 +66,19 @@ def compute_expected_value(
     cost: float | None = None,
 ) -> float:
     """Net EV in one explicitly shared valuation unit; missing economics fail closed."""
-    values = (probability, payoff, expected_loss, cost)
-    if any(value is None or not math.isfinite(float(value)) for value in values):
+    if any(value is None for value in (probability, payoff, expected_loss, cost)):
         raise ValueError("probability, payoff, expected_loss and cost must be finite and explicit")
-    assert expected_loss is not None and cost is not None
-    if not 0.0 <= probability <= 1.0:
-        raise ValueError("probability must be between 0 and 1")
+    probability = _unit_interval(probability, "probability")
+    payoff = _finite_number(payoff, "payoff")
+    expected_loss = _finite_number(expected_loss, "expected_loss")
+    cost = _finite_number(cost, "cost")
     if payoff <= 0.0 or expected_loss <= 0.0:
         raise ValueError("payoff and expected_loss must be positive")
     if cost < 0.0:
         raise ValueError("cost cannot be negative")
     ev = probability * payoff - (1.0 - probability) * expected_loss - cost
+    if not math.isfinite(ev):
+        raise ValueError("expected value must be finite")
     return round(ev, 6)
 
 
@@ -71,22 +89,29 @@ def compute_uncertainty(
     """Uncertainty from probability dispersion and model agreement."""
     if not probabilities:
         return 1.0
+    agreement = _unit_interval(model_agreement, "model_agreement")
+    p = [_unit_interval(value, "probability") for value in probabilities]
     # Entropy of probability distribution
-    p = [max(1e-9, min(1.0 - 1e-9, x)) for x in probabilities]
+    p = [max(1e-9, min(1.0 - 1e-9, x)) for x in p]
     entropy = -sum(pi * math.log(pi) for pi in p if pi > 0)
     max_entropy = math.log(len(p)) if len(p) > 1 else 1.0
     norm_entropy = entropy / max(max_entropy, 1e-9)
     # Lower model agreement -> higher uncertainty
-    uncertainty = 0.5 * norm_entropy + 0.5 * (1.0 - model_agreement)
+    uncertainty = 0.5 * norm_entropy + 0.5 * (1.0 - agreement)
     return round(min(1.0, max(0.0, uncertainty)), 6)
 
 
 def score_opportunity(opp: Opportunity) -> float:
     """Composite score for ranking: EV * confidence / (1 + uncertainty)."""
-    if opp.expected_risk <= 0:
+    expected_value = _finite_number(opp.expected_value, "expected_value")
+    expected_risk = _finite_number(opp.expected_risk, "expected_risk")
+    confidence = _unit_interval(opp.confidence, "confidence")
+    uncertainty = _unit_interval(opp.uncertainty, "uncertainty")
+    if expected_risk <= 0:
         return 0.0
-    risk_adjusted_ev = opp.expected_value / max(opp.expected_risk, 1e-9)
-    score = risk_adjusted_ev * opp.confidence / (1.0 + opp.uncertainty)
+    score = (expected_value / expected_risk) * confidence / (1.0 + uncertainty)
+    if not math.isfinite(score):
+        raise ValueError("opportunity score must be finite")
     return round(score, 6)
 
 
@@ -112,14 +137,24 @@ def filter_opportunities(
     min_ev: float = 0.0,
     max_uncertainty: float = 0.8,
 ) -> list[Opportunity]:
-    """Filter opportunities by minimum thresholds."""
+    """Filter opportunities by validated, finite thresholds and economics."""
+    min_confidence = _unit_interval(min_confidence, "min_confidence")
+    max_uncertainty = _unit_interval(max_uncertainty, "max_uncertainty")
+    min_ev = _finite_number(min_ev, "min_ev")
     result: list[Opportunity] = []
     for o in opportunities:
-        if o.confidence < min_confidence:
+        # Invalid values must never pass a filter through NaN comparison semantics.
+        confidence = _unit_interval(o.confidence, "confidence")
+        uncertainty = _unit_interval(o.uncertainty, "uncertainty")
+        expected_value = _finite_number(o.expected_value, "expected_value")
+        if o.expected_risk <= 0:
             continue
-        if o.expected_value < min_ev:
+        _finite_number(o.expected_risk, "expected_risk")
+        if confidence < min_confidence:
             continue
-        if o.uncertainty > max_uncertainty:
+        if expected_value < min_ev:
+            continue
+        if uncertainty > max_uncertainty:
             continue
         result.append(o)
     return result
@@ -139,8 +174,9 @@ def contextual_bandit_select(
     """
     if not opportunities:
         return None
-    if not 0.0 <= exploration_rate <= 1.0:
-        raise ValueError("exploration_rate must be between 0 and 1")
+    exploration_rate = _unit_interval(exploration_rate, "exploration_rate")
+    if not isinstance(context, dict):
+        raise ValueError("context must be a JSON-serializable mapping")
     import random
 
     if seed is None:
@@ -184,24 +220,33 @@ def build_opportunity(
     Pass as_of and/or decision_ref to scope the deterministic ID to a decision
     timestamp or upstream decision. Identical inputs produce the same ID.
     """
-    if not instrument.strip() or direction not in {"long", "short"}:
+    if not isinstance(instrument, str) or not instrument.strip() or direction not in {"long", "short"}:
         raise ValueError("instrument and a valid long/short direction are required")
     if not valuation_currency.strip():
         raise ValueError("valuation_currency is required for comparable monetary economics")
     if stop_loss is None or take_profit is None:
         raise ValueError("explicit stop_loss and take_profit are required")
+    stop_loss = _finite_number(stop_loss, "stop_loss")
+    take_profit = _finite_number(take_profit, "take_profit")
+    if stop_loss <= 0 or take_profit <= 0:
+        raise ValueError("stop_loss and take_profit must be positive")
     if direction == "long" and take_profit <= stop_loss:
         raise ValueError("long opportunities require take_profit above stop_loss")
     if direction == "short" and take_profit >= stop_loss:
         raise ValueError("short opportunities require take_profit below stop_loss")
-    if not math.isfinite(float(confidence)) or not 0.0 <= confidence <= 1.0:
-        raise ValueError("confidence must be finite and between 0 and 1")
-    if not math.isfinite(float(model_agreement)) or not 0.0 <= model_agreement <= 1.0:
-        raise ValueError("model_agreement must be finite and between 0 and 1")
-    if not math.isfinite(float(stop_loss)) or not math.isfinite(float(take_profit)):
-        raise ValueError("stop_loss and take_profit must be finite")
-    ev = compute_expected_value(probability, payoff, expected_loss, cost)
-    assert expected_loss is not None and cost is not None
+    confidence = _unit_interval(confidence, "confidence")
+    model_agreement = _unit_interval(model_agreement, "model_agreement")
+    if invalidation_level is not None:
+        invalidation_level = _finite_number(invalidation_level, "invalidation_level")
+        if invalidation_level <= 0:
+            raise ValueError("invalidation_level must be positive")
+    probability = _unit_interval(probability, "probability")
+    payoff = _finite_number(payoff, "payoff")
+    expected_loss_value = _finite_number(expected_loss, "expected_loss")
+    cost_value = _finite_number(cost, "cost")
+    ev = compute_expected_value(probability, payoff, expected_loss_value, cost_value)
+    expected_loss = expected_loss_value
+    cost = cost_value
     risk = expected_loss
     uncertainty = compute_uncertainty([probability, 1.0 - probability], model_agreement)
     identity = {
