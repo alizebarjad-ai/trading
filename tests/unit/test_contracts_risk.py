@@ -82,8 +82,10 @@ def test_idempotency_key_is_stable_and_directional() -> None:
     assert other_side.idempotency_key != intent.idempotency_key
 
 
-def test_exit_intent_does_not_require_stop() -> None:
-    intent = make_intent(intent_type=IntentType.EXIT, stop_price=None)
+def test_exit_intent_requires_exact_position_but_not_stop() -> None:
+    with pytest.raises(ValidationError, match="position_id"):
+        make_intent(intent_type=IntentType.EXIT, stop_price=None)
+    intent = make_intent(intent_type=IntentType.EXIT, stop_price=None, position_id=uuid4())
     assert intent.idempotency_key != make_intent().idempotency_key
 
 
