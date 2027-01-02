@@ -66,6 +66,7 @@ class ScriptedAdapter:
         self.requests: list[OrderRequest] = []
         self.venue_open: tuple[VenueOrderView, ...] = ()
         self.venue_positions: tuple[VenuePositionView, ...] = ()
+        self.venue_positions_by_account: dict[str, tuple[VenuePositionView, ...]] = {}
         self.venue_history: dict[str, VenueOrderView] = {}
         self.execution_history: dict[str, tuple[VenueFill, ...]] = {}
 
@@ -133,7 +134,8 @@ class ScriptedAdapter:
         return self.execution_history.get(client_order_id, ())
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
-        del account_ref
+        if self.venue_positions_by_account:
+            return self.venue_positions_by_account.get(account_ref, ())
         return self.venue_positions
 
     def connected(self) -> bool:
@@ -852,7 +854,12 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
     # Fresh adapter = venue lost its resting stop; recovery must flatten.
     lost_venue = ScriptedAdapter(behaviors=["fill"])
     local_position = _positions(engine, ids)[0]
-    lost_venue.venue_positions = (
+    with engine.connect() as conn:
+        account_ref = conn.execute(
+            text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
+            {"aid": ids["account_id"]},
+        ).scalar_one()
+    lost_venue.venue_positions_by_account[account_ref] = (
         VenuePositionView(
             symbol="AAPL",
             side=str(local_position["side"]),
