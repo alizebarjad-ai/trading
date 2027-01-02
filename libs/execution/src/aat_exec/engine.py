@@ -185,13 +185,36 @@ class ExecutionEngine:
         with self._engine.connect() as conn:
             existing = (
                 conn.execute(
-                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
+                    text(
+                        "SELECT decision_id, intent_type, position_id, portfolio_id, strategy_id, "
+                        "strategy_version, instrument_id, side FROM trading.decisions "
+                        "WHERE idempotency_key = :k"
+                    ),
                     {"k": idempotency_key},
                 )
                 .mappings()
                 .first()
             )
             if existing is not None:
+                same_intent = (
+                    str(existing["intent_type"]) == intent.intent_type.value
+                    and str(existing["portfolio_id"]) == str(intent.portfolio_id)
+                    and str(existing["strategy_id"]) == str(intent.strategy_id)
+                    and int(existing["strategy_version"]) == intent.strategy_version
+                    and str(existing["instrument_id"]) == str(intent.instrument_id)
+                    and str(existing["side"]) == intent.side.value
+                    and (
+                        str(existing["position_id"]) == str(intent.position_id)
+                        if intent.intent_type == IntentType.FLATTEN
+                        else existing["position_id"] is None
+                    )
+                )
+                if not same_intent:
+                    raise ExecutionError(
+                        "IDEMPOTENCY_CONFLICT",
+                        "idempotency key is already bound to a different trade intent",
+                        status=409,
+                    )
                 row = (
                     conn.execute(
                         text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
@@ -284,30 +307,6 @@ class ExecutionEngine:
                         "previous flatten attempt requires venue reconciliation before retry",
                         status=409,
                     )
-            existing = (
-                conn.execute(
-                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
-                    {"k": idempotency_key},
-                )
-                .mappings()
-                .first()
-            )
-            if existing is not None:
-                row = (
-                    conn.execute(
-                        text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
-                        {"d": str(existing["decision_id"])},
-                    )
-                    .mappings()
-                    .first()
-                )
-                if row is not None:
-                    return {
-                        "order_id": UUID(str(row["order_id"])),
-                        "state": OrderState(str(row["state"])),
-                        "decision_id": UUID(str(existing["decision_id"])),
-                        "idempotent_replay": True,
-                    }
             locked = self._lock_reason(
                 conn,
                 intent.account_id,
