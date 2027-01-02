@@ -9,20 +9,28 @@ This batch starts the first reproducible H1 research sweep on Forexer data.
 
 Yahoo FX bars are not selected. The market context explicitly selects venue `forexer`.
 
-## Cost assumptions
+## Cost assumptions — temporary user-approved operating assumption (2027-01-02)
 
-The spread inputs are means from the live-chart spread observations already captured by the read-only Forexer recorder:
+The current local read-only spread sample contains:
 
-| Instrument | Observations | Mean spread |
-|---|---:|---:|
-| EUR-USD | 163 | 0.9451 bps |
-| GBP-USD | 230 | 1.6321 bps |
-| USD-JPY | 137 | 0.6211 bps |
-| XAU-USD | 472 | 1.5114 bps |
+| Instrument | Observations | Mean spread | Median | p95 | p99 |
+|---|---:|---:|---:|---:|---:|
+| EUR-USD | 3,817 | 0.9376 bps | 0.9372 | 0.9379 | 0.9379 |
+| GBP-USD | 4,602 | 1.6001 bps | 1.5642 | 1.7206 | 1.7984 |
+| USD-JPY | 2,730 | 0.6148 bps | 0.6145 | 0.6145 | 0.6146 |
+| XAU-USD | 9,369 | 1.4514 bps | 1.3930 | 1.6720 | 1.7829 |
 
-The provisional model adds 0.5 bps commission per side and an estimated slippage term of 0.25 bps base plus 2.5 times the square root of participation (1% reference participation). These are explicit research assumptions, not confirmed Forexer tariff values.
+The 20,518 observations span 2026-12-29 14:23:56 to 16:32:13 at the database's stored +03:30 offset (about 2h08m). This is a short captured sample, not a complete historical or session-conditioned spread model.
 
-Financing/swap is set to zero only for this initial intraday screening pass. Overnight holding results must not be treated as decision-grade until historical swap values are verified. The live spread sample is a proxy for historical costs, not a reconstructed historical spread series.
+For current development, the user explicitly approved the following temporary assumption for EUR-USD, GBP-USD, USD-JPY and XAU-USD:
+
+- Commission: 0.
+- Swap: 0.
+- Broker transaction cost modeled: spread only.
+
+This is an operator-approved modeling assumption, not a broker-verified tariff or proof that historical financing was zero. The local broker cost/spec rows remain `verified=false`; revisit the assumption only if contrary evidence is supplied or the user requests verification.
+
+Slippage and market impact are separate execution costs, not broker commission. They are not represented by this temporary spread-only broker-cost assumption and must not be silently described as zero. Any future research report must state explicitly whether slippage is modeled or omitted.
 
 ## Run
 
