@@ -168,6 +168,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         # Test: independent evaluation only.
         test_result = run_backtest(
@@ -177,6 +178,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         train_ret = float(train_result.metrics["total_return"])
         val_ret = float(val_result.metrics["total_return"])
