@@ -294,9 +294,7 @@ class PaperBrokerAdapter:
             updated = current + signed_fill
             if current == 0 or (current > 0) == (signed_fill > 0):
                 current_notional = abs(current) * average_entry.get(fill.symbol, Decimal("0"))
-                average_entry[fill.symbol] = (
-                    (current_notional + fill.quantity * fill.price) / abs(updated)
-                )
+                average_entry[fill.symbol] = (current_notional + fill.quantity * fill.price) / abs(updated)
             elif updated == 0:
                 average_entry.pop(fill.symbol, None)
             elif (updated > 0) != (current > 0):
