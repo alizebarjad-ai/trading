@@ -79,3 +79,52 @@ def test_build_opportunity_rejects_directionally_invalid_levels() -> None:
             stop_loss=1.09,
             take_profit=1.08,
         )
+
+
+@pytest.mark.parametrize(
+    ("probability", "payoff", "expected_loss", "cost"),
+    [
+        (float("nan"), 3.0, 2.0, 0.1),
+        (0.6, float("inf"), 2.0, 0.1),
+        (0.6, 3.0, float("-inf"), 0.1),
+        (True, 3.0, 2.0, 0.1),
+    ],
+)
+def test_expected_value_rejects_non_finite_and_boolean_inputs(
+    probability: float, payoff: float, expected_loss: float, cost: float
+) -> None:
+    with pytest.raises(ValueError):
+        compute_expected_value(probability, payoff, expected_loss, cost)
+
+
+def test_build_opportunity_rejects_non_positive_levels_and_invalid_invalidation() -> None:
+    common = {
+        "instrument": "EUR-USD",
+        "direction": "long",
+        "probability": 0.6,
+        "payoff": 3.0,
+        "expected_loss": 2.0,
+        "cost": 0.25,
+        "valuation_currency": "USD",
+        "stop_loss": 1.08,
+        "take_profit": 1.09,
+    }
+    with pytest.raises(ValueError, match="positive"):
+        build_opportunity(**{**common, "stop_loss": 0.0})
+    with pytest.raises(ValueError, match="invalidation_level"):
+        build_opportunity(**{**common, "invalidation_level": float("nan")})
+
+
+def test_build_opportunity_rejects_boolean_probability() -> None:
+    with pytest.raises(ValueError, match="probability"):
+        build_opportunity(
+            instrument="EUR-USD",
+            direction="long",
+            probability=True,
+            payoff=3.0,
+            expected_loss=2.0,
+            cost=0.25,
+            valuation_currency="USD",
+            stop_loss=1.08,
+            take_profit=1.09,
+        )
