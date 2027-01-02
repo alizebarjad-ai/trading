@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from aat_core.config.constants import IntentType, Mode, OrderSide, RiskVerdict
-from aat_core.contracts.risk import RiskCheckResult, RiskDecision, TradeIntent
+from aat_core.contracts.risk import OrderSpec, RiskCheckResult, RiskDecision, TradeIntent, trade_intent_hash
 from aat_core.contracts.signing import sign_decision, verify_decision
 from pydantic import ValidationError
 
@@ -85,6 +85,59 @@ def test_idempotency_key_is_stable_and_directional() -> None:
 def test_exit_intent_does_not_require_stop() -> None:
     intent = make_intent(intent_type=IntentType.EXIT, stop_price=None)
     assert intent.idempotency_key != make_intent().idempotency_key
+
+
+def test_flatten_intent_requires_position_and_explicit_quantity() -> None:
+    with pytest.raises(ValidationError, match="position_id"):
+        make_intent(intent_type=IntentType.FLATTEN, stop_price=None, requested_quantity=Decimal("1"))
+    with pytest.raises(ValidationError, match="requested_quantity"):
+        make_intent(
+            intent_type=IntentType.FLATTEN,
+            stop_price=None,
+            position_id=uuid4(),
+        )
+
+
+def test_flatten_idempotency_is_scoped_to_position_and_attempt() -> None:
+    position_id = uuid4()
+    base = make_intent(
+        intent_type=IntentType.FLATTEN,
+        stop_price=None,
+        requested_quantity=Decimal("1"),
+        position_id=position_id,
+    )
+    another_position = make_intent(
+        intent_type=IntentType.FLATTEN,
+        stop_price=None,
+        requested_quantity=Decimal("1"),
+        position_id=uuid4(),
+        portfolio_id=base.portfolio_id,
+        account_id=base.account_id,
+        strategy_id=base.strategy_id,
+        strategy_version=base.strategy_version,
+        instrument_id=base.instrument_id,
+        signal_bar_ts=base.signal_bar_ts,
+        side=base.side,
+    )
+    retry = make_intent(
+        intent_type=IntentType.FLATTEN,
+        stop_price=None,
+        requested_quantity=Decimal("1"),
+        position_id=position_id,
+        flatten_attempt=1,
+        portfolio_id=base.portfolio_id,
+        account_id=base.account_id,
+        strategy_id=base.strategy_id,
+        strategy_version=base.strategy_version,
+        instrument_id=base.instrument_id,
+        signal_bar_ts=base.signal_bar_ts,
+        side=base.side,
+    )
+    assert base.idempotency_key != another_position.idempotency_key
+    assert base.idempotency_key != retry.idempotency_key
+    assert trade_intent_hash(base, OrderSpec(reduce_only=True)) != trade_intent_hash(
+        another_position, OrderSpec(reduce_only=True)
+    )
 
 
 def test_reject_requires_reason_and_no_quantity() -> None:
