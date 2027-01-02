@@ -370,8 +370,8 @@ def attribute_closed_position(
                        p.strategy_version, p.side, p.avg_entry_price, p.opened_at,
                        p.closed_at, p.quantity, p.state, p.entry_decision_id,
                        i.symbol, i.asset_class, i.quote_ccy, i.contract_size, lower(i.venue) AS venue,
-                       d.as_of AS decision_as_of, d.meta_training_row_id, d.meta_inference_id,
-                       d.signal_bar_ts
+                       d.as_of AS decision_as_of, d.created_at AS decision_created_at,
+                       d.meta_training_row_id, d.meta_inference_id, d.signal_bar_ts
                 FROM trading.positions p
                 JOIN market_data.instruments i USING (instrument_id)
                 LEFT JOIN trading.decisions d ON d.decision_id = p.entry_decision_id
@@ -455,7 +455,7 @@ def attribute_closed_position(
         if position["meta_inference_id"] is not None:
             inference = conn.execute(
                 text(
-                    "SELECT inference_id, row_id, status FROM ml.meta_inference_logs WHERE inference_id = :id"
+                    "SELECT inference_id, row_id, status, created_at FROM ml.meta_inference_logs WHERE inference_id = :id"
                 ),
                 {"id": str(position["meta_inference_id"])},
             ).mappings().first()
@@ -483,6 +483,7 @@ def attribute_closed_position(
         inference is None
         or str(inference["row_id"]) != str(position["meta_training_row_id"])
         or inference["status"] != "available"
+        or inference["created_at"] > position["decision_created_at"]
     ):
         reasons.append("meta_inference_lineage_invalid")
 
@@ -532,7 +533,59 @@ def attribute_closed_position(
     )
     if not coverage_ok:
         reasons.append("financing_coverage_incomplete")
+    if coverage is not None:
+        coverage_ref = coverage["source_ref"]
+        try:
+            coverage_observed = _timestamp(coverage_ref.get("observed_at"), "coverage.observed_at")
+            coverage_received = _timestamp(coverage_ref.get("received_at"), "coverage.received_at")
+            _validate_source_ref(
+                coverage_ref,
+                source=str(coverage["source"]),
+                observation_id=str(coverage_ref.get("observation_id", "")),
+                instrument_id=str(position["instrument_id"]),
+                venue=str(position["venue"]),
+                data_version=str(coverage_ref.get("data_version", "")),
+                observed_at=coverage_observed,
+                received_at=coverage_received,
+            )
+            if (
+                _timestamp(coverage_ref.get("coverage_start"), "coverage.coverage_start") != coverage["coverage_start"]
+                or _timestamp(coverage_ref.get("coverage_end"), "coverage.coverage_end") != coverage["coverage_end"]
+                or coverage_ref.get("status") != coverage["status"]
+                or coverage_ref.get("verified") is not coverage["verified"]
+            ):
+                raise TradeLearningError("financing coverage metadata mismatch")
+        except (TradeLearningError, AttributeError, TypeError):
+            reasons.append("financing_coverage_provenance_invalid")
+            coverage_ok = False
     financing_complete = coverage_ok and all(bool(row["verified"]) for row in cost_events)
+    for cost_event in cost_events:
+        try:
+            event_ref = cost_event["source_ref"]
+            _validate_source_ref(
+                event_ref,
+                source=str(cost_event["source"]),
+                observation_id=str(cost_event["source_event_id"]),
+                instrument_id=str(position["instrument_id"]),
+                venue=str(position["venue"]),
+                data_version=str(cost_event["source_data_version"]),
+                observed_at=cost_event["occurred_at"],
+                received_at=cost_event["received_at"],
+            )
+            if (
+                event_ref.get("unit") != "currency_amount"
+                or str(event_ref.get("currency", "")).upper() != str(cost_event["currency"]).upper()
+                or _decimal(event_ref.get("value"), "cost_event.source_ref.value")
+                != _decimal(cost_event["amount"], "cost_event.amount")
+                or event_ref.get("component") != cost_event["component"]
+            ):
+                raise TradeLearningError("financing event source reference value mismatch")
+        except (TradeLearningError, AttributeError, TypeError):
+            financing_complete = False
+            reasons.append("financing_cost_event_provenance_invalid")
+            break
+    if any(row["received_at"] < row["filled_at"] for row in fills):
+        reasons.append("fill_receipt_precedes_execution")
     if coverage_ok and not financing_complete:
         reasons.append("financing_cost_event_unverified")
     if coverage_ok and coverage["status"] == "not_applicable" and cost_events:
