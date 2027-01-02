@@ -75,6 +75,14 @@ class RuntimeSignalPipelineResult:
     pipeline_result: StrategySignalPipelineResult | None = None
 
 
+EVIDENCE_RESOLVED_RUNTIME_BLOCKERS = frozenset({
+    "strategy_probability_not_validated",
+    "net_expected_value_not_calibrated",
+    "cost_liquidity_context_not_verified",
+    "signal_expiry_policy_not_defined",
+})
+
+
 def _aware(value: datetime, field: str) -> None:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
@@ -238,16 +246,12 @@ def process_runtime_batch(
 
     candidate_ids = {item.candidate_id for item in batch.candidates}
     unexpected = set(evidence_by_candidate) - candidate_ids
-    evidence_resolved_blockers = {
-        "strategy_probability_not_validated",
-        "net_expected_value_not_calibrated",
-        "cost_liquidity_context_not_verified",
-        "signal_expiry_policy_not_defined",
-    }
     candidate_blockers: list[tuple[str, tuple[str, ...]]] = []
     prepared: list[StrategyOutputCandidate] = []
     for candidate in batch.candidates:
-        reasons = [item for item in candidate.execution_blockers if item not in evidence_resolved_blockers]
+        reasons = [
+            item for item in candidate.execution_blockers if item not in EVIDENCE_RESOLVED_RUNTIME_BLOCKERS
+        ]
         evidence = evidence_by_candidate.get(candidate.candidate_id)
         if evidence is None:
             reasons.append("decision_evidence_missing")
