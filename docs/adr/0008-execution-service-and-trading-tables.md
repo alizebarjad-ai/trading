@@ -111,3 +111,16 @@ migration نیامده بودند و `apps/execution` وجود نداشت. سن�
 - adapterهای venue واقعی (Alpaca paper، OANDA demo، Kraken test/paper) و
   اجرای دورهٔ پیوستهٔ Paper ۳۰ روزه (شرط خروج فاز ۵) باقی است.
 - mTLS و report خودکار connectivity به risk-kernel هنوز وصل نشده است.
+
+## الحاقیهٔ اصلاح ایمنی Flatten — 2027-01-02
+
+این الحاقیه تصمیم‌های قدیمی بندهای ۴، ۵، ۶، ۷ و ۱۰ را در مورد مسیر خروج اصلاح و جایگزین می‌کند:
+
+1. **مرز سرویس حفظ می‌شود:** apps/execution هیچ import مستقیمی از aat_risk ندارد. برای خروج اضطراری، Execution از طریق RISK_KERNEL_URL و RISK_KERNEL_SERVICE_TOKEN به endpoint داخلی POST /internal/risk/evaluate درخواست می‌فرستد. نبود تنظیمات، timeout، پاسخ نامعتبر یا عدم دسترسی به Risk Kernel باعث fail-closed می‌شود.
+2. **Flatten امضاشده است:** endpoint POST /internal/execution/positions/{id}/flatten اکنون یک OrderSubmission شامل TradeIntent، RiskDecision و OrderSpec امضاشده می‌پذیرد. هدر Idempotency-Key اجباری است. intent باید intent_type=flatten، position_id برابر شناسهٔ مسیر و سفارش market + reduce_only باشد.
+3. **اتصال دقیق به پوزیشن:** position_id، flatten_attempt و emergency_exit در canonical intent hash امضا می‌شوند. Risk Kernel پوزیشن دقیق، ابزار، استراتژی، سمت مخالف و حجم درخواستی را کنترل می‌کند؛ حجم تأییدشده هرگز از حجم باز پوزیشن بیشتر نیست. Execution نیز همین قیود را مستقل از Risk Kernel دوباره کنترل می‌کند و fill را فقط روی همان position_id اعمال می‌کند.
+4. **اولویت خروج:** kill switch مربوط به «عدم ورود جدید» و غیرفعال بودن deployment مانع خروج reduce-only نمی‌شوند. emergency_exit=true فقط برای FLATTEN مجاز است و می‌تواند محدودیت تازگی bar را دور بزند؛ تصمیم همچنان باید تازه و امضاشده باشد و بازار/اتصال venue و وضعیت حساب باید معتبر بماند.
+5. **Retry:** هر تلاش Flatten شمارهٔ امضاشده و کلید idempotency مستقل دارد. retry فقط پس از نتیجهٔ قطعی REJECTED یا CANCELED ممکن است. UNKNOWN_SUBMIT، سفارش فعال یا نتیجهٔ نامعلوم باید ابتدا reconcile شود. تلاش هم‌زمان دوم برای همان پوزیشن رد می‌شود.
+6. **Recovery و شکست محافظ:** مسیرهای داخلی recovery و شکست سفارش محافظ نیز از همین Risk Kernel decision provider استفاده می‌کنند؛ هیچ‌کدام نباید UUID تصمیم ساختگی یا رکورد سفارش بدون تصمیم امضاشده بسازند.
+
+تست‌های واحد قرارداد/قواعد و تست‌های یکپارچهٔ Execution باید هم‌زمان امضای تصمیم، تطبیق شناسهٔ پوزیشن، سقف حجم، اولویت خروج، idempotency و retry پس از رد قطعی را پوشش دهند.
