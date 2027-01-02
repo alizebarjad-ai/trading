@@ -700,7 +700,11 @@ def attribute_closed_position(
         and all(bool(row["verified"]) for row in commission_events)
         and all(str(row["currency"]).upper() == quote_ccy for row in commission_events)
     ):
-        if commission_coverage is not None and commission_coverage["status"] == "not_applicable" and commission_events:
+        if (
+            commission_coverage is not None
+            and commission_coverage["status"] == "not_applicable"
+            and commission_events
+        ):
             reasons.append("commission_events_conflict_with_not_applicable_coverage")
         else:
             fees = (
