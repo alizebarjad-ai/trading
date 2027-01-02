@@ -462,7 +462,8 @@ def attribute_closed_position(
     entry_fills = [row for row in fills if row["role"] == "entry"]
     exit_fills = [row for row in fills if row["role"] == "exit"]
     entry_decision_ids = {str(row["decision_id"]) for row in entry_fills}
-    if len(entry_decision_ids) > 1:
+    multiple_entry_decisions = len(entry_decision_ids) > 1
+    if multiple_entry_decisions:
         reasons.append("multiple_entry_decisions_not_labelable")
     if not entry_fills or not exit_fills:
         reasons.append("entry_or_exit_fills_missing")
@@ -775,16 +776,23 @@ def attribute_closed_position(
             "cost_event_ids": [str(row["cost_event_id"]) for row in cost_events],
         }
 
-    status = "eligible" if not reasons and label_id is not None else (
-        "not_linked" if "meta_training_row_unlinked" in reasons else "blocked"
+    linkage_only_reasons = {"meta_training_row_unlinked", "multiple_entry_decisions_not_labelable"}
+    status = (
+        "eligible"
+        if not reasons and label_id is not None
+        else "not_linked"
+        if reasons and set(reasons) <= linkage_only_reasons and net_return is not None
+        else "blocked"
     )
     params = {
         "position_id": canonical_position_id,
         "entry_decision_id": str(position["entry_decision_id"]) if position["entry_decision_id"] else None,
         "meta_training_row_id": str(position["meta_training_row_id"])
-        if position["meta_training_row_id"]
+        if position["meta_training_row_id"] and not multiple_entry_decisions
         else None,
-        "meta_inference_id": str(position["meta_inference_id"]) if position["meta_inference_id"] else None,
+        "meta_inference_id": str(position["meta_inference_id"])
+        if position["meta_inference_id"] and not multiple_entry_decisions
+        else None,
         "instrument_id": str(position["instrument_id"]),
         "strategy_id": str(position["strategy_id"]),
         "strategy_version": int(position["strategy_version"]),
