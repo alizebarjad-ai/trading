@@ -109,6 +109,7 @@ def run_stress(
     tolerance: float = 0.15,
     initial_equity: float = 10000.0,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
     baseline = run_backtest(
@@ -118,6 +119,7 @@ def run_stress(
         cost_model,
         initial_equity=initial_equity,
         market_context=market_context,
+        session_context_by_symbol=session_context_by_symbol,
     )
     baseline_trades = int(baseline.metrics["num_trades"])
 
@@ -134,6 +136,7 @@ def run_stress(
             cost,
             initial_equity=initial_equity,
             market_context=market_context if context is None else context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         loss = max(0.0, -float(result.metrics["total_return"]))
         max_dd = float(result.metrics["max_drawdown"])
