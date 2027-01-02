@@ -391,6 +391,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                 fee=fee,
                 fee_currency=fee_currency,
                 filled_at=fill_time.astimezone(UTC),
+                fee_reported=True,
             )
             state = "FILLED" if fill_quantity == request.quantity else "PARTIALLY_FILLED"
 
@@ -605,6 +606,7 @@ class OandaDemoAdapter(_BaseHttpAdapter):
                     fee=fee,
                     fee_currency=fee_currency,
                     filled_at=timestamp.astimezone(UTC),
+                    fee_reported=True,
                 )
             )
         return tuple(
@@ -949,6 +951,7 @@ class BybitTestnetAdapter(_BaseHttpAdapter):
                         fee=fee,
                         fee_currency=str(item.get("feeCurrency") or "USDT"),
                         filled_at=datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC),
+                        fee_reported=True,
                     )
                 )
             cursor = str(result.get("nextPageCursor", "") or "")
