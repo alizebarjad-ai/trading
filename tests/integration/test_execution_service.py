@@ -662,7 +662,7 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     assert again.json()["idempotent_replay"] is True
 
     missing_id = uuid4()
-    missing_body, missing_key = _flatten_payload(engine, ids, position_id)
+    missing_body, missing_key = flatten_body, flatten_key
     missing = client.post(
         f"/internal/execution/positions/{missing_id}/flatten",
         json=missing_body,
