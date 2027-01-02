@@ -98,6 +98,24 @@ def test_flatten_intent_requires_position_and_explicit_quantity() -> None:
         )
 
 
+def test_flatten_idempotency_does_not_collide_with_entry() -> None:
+    entry = make_intent()
+    flatten = make_intent(
+        intent_type=IntentType.FLATTEN,
+        side=OrderSide.SELL,
+        stop_price=None,
+        requested_quantity=Decimal("1"),
+        position_id=uuid4(),
+        portfolio_id=entry.portfolio_id,
+        account_id=entry.account_id,
+        strategy_id=entry.strategy_id,
+        strategy_version=entry.strategy_version,
+        instrument_id=entry.instrument_id,
+        signal_bar_ts=entry.signal_bar_ts,
+    )
+    assert flatten.idempotency_key != entry.idempotency_key
+
+
 def test_flatten_idempotency_is_scoped_to_position_and_attempt() -> None:
     position_id = uuid4()
     base = make_intent(
