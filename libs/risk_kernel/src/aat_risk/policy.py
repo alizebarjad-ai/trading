@@ -21,13 +21,56 @@ DEFAULT_ALLOWED_INSTRUMENTS: tuple[str, ...] = (
 )
 
 DEFAULT_ALLOWED_FAMILIES_BY_REGIME: dict[str, tuple[str, ...]] = {
-    "bull": ("trend_following", "momentum", "breakout", "multi_timeframe"),
-    "bear": ("trend_following", "breakout", "volatility"),
-    "sideways": ("mean_reversion", "stat_arb"),
+    "bull": (
+        "trend_following",
+        "momentum",
+        "breakout",
+        "multi_timeframe",
+        "adx_trend",
+        "price_action",
+        "price_action_structure",
+        "session_adr",
+        "london_momentum",
+        "new_york_continuation",
+    ),
+    "bear": (
+        "trend_following",
+        "breakout",
+        "volatility",
+        "adx_trend",
+        "price_action",
+        "price_action_structure",
+        "session_adr",
+        "london_momentum",
+        "new_york_continuation",
+    ),
+    "sideways": (
+        "mean_reversion",
+        "stat_arb",
+        "price_action",
+        "price_action_structure",
+        "asia_range_breakout",
+        "session_adr",
+        "session_reversal",
+    ),
     "high_volatility": ("volatility", "breakout"),
-    "low_volatility": ("mean_reversion", "stat_arb"),
+    "low_volatility": (
+        "mean_reversion",
+        "stat_arb",
+        "asia_range_breakout",
+        "session_reversal",
+    ),
     "crisis_shock": (),
-    "trend_transition": ("trend_following", "breakout"),
+    "trend_transition": (
+        "trend_following",
+        "breakout",
+        "adx_trend",
+        "price_action",
+        "price_action_structure",
+        "asia_range_breakout",
+        "london_momentum",
+        "new_york_continuation",
+    ),
 }
 
 # Defaults follow docs/06 §3. max_spread_bps, max_participation and

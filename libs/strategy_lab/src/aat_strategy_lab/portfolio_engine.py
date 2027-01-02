@@ -19,6 +19,7 @@ from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.metrics import compute_metrics
 from aat_strategy_lab.models import BacktestResult, Trade
+from aat_strategy_lab.risk_adapter import new_risk_gate_stats, record_risk_gate_evaluation
 from aat_strategy_lab.sandbox import instantiate_strategy
 
 
@@ -46,6 +47,9 @@ def run_portfolio_backtest(
         classify_regime,
     )
 
+    strategy_family = params.get("strategy_family")
+    if not isinstance(strategy_family, str) or not strategy_family.strip():
+        raise ValueError("strategy_family is required for every portfolio backtest")
     symbols = sorted(symbol for symbol, rows in bars_by_symbol.items() if rows)
     if len(symbols) < 2:
         raise ValueError("portfolio engine requires at least two non-empty symbols")
@@ -125,6 +129,7 @@ def run_portfolio_backtest(
     halted = False
     trades: list[Trade] = []
     equity_curve: list[tuple[datetime, float]] = []
+    risk_gate = new_risk_gate_stats()
     daily_start_equity: dict[date, float] = {}
     daily_realized: dict[date, float] = {}
 
@@ -328,7 +333,7 @@ def run_portfolio_backtest(
                 open_positions.append(
                     {
                         "symbol": open_symbol,
-                        "family": str(params.get("strategy_family", "mean_reversion")),
+                        "family": strategy_family,
                         "strategy_id": strategy_id,
                         "side": open_position.side,
                         "quantity": open_position.qty,
@@ -357,7 +362,7 @@ def run_portfolio_backtest(
                 },
                 signal_bar_ts=signal_ts,
                 timeframe_seconds=timeframe_seconds,
-                family=params.get("strategy_family"),
+                family=strategy_family,
                 regime=classify_regime(state["closes"], max(0, state["index"] - 1)),
                 equity=account_equity,
                 start_equity=day_start,
@@ -373,6 +378,7 @@ def run_portfolio_backtest(
                 open_positions=open_positions,
                 allowed_symbols=tuple(symbols),
             )
+            record_risk_gate_evaluation(risk_gate, evaluation)
             qty = float(evaluation.approved_quantity or 0.0)
             if evaluation.halted:
                 halted = True
@@ -458,9 +464,11 @@ def run_portfolio_backtest(
                 "session_context": _session_context_for_bar(session_context_by_symbol, symbol, bar.ts),
             }
             raw_signal = state["strategy"].on_bar(context)
-            if raw_signal is not None and state["position"] is None and not halted:
-                state["pending_entry"] = _validate_signal(raw_signal)
-                state["pending_entry"]["_signal_bar_ts"] = bar.ts
+            if raw_signal is not None and state["position"] is None:
+                risk_gate["signals_generated"] += 1
+                if not halted:
+                    state["pending_entry"] = _validate_signal(raw_signal)
+                    state["pending_entry"]["_signal_bar_ts"] = bar.ts
             if state["position"] is not None:
                 raw_exit = state["strategy"].on_position(context)
                 if raw_exit is not None:
@@ -488,6 +496,7 @@ def run_portfolio_backtest(
             digest.update(bars_data_version(normalized[symbol]).encode())
         data_version = digest.hexdigest()[:32]
     metrics = compute_metrics(equity_curve, trades, initial_equity, asset_class=cost_model.asset_class)
+    metrics["risk_gate"] = risk_gate
     return BacktestResult(
         trades=trades,
         equity_curve=equity_curve,

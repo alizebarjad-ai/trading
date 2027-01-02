@@ -276,3 +276,15 @@ This is not yet a passed G0–G10 acceptance. In particular:
 - Complete remaining source-level coding gaps only where the current code audit demonstrates a concrete omission; use existing in-plan tests only and do not add a new test suite.
 - After all non-backtest coding gates, perform G10 read-only inventory against the user's local data environment. This requires actual authorized access to that local environment; GitHub source inspection cannot substitute for it.
 - Only after G10, report readiness and remind the user to resume the separately deferred backtest-engine correction/validation phase.
+
+
+## Approved Family-to-Regime and backtest rejection diagnostics — PR #152
+
+**Code commit:** `3deb21af74c390dbcc8eb8f7c55c0f2f84271d5e` plus family-identity propagation commit `aae3ffb8d85c1d553a89a2ca0f2be1f38e9537f6`.
+
+- `libs/risk_kernel/src/aat_risk/policy.py`: exact user-approved family/regime matrix added to default policy parameters. Crisis-shock remains a hard empty set.
+- `libs/risk_kernel/src/aat_risk/store.py`: explicit `create_family_regime_policy_version` clones the latest applicable policy, replaces only the family map and delegates to append-only `create_policy` with an explicit approver and audit event. It is not auto-run and no user DB was mutated.
+- `libs/strategy_lab/src/aat_strategy_lab/risk_adapter.py`: removed legacy default-to-mean-reversion and all-regimes family injection. Missing family is rejected.
+- `engine.py` and `portfolio_engine.py`: require strategy family and expose `metrics.risk_gate` counts, including rejection counts by Risk Kernel rule code.
+- `optimizer.py`, `walkforward.py`, `research.py`, and `sensitivity.py`: family identity is mandatory and preserved through optimization, walk-forward folds and sensitivity perturbations; research passes the explicit family into walk-forward and stress/sensitivity consume family-bearing parameters.
+- Existing unit-test helper/call sites were updated to supply family identity. No new tests were added and no backtest, optimization batch, research batch, or training run was executed.

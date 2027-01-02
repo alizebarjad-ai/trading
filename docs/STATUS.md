@@ -1,6 +1,6 @@
 > **Current verified snapshot — 2027-01-02 (supersedes stale phase labels below):** main `2f384a543e7d6b6d1efb7187fa44b4d3a359df9d`. PR #147 (strategy-family persistence, point-in-time Session Context propagation, volatility stress and stop/target invariants), PR #148 (fail-closed Opportunity input validation), and PR #149 (position-bound signed flatten through Risk Kernel) are merged. Main CI for the latest merge is successful (workflow run `53314902547`). No PR is currently open. PR #150 was closed without merge; its standalone integration test is not part of main and must not be recreated. No new test suite or out-of-plan test was added after the user's instruction. No backtest, research batch, data extraction, user-database migration, broker order, Paper activation or Vercel deployment is authorized.
 >
-> **Current remaining gates:** the exact Family-to-Regime policy table was recovered from the user's saved correction Artifact; its implementation in Risk Kernel remains pending; G10 read-only local-data inventory remains unverified because this repository-only session has no access to the user's local PostgreSQL/filesystem; G4 live provider credentials/entitlements and actual/consensus coverage remain unverified; G8/G9 operational Paper and full local dev-cycle readiness are not certified. Runtime-to-Signal path is already integrated in PR #146 and synthetic E2E coverage exists there; PR #150 was redundant and is closed.
+> **Current remaining gates:** the exact Family-to-Regime policy table was recovered from the user's saved correction Artifact; PR #152 implements it in Risk Kernel defaults and adds an explicit versioned-policy helper (not executed against any user database); G10 read-only local-data inventory remains unverified because this repository-only session has no access to the user's local PostgreSQL/filesystem; G4 live provider credentials/entitlements and actual/consensus coverage remain unverified; G8/G9 operational Paper and full local dev-cycle readiness are not certified. Runtime-to-Signal path is already integrated in PR #146 and synthetic E2E coverage exists there; PR #150 was redundant and is closed.
 >
 > **Vercel safety:** project `aat-trading-dashboard` has been configured with ignored-build command `exit 0` and preview deployments disabled. This is a guard against accidental deployments while dashboard work is inactive. Existing deployments were only inspected; no new deployment was created.
 >
@@ -516,3 +516,12 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - محدودیت عملیاتی: این تغییر هیچ Direction Model فعال، provider هزینه یا منبع نقدشوندگی جدیدی فعال نکرده است. بدون شواهد واقعی از این منابع، پل fail-closed باقی می‌ماند. Paper readiness و live readiness تأیید نشده‌اند.
 - PR CI run 1289، post-merge CI run 1290 و مستندات CI run 1291 در هر سه گروه checks، integration و dashboard موفق شدند.
 - هیچ داده‌ای دریافت نشد؛ migration دیتابیس اجرا نشد؛ بک‌تست یا آموزش مدل انجام نشد؛ هیچ سفارش واقعی یا deployment ایجاد نشد.
+
+
+## PR #152 — approved Family-to-Regime policy and risk-gate diagnostics
+
+- Applies the exact user-approved matrix from `دستور اصلاح شش ایراد مانع آزمون با داده.md` to Risk Kernel defaults; `crisis_shock` remains empty.
+- Removes implicit family fallback from the backtest Risk Adapter. Backtest, optimizer and walk-forward paths require the canonical family identity; research passes it through to Walk-Forward, while sensitivity preserves it during parameter perturbation.
+- Adds `risk_gate` diagnostics to single-symbol and portfolio backtest results: generated/evaluated signals, approved/resized/rejected counts and rejection counts by R-code.
+- Adds `create_family_regime_policy_version`, which creates a new append-only policy version using the supplied approver. It is an explicit operator function and was not executed; no database was changed.
+- Only existing test fixtures/call sites were adjusted to supply the required family. No new tests were authored. Backtest/research execution remains deferred.

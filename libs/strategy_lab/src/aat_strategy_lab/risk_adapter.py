@@ -16,7 +16,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from aat_core.config.constants import Mode, OrderSide
 from aat_core.contracts.risk import TradeIntent
 from aat_risk.context import InstrumentInfo, OpenPosition, RiskContext
-from aat_risk.policy import DEFAULT_ALLOWED_FAMILIES_BY_REGIME, RiskPolicy
+from aat_risk.policy import RiskPolicy
 from aat_risk.rules import Evaluation, evaluate_rules
 
 from aat_strategy_lab.costs import CostModel
@@ -36,7 +36,7 @@ def evaluate_backtest_entry(
     signal: dict[str, Any],
     signal_bar_ts: datetime,
     timeframe_seconds: int,
-    family: str | None,
+    family: str,
     regime: str,
     equity: float,
     start_equity: float,
@@ -53,16 +53,12 @@ def evaluate_backtest_entry(
     instrument_spec: InstrumentMarketSpec | None = None,
 ) -> Evaluation:
     """Run the same R001-R020 policy pipeline used by the execution risk service."""
-    selected_family = family or str(params.get("strategy_family", "mean_reversion"))
+    if not isinstance(family, str) or not family.strip():
+        raise ValueError("strategy_family is required for backtest risk evaluation")
+    selected_family = family.strip()
     policy_params = dict(params)
+    policy_params.pop("allowed_families_by_regime", None)
     policy_params["allowed_instruments"] = list(params.get("allowed_instruments", allowed_symbols))
-    if family is None and "strategy_family" not in params:
-        # Low-level engine callers may omit strategy metadata. Keep their tests
-        # usable, while research runs always pass the generated strategy family.
-        policy_params["allowed_families_by_regime"] = {
-            key: list(dict.fromkeys((*values, selected_family)))
-            for key, values in DEFAULT_ALLOWED_FAMILIES_BY_REGIME.items()
-        }
     if "risk_per_trade_pct" not in policy_params:
         policy_params["risk_per_trade_pct"] = float(policy_params.get("risk_per_trade", 0.01)) * 100.0
 
@@ -177,3 +173,46 @@ def evaluate_backtest_entry(
         fx_rate_quote_to_base=Decimal(str(fx_rate)),
     )
     return evaluate_rules(intent, policy, context)
+
+
+def new_risk_gate_stats() -> dict[str, Any]:
+    """Create deterministic counters for evaluated backtest signals and Risk Kernel vetoes."""
+    return {
+        "signals_generated": 0,
+        "signals_evaluated": 0,
+        "approved": 0,
+        "resized": 0,
+        "rejected": 0,
+        "rejections_by_rule": {},
+    }
+
+
+def record_risk_gate_evaluation(stats: dict[str, Any], evaluation: Evaluation) -> None:
+    """Record each evaluated candidate and count actual rejected rules without hiding vetoes."""
+    stats["signals_evaluated"] += 1
+    rejected_codes = sorted({str(check.code) for check in evaluation.checks if str(check.result) == "reject"})
+    if rejected_codes:
+        stats["rejected"] += 1
+        counts = stats["rejections_by_rule"]
+        for code in rejected_codes:
+            counts[code] = int(counts.get(code, 0)) + 1
+        return
+    if evaluation.approved_quantity is not None:
+        if any(str(check.result) == "resize" for check in evaluation.checks):
+            stats["resized"] += 1
+        else:
+            stats["approved"] += 1
+        return
+    stats["rejected"] += 1
+    counts = stats["rejections_by_rule"]
+    for code in sorted(set(evaluation.reason_codes or ["UNSPECIFIED"])):
+        counts[code] = int(counts.get(code, 0)) + 1
+
+
+def merge_risk_gate_stats(target: dict[str, Any], source: dict[str, Any]) -> None:
+    """Aggregate per-symbol risk-gate counters into the run-level report."""
+    for key in ("signals_generated", "signals_evaluated", "approved", "resized", "rejected"):
+        target[key] = int(target.get(key, 0)) + int(source.get(key, 0))
+    counts = target["rejections_by_rule"]
+    for code, count in source.get("rejections_by_rule", {}).items():
+        counts[code] = int(counts.get(code, 0)) + int(count)
