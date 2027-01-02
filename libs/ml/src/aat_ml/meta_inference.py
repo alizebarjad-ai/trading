@@ -91,11 +91,20 @@ def persist_meta_inference_log(
     )
     if not feature_names or len(feature_names) != len(set(feature_names)):
         raise ValueError("MetaLearner feature contract is empty or contains duplicate names")
-    feature_vector = feature.to_vector(feature_names)
     schema_sha256 = hashlib.sha256(_canonical_json(feature_names).encode("utf-8")).hexdigest()
-    vector_sha256 = hashlib.sha256(_canonical_json(feature_vector).encode("utf-8")).hexdigest()
+    try:
+        feature_vector = feature.to_vector(feature_names)
+        vector_sha256 = hashlib.sha256(_canonical_json(feature_vector).encode("utf-8")).hexdigest()
+    except ValueError:
+        if status != "failed":
+            raise
+        vector_sha256 = None
+    inference_key = hashlib.sha256(
+        _canonical_json({"row_id": row_uuid, "model_ref": model_ref, "status": status}).encode("utf-8")
+    ).hexdigest()
     record = {
         "row_id": row_uuid,
+        "inference_key": inference_key,
         "graph_run_id": graph_uuid,
         "status": status,
         "model_id": model_uuid,
@@ -115,13 +124,13 @@ def persist_meta_inference_log(
                 INSERT INTO ml.meta_inference_logs (
                   inference_id, row_id, graph_run_id, status, model_id, model_ref,
                   feature_schema_sha256, feature_row_sha256, feature_vector_sha256,
-                  output, reason_code, log_sha256
+                  output, reason_code, inference_key, log_sha256
                 ) VALUES (
                   :inference_id, :row_id, :graph_run_id, :status, :model_id, :model_ref,
                   :schema_sha256, :feature_sha256, :vector_sha256,
-                  CAST(:output AS jsonb), :reason_code, :log_sha256
+                  CAST(:output AS jsonb), :reason_code, :inference_key, :log_sha256
                 )
-                ON CONFLICT (row_id) DO NOTHING
+                ON CONFLICT (row_id, inference_key) DO NOTHING
                 RETURNING inference_id
                 """
             ),
@@ -137,6 +146,7 @@ def persist_meta_inference_log(
                 "vector_sha256": vector_sha256,
                 "output": json.dumps(output) if output is not None else None,
                 "reason_code": record["reason_code"],
+                "inference_key": inference_key,
                 "log_sha256": digest,
             },
         ).scalar_one_or_none()
@@ -144,8 +154,11 @@ def persist_meta_inference_log(
             return str(inserted)
         existing = (
             conn.execute(
-                text("SELECT inference_id, log_sha256 FROM ml.meta_inference_logs WHERE row_id = :row_id"),
-                {"row_id": row_uuid},
+                text(
+                    "SELECT inference_id, log_sha256 FROM ml.meta_inference_logs "
+                    "WHERE row_id = :row_id AND inference_key = :inference_key"
+                ),
+                {"row_id": row_uuid, "inference_key": inference_key},
             )
             .mappings()
             .one()
