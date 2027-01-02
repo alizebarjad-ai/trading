@@ -213,3 +213,27 @@ PR #38 and PR #40 were merged by another process after the pause request. Those 
 - Migration 0034 is present in the repository but was not applied to a user database. Runtime result persistence requires the authorized schema migration before use in an environment still at revision 0033.
 - CI used isolated PostgreSQL fixtures. No user database was read or modified for this change.
 - No new market data was downloaded, no backtest or model-training job was run, no Vercel deployment occurred, and no broker action was taken.
+
+
+## Follow-up audit — Runtime-to-Signal Decision Pipeline — 2027-01-02
+
+**Repository/ref inspected:** `alizebarjad-ai/trading` / `main`  
+**Merged PR:** #146 — Connect point-in-time Strategy Runtime to the guarded decision pipeline  
+**Main commit:** `92bf221c6e57752aad193a514782b3ab14a4ac6d`  
+**PR CI:** run 1289; checks, integration and dashboard succeeded.
+
+### Verified implementation
+
+- Added `runtime_signal_pipeline.process_runtime_batch` as the fail-closed bridge from StrategyRuntimeBatch/StrategyRuntimeCandidate to the existing StrategySignal pipeline.
+- Candidate identity must match the runtime batch across instrument ID, symbol, Venue, asset class, timeframe, as_of, data_ts and snapshot hash.
+- The bridge requires an active Direction Model, accepted calibration, exact model snapshot/time lineage, a finite direction probability, verified and fresh cost/liquidity evidence, explicit valuation currency, positive net expected value and an expiry-policy reference.
+- Net expected value is computed from explicit same-currency payoff, loss and transaction-cost inputs. Confidence remains a separate aggregation field; it is not substituted for probability.
+- Four evidence-related runtime blockers can be cleared only by matching evidence. The `backtest_validation_deferred` blocker is deliberately retained.
+- Aggregation rejects inconsistent model, calibration or economic evidence. SignalCoordinator metadata and audit provenance retain model, calibration, valuation, cost, liquidity and expiry references/timestamps.
+- Added an end-to-end synthetic test from Runtime bridge through aggregation and the real SignalCoordinator/Risk Kernel to the in-memory PaperBrokerAdapter. The test removes the deferred blocker only from its synthetic fixture; production candidates remain blocked.
+
+### Limits and safety boundary
+
+- No live or active Direction Model was provisioned, trained or activated. No cost or liquidity provider was connected. The bridge is implemented but cannot pass without real upstream evidence.
+- Current runtime candidates still carry `backtest_validation_deferred`; no candidate can be handed to the coordinator in production before the separately deferred backtest gate.
+- No Paper readiness or live readiness is claimed. No user DB migration, market-data download, backtest, model-training job, real broker order or deployment was performed.

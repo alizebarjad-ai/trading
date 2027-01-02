@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `b8bb49955c327b99379571a78500bd09b846261d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `92bf221c6e57752aad193a514782b3ab14a4ac6d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -285,3 +285,15 @@ model was trained or activated, and no backtest or deployment was run.
 | Candidate evidence and abstention | StrategyRuntimeCandidate, StrategyRuntimeBatch | INTEGRATED | Deterministic identity, parameters, source/ingest refs, timestamps and snapshot hash. Probability, net EV and expiry remain null; all candidates are explicitly non-executable. |
 | Runtime persistence | intel.strategy_runtime_runs, migration 0034_strategy_runtime_runs | INTEGRATED, CI VERIFIED | Insert-only/idempotent result keyed to graph run; additive migration is committed but not applied to any user database. |
 | Signal Pipeline handoff | Separate StrategySignal / economics / model gates | BLOCKED BY DESIGN | No calibrated probability, net expected value, verified cost/liquidity or expiry policy is inferred; candidates are not forwarded as executable signals. |
+
+
+## Runtime-to-Signal Decision Pipeline — PR #146
+
+| Capability | Main-branch code target | Status | Boundary / remaining evidence |
+|---|---|---|---|
+| Runtime candidate bridge | `aat_strategy_lab.runtime_signal_pipeline.process_runtime_batch` | INTEGRATED, FAIL-CLOSED | Exact candidate/batch identity, Venue, instrument, timeframe, `as_of` and snapshot hash are checked before StrategySignal creation. |
+| Direction Model evidence | `RuntimeDecisionEvidence`, `strategy_signal_adapter.py` | CONTRACT INTEGRATED | Requires active model, accepted calibration, model ref/version and direction probability. Probability is carried separately from confidence. No active model was provisioned or activated by this change. |
+| Economic and liquidity gate | `RuntimeDecisionEvidence`, `runtime_signal_pipeline.py` | INTEGRATED, FAIL-CLOSED | Requires positive net EV in one explicit valuation currency, verified cost and liquidity source refs, timestamps no later than decision time and a 120-second freshness bound. No proxies or synthetic defaults. |
+| Aggregator provenance | `signal_aggregator.py`, `signal_aggregator_adapter.py` | INTEGRATED | Mixed model/calibration/economic evidence is rejected; provenance and timestamps flow to coordinator/audit metadata. |
+| Risk and Paper handoff | `process_strategy_outputs`, `SignalCoordinator`, existing Risk Kernel and Paper adapter | INTEGRATED, SYNTHETIC E2E VERIFIED | Coordinator remains the only handoff, with signed RiskDecision, portfolio/account binding and idempotency. End-to-end test uses synthetic evidence and the in-memory Paper adapter only. |
+| Backtest and execution gate | Runtime candidate blocker `backtest_validation_deferred` | BLOCKED BY DESIGN | Evidence-backed blockers may be resolved, but the deferred backtest blocker is preserved. Production runtime candidates therefore cannot reach coordinator until the separately authorized backtest phase. Paper/live readiness is not certified. |

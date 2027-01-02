@@ -25,6 +25,7 @@
 ## تصمیم‌های معماری
 
 - [ADR-0009 — Online Strategy Runtime](adr/0009-online-strategy-runtime.md)
+- [ADR-0010 — Runtime-to-Signal Decision Pipeline](adr/0010-runtime-signal-decision-pipeline.md)
 
 ## ممیزی معماری و وضعیت واقعی
 

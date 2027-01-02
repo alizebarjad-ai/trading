@@ -493,3 +493,18 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - دامنهٔ پشتیبانی runtime: Forex، Gold و Crypto. Equity خارج از دامنهٔ جاری است.
 - CI روی PR #145 (run 1270) و پس از ادغام روی main (run 1271) در هر سه گروه checks، integration و dashboard موفق شد.
 - migration 0034_strategy_runtime_runs فقط به مخزن افزوده شده و روی دیتابیس کاربر اجرا نشده است؛ ذخیره‌سازی این قابلیت در محیطی که هنوز به revision 0034 مهاجرت نکرده، تا اجرای مجاز migration فعال نخواهد شد. هیچ دادهٔ جدیدی دریافت نشده و هیچ بک‌تست، training، سفارش یا deployment انجام نشده است.
+
+
+## Decision/Risk Pipeline — اتصال Runtime به مسیر تصمیم و ریسک (PR #146)
+
+- PR #146 با commit اصلی `92bf221c6e57752aad193a514782b3ab14a4ac6d` ادغام شد.
+- پل `aat_strategy_lab.runtime_signal_pipeline.process_runtime_batch` خروجی واقعی Strategy Runtime را با هویت دقیق ابزار، Venue، دارایی، تایم‌فریم، زمان تصمیم و snapshot hash به قرارداد Signal Pipeline متصل می‌کند.
+- عبور از پل مستلزم شواهد مستقل و هم‌زمان است: Direction Model فعال، کالیبراسیون پذیرفته‌شده، model ref/version، احتمال جهت‌دار مستقل از confidence، انطباق دقیق snapshot و زمان، هزینهٔ معامله و نقدشوندگی تأییدشده با منبع و زمان مشاهده، ارز ارزش‌گذاری، محاسبهٔ net EV مثبت و سیاست انقضای صریح.
+- محاسبهٔ net EV فقط با ورودی‌های هم‌ارز انجام می‌شود: `p × gross_payoff − (1 − p) × expected_loss − transaction_cost`. هیچ احتمال یا هزینه‌ای از روی confidence یا حدس ساخته نمی‌شود.
+- Aggregator شواهد مدل/کالیبراسیون/اقتصاد ناسازگار را رد می‌کند. model provenance، calibration، cost/liquidity refs و timestampها تا SignalCoordinator و audit payload حفظ می‌شوند.
+- SignalCoordinator همچنان تنها مسیر عبور به Risk Kernel و Paper است؛ تصمیم ریسک امضاشده، binding دقیق portfolio/account، expiry و idempotency موجود حفظ شده‌اند. هیچ مسیر مستقیمی از Strategy Runtime به Execution اضافه نشده است.
+- چهار blocker قابل‌رفع فقط پس از دریافت شواهد معتبر کنار گذاشته می‌شوند. blocker مستقل `backtest_validation_deferred` عمداً باقی می‌ماند؛ بنابراین candidateهای فعلی Runtime هنوز به coordinator نمی‌رسند.
+- تست انتها‌به‌انتها با fixture مصنوعی، مسیر Runtime → Aggregator → SignalCoordinator → Risk Kernel → PaperBrokerAdapter را بررسی می‌کند. در آن تست، blocker بک‌تست فقط روی fixture حذف شده و این کار در مسیر تولید مجاز نیست.
+- محدودیت عملیاتی: این تغییر هیچ Direction Model فعال، provider هزینه یا منبع نقدشوندگی جدیدی فعال نکرده است. بدون شواهد واقعی از این منابع، پل fail-closed باقی می‌ماند. Paper readiness و live readiness تأیید نشده‌اند.
+- PR CI run 1289 در هر سه گروه checks، integration و dashboard موفق شد. CI پس از merge و CI این به‌روزرسانی مستندات جداگانه در حال اعتبارسنجی هستند.
+- هیچ داده‌ای دریافت نشد؛ migration دیتابیس اجرا نشد؛ بک‌تست یا آموزش مدل انجام نشد؛ هیچ سفارش واقعی یا deployment ایجاد نشد.
