@@ -304,7 +304,7 @@ def _run_symbol(
                 },
                 signal_bar_ts=signal_ts,
                 timeframe_seconds=timeframe_seconds,
-                family=params.get("strategy_family"),
+                family=str(params["strategy_family"]),
                 regime=classify_regime(closes, max(0, i - 1)),
                 equity=equity,
                 start_equity=daily_start_equity.get(d, equity),

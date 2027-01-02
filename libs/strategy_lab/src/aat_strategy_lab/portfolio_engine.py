@@ -362,7 +362,7 @@ def run_portfolio_backtest(
                 },
                 signal_bar_ts=signal_ts,
                 timeframe_seconds=timeframe_seconds,
-                family=params.get("strategy_family"),
+                family=strategy_family,
                 regime=classify_regime(state["closes"], max(0, state["index"] - 1)),
                 equity=account_equity,
                 start_equity=day_start,
