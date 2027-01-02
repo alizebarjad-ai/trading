@@ -36,7 +36,7 @@ def test_volatility_stress_scales_log_returns_and_preserves_ohlc_invariants() ->
     stressed = scale_volatility({"TEST": bars}, factor=2.0)["TEST"]
 
     original_log_return = math.log(float(bars[1].close) / float(bars[0].close))
-    stressed_log_return = __import__("math").log(float(stressed[1].close) / float(stressed[0].close))
+    stressed_log_return = math.log(float(stressed[1].close) / float(stressed[0].close))
     assert stressed_log_return == pytest.approx(original_log_return * 2.0)
     for bar in stressed:
         assert bar.low > 0
@@ -93,6 +93,12 @@ def test_session_context_is_resolved_only_at_exact_as_of_and_rejects_future_data
     ts = datetime(2026, 1, 1, 12, tzinfo=UTC)
     valid = {"as_of": ts, "last_bar_at": ts - timedelta(hours=1), "active_sessions": ["london"]}
     assert _session_context_for_bar({"TEST": {ts: valid}}, "TEST", ts) == valid
+    serialized = {
+        "as_of": ts.isoformat(),
+        "last_bar_at": (ts - timedelta(hours=1)).isoformat(),
+        "active_sessions": ["london"],
+    }
+    assert _session_context_for_bar({"TEST": {ts.isoformat(): serialized}}, "TEST", ts) == serialized
     assert _session_context_for_bar({"TEST": {}}, "TEST", ts) is None
 
     future = {**valid, "last_bar_at": ts + timedelta(seconds=1)}
