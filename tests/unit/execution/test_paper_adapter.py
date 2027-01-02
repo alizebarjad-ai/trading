@@ -140,8 +140,6 @@ def test_invalid_quantity_rejected() -> None:
     ack = adapter.submit(_request(quantity=Decimal("0")), now=NOW)
     assert ack.state == "REJECTED"
 
-
-
 def test_paper_fee_uses_contract_notional_and_quote_currency() -> None:
     adapter = PaperBrokerAdapter(fee_bps=Decimal("10"))
     ack = adapter.submit(
