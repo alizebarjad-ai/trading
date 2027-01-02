@@ -210,7 +210,34 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         pass_check("R018", exit_spread_inputs, "R018_EXIT_BYPASS")
 
         qty = intent.requested_quantity
-        if qty is None:
+        if intent.intent_type is IntentType.FLATTEN:
+            matching = [
+                p for p in ctx.open_positions
+                if p.position_id == intent.position_id
+                and p.instrument_id == intent.instrument_id
+                and p.strategy_id == intent.strategy_id
+            ]
+            if len(matching) != 1:
+                return reject(
+                    "R013",
+                    {"position_id": str(intent.position_id), "matches": len(matching)},
+                    "R013_FLATTEN_POSITION_NOT_FOUND_OR_AMBIGUOUS",
+                )
+            position = matching[0]
+            expected_side = OrderSide.SELL if position.side == "long" else OrderSide.BUY
+            if intent.side is not expected_side:
+                return reject(
+                    "R013",
+                    {"position_id": str(intent.position_id), "position_side": position.side, "intent_side": intent.side.value},
+                    "R013_FLATTEN_SIDE_MISMATCH",
+                )
+            if qty is None or qty <= ZERO or qty > position.quantity:
+                return reject(
+                    "R013",
+                    {"requested_quantity": str(qty), "open_quantity": str(position.quantity)},
+                    "R013_FLATTEN_QUANTITY_EXCEEDS_POSITION",
+                )
+        elif qty is None:
             matching = [p for p in ctx.open_positions if p.strategy_id == intent.strategy_id]
             if len(matching) == 1:
                 qty = matching[0].quantity
