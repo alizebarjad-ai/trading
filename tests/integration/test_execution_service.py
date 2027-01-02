@@ -630,6 +630,9 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     positions = _positions(engine, ids)
     position_id = str(positions[0]["position_id"])
 
+    unsigned = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    assert unsigned.status_code == 422
+
     flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
     flat = client.post(
         f"/internal/execution/positions/{position_id}/flatten",
