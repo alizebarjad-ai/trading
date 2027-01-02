@@ -97,7 +97,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0036_execution_decision_position"
+    assert rev == "0037_meta_inference_logs"
     assert {
         "market_data.derivatives_observations",
         "market_data.order_book_snapshots",
@@ -141,6 +141,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "ml.meta_training_labels",
         "ml.oof_predictions",
         "ml.oof_prediction_batches",
+        "ml.meta_inference_logs",
         "strategy.strategies",
         "strategy.strategy_versions",
         "strategy.backtest_runs",
@@ -280,7 +281,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0036_execution_decision_position"
+    assert body["database"]["schema_revision"] == "0037_meta_inference_logs"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 
