@@ -1086,7 +1086,11 @@ def attribute_closed_position(
             )
             comparisons = (
                 existing["status"] == status,
-                str(existing["meta_training_row_id"]) if existing["meta_training_row_id"] else None
+                (
+                    str(existing["meta_training_row_id"])
+                    if existing["meta_training_row_id"]
+                    else None
+                )
                 == params["meta_training_row_id"],
                 existing["fees"] == (Decimal(params["fees"]) if params["fees"] is not None else None),
                 existing["financing"]
