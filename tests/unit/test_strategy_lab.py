@@ -72,6 +72,7 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
         spec.template,
         {"lookback": 15, "ema_exit": 15, "risk_per_trade": 0.01, "max_bars": 20},
     )
+    params["strategy_family"] = spec.family
     return generate_strategy_code(spec), params, spec.template
 
 
@@ -995,7 +996,9 @@ def test_optimizer_and_walk_forward_respect_bounds() -> None:
     opt = optimize_params(
         {"AAA": bars}, source, template, cost, n_trials=4, seed=7, strategy_family="breakout"
     )
-    validated = validate_params(template, opt.best_params)
+    validated = validate_params(
+        template, {key: value for key, value in opt.best_params.items() if key != "strategy_family"}
+    )
     assert {key: value for key, value in opt.best_params.items() if key != "strategy_family"} == validated
     assert opt.best_params["strategy_family"] == "breakout"
     assert opt.n_trials == 4
