@@ -314,7 +314,7 @@ model was trained or activated, and no backtest or deployment was run.
 
 ### Pre-backtest blockers (do not mark G0–G10 complete)
 
-- Exact Family-to-Regime eligibility table from the user's Artifact is unavailable; no inferred replacement is permitted.
+- Exact Family-to-Regime table recovered from the user's saved correction Artifact: `adx_trend` → bull/bear/trend_transition; `price_action` and `price_action_structure` → bull/bear/sideways/trend_transition; `asia_range_breakout` → sideways/low_volatility/trend_transition; `session_adr` → bull/bear/sideways; `london_momentum` and `new_york_continuation` → bull/bear/trend_transition; `session_reversal` → sideways/low_volatility; `crisis_shock` remains empty. Risk Kernel implementation and versioned persisted-policy rollout remain pending.
 - G10 local read-only inventory (Forexer/Bybit files and local PostgreSQL) is not verified in this repository-only session.
 - Commission, swap/financing and historical cost provenance remain unverified where source evidence is absent.
 - Licensed provider credentials, entitlement, account-approved queries and actual/consensus event coverage remain unverified; adapters and fixtures do not prove live connectivity.
