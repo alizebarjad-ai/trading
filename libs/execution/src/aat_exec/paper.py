@@ -284,30 +284,36 @@ class PaperBrokerAdapter:
         return tuple(out)
 
     def positions(self, account_ref: str) -> tuple[VenuePositionView, ...]:
-        net: dict[tuple[str, str], Decimal] = {}
-        notional: dict[tuple[str, str], Decimal] = {}
+        net: dict[str, Decimal] = {}
+        average_entry: dict[str, Decimal] = {}
         for fill in self._fills:
             if fill.account_ref != account_ref:
                 continue
-            key = (fill.account_ref, fill.symbol)
-            signed = fill.quantity if fill.side == "buy" else -fill.quantity
-            net[key] = net.get(key, Decimal("0")) + signed
-            notional[key] = notional.get(key, Decimal("0")) + fill.price * fill.quantity
+            current = net.get(fill.symbol, Decimal("0"))
+            signed_fill = fill.quantity if fill.side == "buy" else -fill.quantity
+            updated = current + signed_fill
+            if current == 0 or (current > 0) == (signed_fill > 0):
+                current_notional = abs(current) * average_entry.get(fill.symbol, Decimal("0"))
+                average_entry[fill.symbol] = (current_notional + fill.quantity * fill.price) / abs(updated)
+            elif updated == 0:
+                average_entry.pop(fill.symbol, None)
+            elif (updated > 0) != (current > 0):
+                # The fill closed the old net position and opened the remainder
+                # in the opposite direction at this fill's price.
+                average_entry[fill.symbol] = fill.price
+            # A partial close leaves the remaining position's entry basis unchanged.
+            net[fill.symbol] = updated
+
         out: list[VenuePositionView] = []
-        for (_acct, symbol), signed_qty in net.items():
+        for symbol, signed_qty in net.items():
             if signed_qty == 0:
                 continue
-            key = (account_ref, symbol)
-            total_qty = sum(
-                f.quantity for f in self._fills if f.account_ref == account_ref and f.symbol == symbol
-            )
-            avg = (notional[key] / total_qty).quantize(Decimal("0.00000001"))
             out.append(
                 VenuePositionView(
                     symbol=symbol,
                     side="long" if signed_qty > 0 else "short",
                     quantity=abs(signed_qty),
-                    avg_entry_price=avg,
+                    avg_entry_price=average_entry[symbol].quantize(Decimal("0.00000001")),
                 )
             )
         return tuple(out)

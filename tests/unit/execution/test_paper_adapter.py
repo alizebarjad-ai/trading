@@ -99,7 +99,28 @@ def test_round_trip_closes_net_position() -> None:
     adapter = PaperBrokerAdapter()
     adapter.submit(_request(client_order_id="o-1", side="buy"), now=NOW)
     adapter.submit(
-        _request(client_order_id="o-2", side="sell", reduce_only=True, reference_price=Decimal("155")),
+        _request(
+            client_order_id="o-2",
+            side="sell",
+            quantity=Decimal("4"),
+            reduce_only=True,
+            reference_price=Decimal("155"),
+        ),
+        now=NOW,
+    )
+    partial = adapter.positions("acct-1")
+    assert len(partial) == 1
+    assert partial[0].quantity == Decimal("6")
+    assert partial[0].avg_entry_price == Decimal("150.00000000")
+
+    adapter.submit(
+        _request(
+            client_order_id="o-3",
+            side="sell",
+            quantity=Decimal("6"),
+            reduce_only=True,
+            reference_price=Decimal("155"),
+        ),
         now=NOW,
     )
     assert adapter.positions("acct-1") == ()
