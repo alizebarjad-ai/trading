@@ -35,9 +35,16 @@ def run_portfolio_backtest(
     max_dd_halt: float,
     fx_rate: float | dict[str, float] | None,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
 ) -> BacktestResult:
     # Import at call time: engine.py delegates here only for multi-symbol runs.
-    from aat_strategy_lab.engine import _Position, _validate_signal, classify_regime
+    from aat_strategy_lab.engine import (
+        _Position,
+        _session_context_for_bar,
+        _validate_protective_prices,
+        _validate_signal,
+        classify_regime,
+    )
 
     symbols = sorted(symbol for symbol, rows in bars_by_symbol.items() if rows)
     if len(symbols) < 2:
@@ -291,11 +298,26 @@ def run_portfolio_backtest(
                 if state["index"] > 0
                 else 1
             )
+            stop = (
+                entry_price - signal["stop_distance"]
+                if signal["direction"] == "long"
+                else entry_price + signal["stop_distance"]
+            )
+            tp_distance = signal["take_profit_distance"]
+            tp = None
+            if tp_distance is not None:
+                tp = (
+                    entry_price + tp_distance
+                    if signal["direction"] == "long"
+                    else entry_price - tp_distance
+                )
+            _validate_protective_prices(signal["direction"], entry_price, stop, tp)
             stop_for_risk = (
                 entry_price - (signal["stop_distance"] + entry_price * cost_rate * 2.0)
                 if signal["direction"] == "long"
                 else entry_price + (signal["stop_distance"] + entry_price * cost_rate * 2.0)
             )
+            _validate_protective_prices(signal["direction"], entry_price, stop_for_risk, tp)
             open_positions = []
             for open_symbol, open_state in runtime.items():
                 open_position = open_state["position"]
@@ -368,19 +390,6 @@ def run_portfolio_backtest(
             if min_volume > 0 and 0 < qty < min_volume:
                 qty = 0.0
             if qty > 0:
-                stop = (
-                    entry_price - signal["stop_distance"]
-                    if signal["direction"] == "long"
-                    else entry_price + signal["stop_distance"]
-                )
-                tp_distance = signal["take_profit_distance"]
-                tp = None
-                if tp_distance is not None:
-                    tp = (
-                        entry_price + tp_distance
-                        if signal["direction"] == "long"
-                        else entry_price - tp_distance
-                    )
                 risk_value = qty * signal["stop_distance"] * contract_size * rate
                 state["position"] = _Position(
                     side=signal["direction"],
@@ -450,6 +459,7 @@ def run_portfolio_backtest(
                 "bars_held": (
                     state["index"] - state["position"].entry_index if state["position"] is not None else 0
                 ),
+                "session_context": _session_context_for_bar(session_context_by_symbol, symbol, bar.ts),
             }
             raw_signal = state["strategy"].on_bar(context)
             if raw_signal is not None and state["position"] is None and not halted:
