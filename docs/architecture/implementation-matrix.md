@@ -390,3 +390,35 @@ This section supersedes stale status/gap statements in earlier dated snapshots a
 5. After all non-backtest work is complete, remind the user to resume backtest-engine correction and validation. Until explicit resumption, do not run backtests/research or modify the backtest engine.
 
 No new data, user database migration/write, model training, backtest, research batch, Paper activation, broker order or Vercel deployment was performed for this reconciliation.
+
+
+---
+
+# Authoritative code reconciliation — 2027-01-03
+
+**Inspected main:** `c58911227028f28c0b57d72e292208214ba3108b` (PR #162 merged).  
+**Full source-level findings:** [code-audit-2027-01-03.md](code-audit-2027-01-03.md). This section supersedes older status statements above wherever they conflict.
+
+| Capability | Current code status | Do not reopen as new work | Actual remaining boundary |
+|---|---|---|---|
+| PIT DataGateway and canonical data contracts | CODE-INTEGRATED | Rebuilding generic `as_of` / `received_at` read filters | Formal local data certification, migrations and runtime environment remain separate |
+| Bybit derivatives and taker-flow parsing/storage | CODE-INTEGRATED | Rewriting existing REST parsers, order-book snapshots or derivatives agent | Live coverage/freshness and authorized migration are unverified |
+| News provider contracts and official calendars | CODE-INTEGRATED / PARTIAL | Rebuilding LSEG/Bloomberg adapter shells or existing official calendar parsers | Entitlements, actual/consensus provider and live coverage remain open |
+| Gold ETF/supply-demand evidence contract | CODE-INTEGRATED contract only | Rebuilding the downstream release schema / Macro Agent evidence consumer | Real provider adapter and entitled data source remain open |
+| Session, ADR, Price Action and strategy runtime | CODE-INTEGRATED with coverage gaps | Rebuilding Strategy Runtime, sandbox or PIT family execution | Verify exact family/profile/context coverage; no OOS claims |
+| Runtime → Opportunity → StrategySignal → Economics → SignalCoordinator → Risk | CODE-INTEGRATED, FAIL-CLOSED | Rebuilding the already merged decision-cycle orchestration | Valid model/cost/liquidity/expiry evidence absent; backtest blocker intentionally retained |
+| OOF and MetaLearner lifecycle | CODE-INTEGRATED | Rebuilding OOF folds, purge/embargo, specialist OOF persistence, trusted evidence, Meta dataset/training/evaluation/inference plumbing | No real training, research OOF run, active calibrated model or promotion was executed |
+| Trade outcome attribution and learning feedback | CODE-INTEGRATED in PR #162 | Rebuilding position/fill attribution, fee-aware labels or drift proposal plumbing | Migration 0038 not applied; historical fee/financing completeness remains an evidence gate |
+| Risk Kernel / signed execution / reduce-only / flatten | CODE-INTEGRATED with policy/operational gaps | Rebuilding signed intent and position-scoped flatten safety | XAU-USD absent from default allowed instruments; recovery and operational Paper remain unverified |
+| Paper adapter | CODE-INTEGRATED in-memory adapter | Rebuilding deterministic Paper fill and reduce-only mechanics | Durable persistence/restart recovery and isolated environment are not certified |
+| MT5 adapter | READ-ONLY ONLY | Treating it as an order-capable broker adapter | Submit/cancel deliberately disabled; separate authorized adapter/approval would be required |
+| Backtest engine | IMPLEMENTED, VALIDATION DEFERRED | Rewriting without a demonstrated defect | Engine correction/validation and all research remain deferred by user |
+| G0–G10 | NOT FULLY CERTIFIED | Repeating code audits of capabilities marked integrated above | Complete Gate evidence, local DB revision and environment checks still required |
+
+## Explicit source-level blocker
+
+`libs/risk_kernel/src/aat_risk/policy.py::DEFAULT_ALLOWED_INSTRUMENTS` currently contains EUR-USD, GBP-USD, USD-JPY, BTC-USD and ETH-USD, but not XAU-USD. The approved product scope includes Gold. Treat this as a concrete policy coverage defect to resolve before claiming default-policy support for XAU-USD. Do not loosen risk limits or alter the approved family/regime matrix as a side effect.
+
+## Permanent anti-duplication rule
+
+Items marked CODE-INTEGRATED above are closed implementation work. Future PRs must cite this matrix and the full audit, then target only a concrete source-backed defect or a newly authorized requirement. A new audit of an integrated subsystem is not a prerequisite for every next phase. Update this reconciliation after each merged PR with the new main SHA.

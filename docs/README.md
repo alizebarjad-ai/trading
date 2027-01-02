@@ -32,6 +32,7 @@
 | سند | موضوع |
 |---|---|
 | [architecture/current-state-audit.md](architecture/current-state-audit.md) | ممیزی کد شاخه main و محدودیت‌های شواهد |
+| [architecture/code-audit-2027-01-03.md](architecture/code-audit-2027-01-03.md) | ممیزی کد پس از PR #162، قابلیت‌های تکمیل‌شده، موانع واقعی و ترتیب اقدام‌های باقی‌مانده |
 | [architecture/target-architecture.md](architecture/target-architecture.md) | معماری هدف و مرز مسئولیت لایه‌ها |
 | [architecture/implementation-matrix.md](architecture/implementation-matrix.md) | ماتریس قابلیت‌ها، وضعیت و شواهد |
 | [architecture/data-flow.md](architecture/data-flow.md) | جریان داده از ingestion تا learning loop |
