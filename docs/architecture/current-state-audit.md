@@ -304,11 +304,11 @@ This is not yet a passed G0–G10 acceptance. In particular:
 - PR #155 is merged. STATUS, implementation matrix and current-state audit now distinguish source-level implementation from local/provider/operational evidence; PR CI run 1374 passed all three groups.
 - PR #156 is merged. Paper position accounting now derives average entry from the remaining open net position, preserving basis on partial closes and using the reversal fill price when a netting fill crosses zero. The existing Paper adapter test was expanded; no new test function was added. PR CI run 1377 passed all three groups; post-merge run 1378 was in progress at the time of this documentation update.
 - PR #150 remains closed and unmerged. No replacement test suite was created.
-- Vercel deployment records for the PR #153 and #154 merge commits were empty. Both repository-level vercel.json files disable Git deployments.
+- Vercel deployment records for the PR #153–#156 merge commits were empty. Both repository-level vercel.json files disable Git deployments.
 
 ### Updated readiness assessment
 
-Source-level coding for the Family-to-Regime policy and Paper reduce-only behavior is integrated. G10 audit tooling is more complete, but G10 itself is not passed because the script has not been run against the user's local PostgreSQL database and local market-data files.
+Source-level coding for the Family-to-Regime policy, Paper reduce-only enforcement and Paper average-entry accounting is integrated. G10 audit tooling is more complete, but G10 itself is not passed because the script has not been run against the user's local PostgreSQL database and local market-data files.
 
 The following remain unverified and must not be reported as complete:
 
