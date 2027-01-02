@@ -317,6 +317,7 @@ def record_position_cost_coverage(
         or str(source_ref.get("venue", "")).lower() != str(position["venue"]).lower()
         or ref_start != coverage_start
         or ref_end != coverage_end
+        or source_ref.get("unit") != "coverage_period"
         or source_ref.get("status") != status
         or source_ref.get("component") != component
         or source_ref.get("verified") is not verified
@@ -622,6 +623,7 @@ def attribute_closed_position(
                 != coverage_record["coverage_start"]
                 or _timestamp(coverage_ref.get("coverage_end"), "coverage.coverage_end")
                 != coverage_record["coverage_end"]
+                or coverage_ref.get("unit") != "coverage_period"
                 or coverage_ref.get("status") != coverage_record["status"]
                 or coverage_ref.get("component") != component
                 or coverage_ref.get("verified") is not coverage_record["verified"]
@@ -700,12 +702,18 @@ def attribute_closed_position(
         and all(bool(row["verified"]) for row in commission_events)
         and all(str(row["currency"]).upper() == quote_ccy for row in commission_events)
     ):
+        reported_nonzero_fill_fees = any(
+            bool(row["fee_reported"]) and _decimal(row["fee"], "fill.fee") != 0
+            for row in all_fills
+        )
         if (
             commission_coverage is not None
             and commission_coverage["status"] == "not_applicable"
             and commission_events
         ):
             reasons.append("commission_events_conflict_with_not_applicable_coverage")
+        elif reported_nonzero_fill_fees and not commission_events:
+            reasons.append("commission_coverage_conflicts_with_reported_fill_fees")
         else:
             fees = (
                 sum(
