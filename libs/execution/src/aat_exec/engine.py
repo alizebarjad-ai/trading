@@ -1198,16 +1198,26 @@ class ExecutionEngine:
         actor: str = "user:operator",
         reason: str = "MANUAL_FLATTEN",
     ) -> dict[str, Any]:
-        """Close a position now with a market reduce_only order (docs/03 §4)."""
+        """Create a position-bound emergency intent and route it through signed Risk Kernel approval."""
         now = as_utc(now)
-        with self._engine.begin() as conn:
+        if self._risk_decider is None:
+            raise ExecutionError(
+                "RISK_DECIDER_UNAVAILABLE",
+                "flatten requires an available Risk Kernel decision provider",
+                status=503,
+            )
+
+        with self._engine.connect() as conn:
             pos = (
                 conn.execute(
                     text(
                         "SELECT p.position_id, p.portfolio_id, p.account_id, p.instrument_id, p.strategy_id, "
-                        "p.strategy_version, p.side, p.quantity, p.state, i.symbol "
-                        "FROM trading.positions p JOIN market_data.instruments i "
-                        "ON i.instrument_id = p.instrument_id WHERE p.position_id = :id FOR UPDATE OF p"
+                        "p.strategy_version, p.side, p.quantity, p.state, p.opened_at, p.avg_entry_price, "
+                        "i.symbol, pf.mode "
+                        "FROM trading.positions p "
+                        "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
+                        "JOIN core.portfolios pf ON pf.portfolio_id = p.portfolio_id "
+                        "WHERE p.position_id = :id"
                     ),
                     {"id": str(position_id)},
                 )
@@ -1218,12 +1228,7 @@ class ExecutionEngine:
                 raise ExecutionError("POSITION_NOT_FOUND", f"position not found: {position_id}", status=404)
             if str(pos["state"]) == PositionState.CLOSED.value:
                 raise ExecutionError("POSITION_CLOSED", "position is already closed", status=409)
-            quantity = Decimal(str(pos["quantity"]))
-            base_key = flatten_key(position_id, quantity)
-            # Older flatten rows did not persist position_id in their signal.
-            # If one is still active for this account/instrument/strategy, its
-            # relationship to this position cannot be proven safely: reconcile
-            # it before creating another reduce-only order.
+
             legacy_active = (
                 conn.execute(
                     text(
@@ -1248,35 +1253,34 @@ class ExecutionEngine:
             if legacy_active:
                 raise ExecutionError(
                     "FLATTEN_RECONCILIATION_REQUIRED",
-                    "an unbound legacy flatten order is still active for this account/instrument/strategy",
+                    "an unbound legacy flatten order is still active; reconcile it before a new flatten",
                     status=409,
                 )
-            prior_attempts = (
+
+            attempts = (
                 conn.execute(
                     text(
-                        "SELECT d.decision_id, d.idempotency_key, o.order_id, o.state, o.filled_quantity "
+                        "SELECT d.idempotency_key, "
+                        "COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, o.state "
                         "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
-                        "WHERE d.intent_type = 'flatten' AND (d.signal ->> 'position_id' = :pid "
-                        "OR d.idempotency_key = :base_key OR d.signal ->> 'base_idempotency_key' = :base_key) "
-                        "ORDER BY COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) DESC, "
-                        "d.created_at DESC, d.decision_id DESC"
+                        "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                        "ORDER BY attempt DESC, d.created_at DESC, d.decision_id DESC"
                     ),
-                    {"pid": str(position_id), "base_key": base_key},
+                    {"pid": str(position_id)},
                 )
                 .mappings()
                 .all()
             )
-            attempt = len(prior_attempts)
             active_attempts = [
                 row
-                for row in prior_attempts
-                if OrderState(str(row["state"]))
+                for row in attempts
+                if str(row["state"])
                 in {
-                    OrderState.RISK_APPROVED,
-                    OrderState.SUBMITTING,
-                    OrderState.UNKNOWN_SUBMIT,
-                    OrderState.ACKNOWLEDGED,
-                    OrderState.PARTIALLY_FILLED,
+                    "RISK_APPROVED",
+                    "SUBMITTING",
+                    "UNKNOWN_SUBMIT",
+                    "ACKNOWLEDGED",
+                    "PARTIALLY_FILLED",
                 }
             ]
             if len(active_attempts) > 1:
@@ -1286,33 +1290,20 @@ class ExecutionEngine:
                     status=409,
                 )
             if active_attempts:
-                active = active_attempts[0]
-                return {
-                    "order_id": UUID(str(active["order_id"])),
-                    "decision_id": UUID(str(active["decision_id"])),
-                    "state": OrderState(str(active["state"])),
-                    "idempotent_replay": True,
-                }
-            if prior_attempts:
-                latest = prior_attempts[0]
-                latest_state = OrderState(str(latest["state"]))
-                if latest_state not in {OrderState.REJECTED, OrderState.CANCELED}:
+                attempt = int(active_attempts[0]["attempt"])
+            elif attempts:
+                latest = attempts[0]
+                latest_state = str(latest["state"])
+                if latest_state not in {"REJECTED", "CANCELED"}:
                     raise ExecutionError(
                         "FLATTEN_RECONCILIATION_REQUIRED",
-                        f"previous flatten attempt is {latest_state.value}; reconcile before retrying",
+                        f"previous flatten attempt is {latest_state}; reconcile before retrying",
                         status=409,
                     )
-            key = flatten_key(position_id, quantity, attempt=attempt)
-            account = (
-                conn.execute(
-                    text("SELECT venue_account_ref FROM core.accounts WHERE account_id = :aid"),
-                    {"aid": str(pos["account_id"])},
-                )
-                .mappings()
-                .first()
-            )
-            if account is None:
-                raise ExecutionError("ACCOUNT_NOT_FOUND", "account for position not found", status=404)
+                attempt = int(latest["attempt"]) + 1
+            else:
+                attempt = 0
+
             bar = (
                 conn.execute(
                     text(
@@ -1324,106 +1315,44 @@ class ExecutionEngine:
                 .mappings()
                 .first()
             )
-            if bar is None:
-                raise ExecutionError(
-                    "NO_REFERENCE_PRICE", "no visible bar to price the flatten order", status=422
-                )
-            close_price = Decimal(str(bar["close"]))
+            reference_price = Decimal(str(bar["close"])) if bar is not None else Decimal(str(pos["avg_entry_price"]))
+            signal_bar_ts = bar["ts"] if bar is not None else pos["opened_at"]
+            quantity = Decimal(str(pos["quantity"]))
             side = closing_side_for_position(str(pos["side"]))
-            decision_id = uuid7(now)
-            order_id = uuid7(now)
-            conn.execute(
-                text(
-                    "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
-                    "instrument_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
-                    "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
-                    "VALUES (:did, :sid, :sv, :pid, :iid, :side, 'flatten', :bar, :key, CAST(:signal AS jsonb), "
-                    ":rid, :qty, :ref, NULL, NULL, :as_of, :created_at)"
-                ),
-                {
-                    "did": str(decision_id),
-                    "sid": str(pos["strategy_id"]),
-                    "sv": int(pos["strategy_version"]),
-                    "pid": str(pos["portfolio_id"]),
-                    "iid": str(pos["instrument_id"]),
-                    "side": side,
-                    "bar": bar["ts"],
-                    "key": key,
-                    "signal": json.dumps(
-                        {
-                            "reason": reason,
-                            "actor": actor,
-                            "position_id": str(position_id),
-                            "base_idempotency_key": base_key,
-                            "flatten_attempt": attempt,
-                        },
-                        sort_keys=True,
-                    ),
-                    "rid": str(uuid5(_NS, key)),
-                    "qty": str(quantity),
-                    "ref": str(close_price),
-                    "as_of": now,
-                    "created_at": now,
-                },
-            )
-            insert_order_row(
-                conn,
-                order_id=order_id,
-                decision_id=decision_id,
-                account_id=UUID(str(pos["account_id"])),
-                symbol=str(pos["symbol"]),
-                side=side,
-                order_type="market",
-                quantity=quantity,
-                limit_price=None,
-                stop_price=None,
-                time_in_force="GTC",
-                reduce_only=True,
-                occurred_at=now,
-            )
-            set_position_state(
-                conn,
-                position_id=position_id,
-                event=PositionEvent.EXIT_SENT,
-                occurred_at=now,
-                audit_action="position.exiting",
-                payload={"reason": reason, "actor": actor, "order_id": str(order_id)},
-            )
-            transition_order_state(
-                conn,
-                order_id=order_id,
-                expected=OrderState.RISK_APPROVED,
-                event=OrderEvent.SEND,
-                occurred_at=now,
-                audit_action="order.sent",
-                payload={"decision_id": str(decision_id), "reason": reason, "actor": actor},
-            )
-            account_ref = str(account["venue_account_ref"])
-            symbol = str(pos["symbol"])
-        request = OrderRequest(
-            client_order_id=str(order_id),
-            account_ref=account_ref,
-            symbol=symbol,
+
+        intent = TradeIntent(
+            portfolio_id=UUID(str(pos["portfolio_id"])),
+            account_id=UUID(str(pos["account_id"])),
+            mode=str(pos["mode"]),
+            strategy_id=UUID(str(pos["strategy_id"])),
+            strategy_version=int(pos["strategy_version"]),
+            instrument_id=UUID(str(pos["instrument_id"])),
             side=side,
-            order_type="market",
-            quantity=quantity,
-            time_in_force="GTC",
-            reduce_only=True,
-            reference_price=close_price,
+            intent_type=IntentType.FLATTEN,
+            signal_bar_ts=signal_bar_ts,
+            entry_ref_price=reference_price,
+            requested_quantity=quantity,
+            position_id=position_id,
+            flatten_attempt=attempt,
+            emergency_exit=True,
+            signal={"reason": reason, "actor": actor},
+            as_of=now,
         )
-        outcome = self._dispatch(order_id, request, now=now)
-        if (
-            outcome.state is OrderState.ACKNOWLEDGED
-            and outcome.ack is not None
-            and outcome.ack.fill is not None
-        ):
-            self._apply_fill(order_id, outcome.ack.fill, now=now)
-        return {
-            "order_id": order_id,
-            "decision_id": decision_id,
-            "state": self._order_state(order_id),
-            "idempotent_replay": False,
-        }
+        order = OrderSpec(order_type=OrderType.MARKET, reduce_only=True)
+        decision = self._risk_decider(intent, order, now)
+        if decision.verdict is RiskVerdict.REJECT:
+            raise ExecutionError(
+                "RISK_REJECTED",
+                f"Risk Kernel rejected flatten: {','.join(decision.reason_codes)}",
+                status=422,
+            )
+        return self.submit_order(
+            intent=intent,
+            decision=decision,
+            order=order,
+            idempotency_key=intent.idempotency_key,
+            now=now,
+        )
 
     # -------------------------------------------------------- reconciliation
 
