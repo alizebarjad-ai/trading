@@ -103,7 +103,7 @@ def _validate_persisted_label(
             instrument_id=instrument_id,
             venue=venue,
             source_data_version=record["source_data_version"],
-            known_by=record.get("created_at", as_of),
+            known_by=record.get("created_at"),
         )
         _validate_price_ref(
             refs,
@@ -113,7 +113,7 @@ def _validate_persisted_label(
             instrument_id=instrument_id,
             venue=venue,
             source_data_version=record["source_data_version"],
-            known_by=record.get("created_at", as_of),
+            known_by=record.get("created_at"),
         )
         assert outcome.cost_return is not None
         _validate_cost_ref(
@@ -123,7 +123,7 @@ def _validate_persisted_label(
             expected_value=outcome.cost_return,
             as_of=as_of,
             source_data_version=record["source_data_version"],
-            known_by=record.get("created_at", as_of),
+            known_by=record.get("created_at"),
         )
     except (MetaLabelError, AssertionError) as exc:
         raise MetaTrainingDatasetError(f"persisted outcome provenance failed validation: {exc}") from exc
