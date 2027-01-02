@@ -351,4 +351,4 @@ model was trained or activated, and no backtest or deployment was run.
 - Verify licensed news and economic-data account entitlements, provider query coverage and actual/consensus/revision availability. No live provider connection is certified.
 - Verify local Paper isolation, startup/restart/reconciliation/recovery and end-to-end operational behavior before any Paper activation. No Paper activation is authorized here.
 - The active MetaLearner/Direction model and accepted calibration are not provisioned. No training or model activation was performed.
-- No Vercel deployment was created for PR #153 or #154. Root and dashboard vercel.json both set Git deploymentEnabled=false.
+- No Vercel deployment was created for PRs #153–#156. Root and dashboard vercel.json both set Git deploymentEnabled=false.
