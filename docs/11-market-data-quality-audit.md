@@ -25,7 +25,7 @@ GROUP BY lower(i.venue), i.symbol, i.asset_class, b.timeframe, b.source
 ORDER BY lower(i.venue), i.symbol, b.timeframe, b.source;
 ```
 
-Do not compare counts across venues as if they were the same feed. In particular, keep `yahoo` and `forexer` as separate instrument histories.
+Do not compare counts across venues as if they were the same feed. In particular, keep `yahoo` and `forexer` as separate instrument histories. The deep audit also reports first/last receipt timestamps, maximum receipt delay relative to the bar timestamp, missing receipt timestamps, and receipt-before-bar-close anomalies.
 
 ## 2. Structural OHLCV checks
 
