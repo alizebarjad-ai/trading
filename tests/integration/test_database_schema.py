@@ -164,6 +164,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "ml.meta_inference_logs",
         "ml.trade_outcome_attributions",
         "ml.trade_learning_proposals",
+        "trading.position_fill_links",
         "trading.position_cost_events",
         "trading.position_cost_coverage",
         "strategy.strategies",
