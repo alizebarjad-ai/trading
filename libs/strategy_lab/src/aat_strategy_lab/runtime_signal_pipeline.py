@@ -463,7 +463,6 @@ def process_runtime_batch(
     )
 
 
-
 @dataclass(frozen=True)
 class RuntimeDecisionCycleResult:
     """One explicit, point-in-time invocation from market bars to guarded decisions."""
