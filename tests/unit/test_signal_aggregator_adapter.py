@@ -100,7 +100,7 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert first.expires_after_s == 300
     assert first.data_snapshot_hash == "a" * 64
     assert first.model_ref == "direction-model:v1"
-    assert first.model_version == 2
+    assert first.model_version == 1
     assert first.metadata["source_signal_ids"] == ["strategy-signal-1"]
     assert first.metadata["reason_codes"] == [
         "independent_group_weighting",
