@@ -267,7 +267,9 @@ def record_position_cost_event(
                 or existing["verified"] is not verified
                 or _canonical(existing["source_ref"]) != params["source_ref"]
             ):
-                raise TradeLearningError("duplicate cost source event conflicts with its immutable prior record")
+                raise TradeLearningError(
+                    "duplicate cost source event conflicts with its immutable prior record"
+                )
             event_id = existing["cost_event_id"]
         return str(event_id)
 
@@ -1094,18 +1096,15 @@ def attribute_closed_position(
             )
             comparisons = (
                 existing["status"] == status,
-                (
-                    str(existing["meta_training_row_id"])
-                    if existing["meta_training_row_id"]
-                    else None
-                )
+                (str(existing["meta_training_row_id"]) if existing["meta_training_row_id"] else None)
                 == params["meta_training_row_id"],
                 existing["fees"] == (Decimal(params["fees"]) if params["fees"] is not None else None),
                 existing["financing"]
                 == (Decimal(params["financing"]) if params["financing"] is not None else None),
                 existing["cost_return"]
                 == (Decimal(params["cost_return"]) if params["cost_return"] is not None else None),
-                existing["net_pnl"] == (Decimal(params["net_pnl"]) if params["net_pnl"] is not None else None),
+                existing["net_pnl"]
+                == (Decimal(params["net_pnl"]) if params["net_pnl"] is not None else None),
                 existing["net_return"]
                 == (Decimal(params["net_return"]) if params["net_return"] is not None else None),
                 existing["label"] == params["label"],
@@ -1113,7 +1112,9 @@ def attribute_closed_position(
                 _canonical(existing["outcome_refs"]) == params["outcome_refs"],
             )
             if not all(comparisons):
-                raise TradeLearningError("identical source evidence produced conflicting immutable attribution")
+                raise TradeLearningError(
+                    "identical source evidence produced conflicting immutable attribution"
+                )
             attribution_id = existing["attribution_id"]
     return TradeAttributionReport(
         position_id=canonical_position_id,
