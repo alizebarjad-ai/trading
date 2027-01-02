@@ -244,13 +244,31 @@ def record_position_cost_event(
             params,
         ).scalar_one_or_none()
         if event_id is None:
-            event_id = conn.execute(
-                text(
-                    "SELECT cost_event_id FROM trading.position_cost_events "
-                    "WHERE position_id = :position_id AND source = :source AND source_event_id = :source_event_id"
-                ),
-                params,
-            ).scalar_one()
+            existing = (
+                conn.execute(
+                    text(
+                        "SELECT cost_event_id, component, amount, currency, occurred_at, received_at, "
+                        "source_data_version, verified, source_ref "
+                        "FROM trading.position_cost_events "
+                        "WHERE position_id = :position_id AND source = :source AND source_event_id = :source_event_id"
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
+            )
+            if (
+                existing["component"] != component
+                or _decimal(existing["amount"], "existing.amount") != value
+                or str(existing["currency"]).upper() != currency.upper()
+                or existing["occurred_at"] != occurred_at
+                or existing["received_at"] != received_at
+                or existing["source_data_version"] != source_data_version
+                or existing["verified"] is not verified
+                or _canonical(existing["source_ref"]) != params["source_ref"]
+            ):
+                raise TradeLearningError("duplicate cost source event conflicts with its immutable prior record")
+            event_id = existing["cost_event_id"]
         return str(event_id)
 
 
