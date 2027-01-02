@@ -72,6 +72,7 @@ def breakout_source() -> tuple[str, dict[str, Any], str]:
         spec.template,
         {"lookback": 15, "ema_exit": 15, "risk_per_trade": 0.01, "max_bars": 20},
     )
+    params["strategy_family"] = spec.family
     return generate_strategy_code(spec), params, spec.template
 
 

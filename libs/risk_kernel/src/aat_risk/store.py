@@ -15,7 +15,7 @@ from aat_core.contracts.signing import canonical_json
 from sqlalchemy import Engine, text
 from sqlalchemy.engine import Connection
 
-from aat_risk.policy import RiskPolicy
+from aat_risk.policy import DEFAULT_ALLOWED_FAMILIES_BY_REGIME, RiskPolicy
 
 ALLOWED_KILL_SCOPE = frozenset({"global", "portfolio", "strategy"})
 
@@ -167,6 +167,63 @@ def create_policy(
             payload=audit_payload,
         )
     return policy_id, version
+
+
+
+def create_family_regime_policy_version(
+    engine: Engine,
+    *,
+    approved_by: str,
+    portfolio_id: UUID | None = None,
+    effective_from: datetime | None = None,
+    second_approver: str | None = None,
+) -> tuple[UUID, int]:
+    """Append a user-approved policy version with the canonical family/regime matrix.
+
+    This function is deliberately explicit and is never called automatically.
+    It clones the latest applicable policy, replaces only the family/regime
+    eligibility map, and records the supplied approver through create_policy's
+    append-only audit path.
+    """
+    if not approved_by.strip():
+        raise KillSwitchError("approved_by is required for a family/regime policy update")
+    with engine.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT params FROM core.risk_policies "
+                "WHERE portfolio_id IS NOT DISTINCT FROM :pid ORDER BY version DESC LIMIT 1"
+            ),
+            {"pid": str(portfolio_id) if portfolio_id else None},
+        ).mappings().first()
+        if row is None and portfolio_id is not None:
+            row = conn.execute(
+                text(
+                    "SELECT params FROM core.risk_policies "
+                    "WHERE portfolio_id IS NULL ORDER BY version DESC LIMIT 1"
+                )
+            ).mappings().first()
+    if row is None:
+        raise LookupError("no existing risk policy is available to version")
+    raw_params = row["params"]
+    if isinstance(raw_params, str):
+        raw_params = json.loads(raw_params)
+    params = dict(raw_params)
+    params["allowed_families_by_regime"] = {
+        regime: list(families) for regime, families in DEFAULT_ALLOWED_FAMILIES_BY_REGIME.items()
+    }
+    return create_policy(
+        engine,
+        params=params,
+        approved_by=approved_by,
+        portfolio_id=portfolio_id,
+        effective_from=effective_from,
+        second_approver=second_approver,
+        reason=(
+            "User-approved canonical Family-to-Regime eligibility matrix."
+            if second_approver is not None
+            else None
+        ),
+    )
 
 
 def list_policies(engine: Engine, portfolio_id: UUID | None = None) -> list[dict[str, Any]]:

@@ -167,7 +167,10 @@ def _run_symbol(
     fx_rate: float = 1.0,
     market_context: BacktestMarketContext | None = None,
     session_context_by_symbol: dict[str, dict[datetime | str, dict[str, Any]]] | None = None,
-) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
+) -> tuple[list[Trade], list[tuple[datetime, float]], bool, dict[str, Any]]:
+    from aat_strategy_lab.risk_adapter import new_risk_gate_stats, record_risk_gate_evaluation
+
+    risk_gate = new_risk_gate_stats()
     state: dict[str, Any] = {}
     position: _Position | None = None
     pending_entry: dict[str, Any] | None = None
@@ -317,6 +320,7 @@ def _run_symbol(
                 open_positions=[],
                 allowed_symbols=(symbol,),
             )
+            record_risk_gate_evaluation(risk_gate, evaluation)
             qty = float(evaluation.approved_quantity or 0.0)
             if evaluation.halted:
                 halted = True
@@ -396,9 +400,11 @@ def _run_symbol(
             "session_context": _session_context_for_bar(session_context_by_symbol, symbol, bar.ts),
         }
         raw_signal = strategy.on_bar(ctx)
-        if raw_signal is not None and position is None and not halted:
-            pending_entry = _validate_signal(raw_signal)
-            pending_entry["_signal_bar_ts"] = bar.ts
+        if raw_signal is not None and position is None:
+            risk_gate["signals_generated"] += 1
+            if not halted:
+                pending_entry = _validate_signal(raw_signal)
+                pending_entry["_signal_bar_ts"] = bar.ts
         if position is not None:
             raw_exit = strategy.on_position(ctx)
             if raw_exit is not None:
@@ -417,7 +423,7 @@ def _run_symbol(
         _close_position(bars[-1], len(bars) - 1, float(bars[-1].close), "end")
         if curve:
             curve[-1] = (bars[-1].ts, equity)
-    return trades, curve, halted
+    return trades, curve, halted, risk_gate
 
 
 def run_backtest(
@@ -437,6 +443,9 @@ def run_backtest(
 ) -> BacktestResult:
     if not isinstance(cost_model, CostModel):
         raise ValueError("cost_model is required for every backtest")
+    strategy_family = params.get("strategy_family")
+    if not isinstance(strategy_family, str) or not strategy_family.strip():
+        raise ValueError("strategy_family is required for every backtest")
     if not bars_by_symbol:
         raise ValueError("bars_by_symbol must not be empty")
     symbols = sorted(symbol for symbol, bars in bars_by_symbol.items() if bars)
@@ -479,6 +488,9 @@ def run_backtest(
     all_trades: list[Trade] = []
     per_symbol_curves: dict[str, list[tuple[datetime, float]]] = {}
     halted_any = False
+    from aat_strategy_lab.risk_adapter import merge_risk_gate_stats, new_risk_gate_stats
+
+    risk_gate = new_risk_gate_stats()
     all_ts: set[datetime] = set()
     for symbol in symbols:
         strategy = instantiate_strategy(strategy_code, params)
@@ -497,7 +509,7 @@ def run_backtest(
             sym_fx = float(fx_rate)
         if not math.isfinite(sym_fx) or sym_fx <= 0:
             raise ValueError(f"FX conversion rate for {symbol} must be finite and positive")
-        trades, curve, halted = _run_symbol(
+        trades, curve, halted, symbol_risk_gate = _run_symbol(
             symbol,
             bars_by_symbol[symbol],
             strategy,
@@ -512,6 +524,7 @@ def run_backtest(
             session_context_by_symbol=session_context_by_symbol,
         )
         all_trades.extend(trades)
+        merge_risk_gate_stats(risk_gate, symbol_risk_gate)
         per_symbol_curves[symbol] = curve
         halted_any = halted_any or halted
         all_ts.update(ts for ts, _ in curve)
@@ -533,6 +546,7 @@ def run_backtest(
         aggregated.append((ts, total))
     all_trades.sort(key=lambda t: (t.exit_ts, t.symbol))
     metrics = compute_metrics(aggregated, all_trades, initial_equity, asset_class=cost_model.asset_class)
+    metrics["risk_gate"] = risk_gate
     start = aggregated[0][0]
     end = aggregated[-1][0]
     if not data_version:
