@@ -225,15 +225,6 @@ def _flat(
         reason_codes=reason_codes,
         instrument_id=instrument_id,
         venue=venue,
-        direction_probability=representative.direction_probability,
-        model_ref=representative.model_ref,
-        model_version=representative.model_version,
-        calibration_ref=representative.calibration_ref,
-        valuation_currency=representative.valuation_currency,
-        economics_ref=representative.economics_ref,
-        cost_source_ref=representative.cost_source_ref,
-        liquidity_source_ref=representative.liquidity_source_ref,
-        expiry_policy_ref=representative.expiry_policy_ref,
     )
 
 
@@ -540,4 +531,13 @@ def aggregate_strategy_signals(
         reason_codes=tuple(sorted(reason_codes)),
         instrument_id=instrument_id,
         venue=venue,
+        direction_probability=representative.direction_probability,
+        model_ref=representative.model_ref,
+        model_version=representative.model_version,
+        calibration_ref=representative.calibration_ref,
+        valuation_currency=representative.valuation_currency,
+        economics_ref=representative.economics_ref,
+        cost_source_ref=representative.cost_source_ref,
+        liquidity_source_ref=representative.liquidity_source_ref,
+        expiry_policy_ref=representative.expiry_policy_ref,
     )
