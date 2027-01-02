@@ -19,6 +19,12 @@ from uuid import UUID
 
 from aat_core.config.constants import Mode
 from aat_data.canonical import Bar
+from aat_strategy_runtime.registry import StrategyMarketProfile
+from aat_strategy_runtime.runtime import (
+    StrategyRuntimeBatch,
+    StrategyRuntimeCandidate,
+    evaluate_strategy_runtime,
+)
 
 from aat_strategy_lab.opportunity_engine import (
     Opportunity,
@@ -35,12 +41,6 @@ from aat_strategy_lab.signal_pipeline import (
     process_strategy_outputs,
 )
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext
-from aat_strategy_runtime.registry import StrategyMarketProfile
-from aat_strategy_runtime.runtime import (
-    StrategyRuntimeBatch,
-    StrategyRuntimeCandidate,
-    evaluate_strategy_runtime,
-)
 
 
 @dataclass(frozen=True)
