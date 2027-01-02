@@ -306,11 +306,7 @@ def run_portfolio_backtest(
             tp_distance = signal["take_profit_distance"]
             tp = None
             if tp_distance is not None:
-                tp = (
-                    entry_price + tp_distance
-                    if signal["direction"] == "long"
-                    else entry_price - tp_distance
-                )
+                tp = entry_price + tp_distance if signal["direction"] == "long" else entry_price - tp_distance
             _validate_protective_prices(signal["direction"], entry_price, stop, tp)
             stop_for_risk = (
                 entry_price - (signal["stop_distance"] + entry_price * cost_rate * 2.0)
