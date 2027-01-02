@@ -81,6 +81,7 @@ class PaperBrokerAdapter:
         *,
         quantity: Decimal | None = None,
         exclude_client_order_id: str | None = None,
+        include_reserved: bool = True,
     ) -> str | None:
         if not request.reduce_only:
             return None
@@ -92,17 +93,18 @@ class PaperBrokerAdapter:
             return "REDUCE_ONLY_SIDE_MISMATCH"
 
         reserved = Decimal("0")
-        for client_id, order in self._orders.items():
-            if client_id == exclude_client_order_id:
-                continue
-            if (
-                order.state in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}
-                and order.request.reduce_only
-                and order.request.account_ref == request.account_ref
-                and order.request.symbol == request.symbol
-                and order.request.side == request.side
-            ):
-                reserved += order.request.quantity - order.filled_quantity
+        if include_reserved:
+            for client_id, order in self._orders.items():
+                if client_id == exclude_client_order_id:
+                    continue
+                if (
+                    order.state in {"ACKNOWLEDGED", "PARTIALLY_FILLED"}
+                    and order.request.reduce_only
+                    and order.request.account_ref == request.account_ref
+                    and order.request.symbol == request.symbol
+                    and order.request.side == request.side
+                ):
+                    reserved += order.request.quantity - order.filled_quantity
         requested = request.quantity if quantity is None else quantity
         if requested > abs(net) - reserved:
             return "REDUCE_ONLY_EXCEEDS_POSITION"
@@ -131,9 +133,6 @@ class PaperBrokerAdapter:
             return self._reject(request, "INVALID_SIDE")
         if not request.quantity.is_finite() or request.quantity <= 0:
             return self._reject(request, "INVALID_QUANTITY")
-        reduce_only_error = self._reduce_only_rejection(request)
-        if reduce_only_error is not None:
-            return self._reject(request, reduce_only_error)
         if request.order_type == "market":
             if (
                 request.reference_price is None
@@ -141,7 +140,10 @@ class PaperBrokerAdapter:
                 or request.reference_price <= 0
             ):
                 return self._reject(request, "NO_REFERENCE_PRICE")
-            return self._fill_new(request, request.reference_price)
+            reduce_only_error = self._reduce_only_rejection(request, include_reserved=False)
+            if reduce_only_error is not None:
+                return self._reject(request, reduce_only_error)
+            return self._fill_new(request, request.reference_price, include_reserved=False)
         if (
             request.order_type == "limit"
             and request.limit_price is not None
@@ -153,7 +155,13 @@ class PaperBrokerAdapter:
                 else request.reference_price >= request.limit_price
             )
             if crosses:
-                return self._fill_new(request, request.limit_price)
+                reduce_only_error = self._reduce_only_rejection(request, include_reserved=False)
+                if reduce_only_error is not None:
+                    return self._reject(request, reduce_only_error)
+                return self._fill_new(request, request.limit_price, include_reserved=False)
+        reduce_only_error = self._reduce_only_rejection(request)
+        if reduce_only_error is not None:
+            return self._reject(request, reduce_only_error)
         venue_order_id = self._next_id("ord")
         ack = VenueAck(venue_order_id=venue_order_id, state="ACKNOWLEDGED")
         self._orders[request.client_order_id] = _RestingOrder(
@@ -161,10 +169,16 @@ class PaperBrokerAdapter:
         )
         return ack
 
-    def _fill_new(self, request: OrderRequest, price: Decimal) -> VenueAck:
+    def _fill_new(
+        self,
+        request: OrderRequest,
+        price: Decimal,
+        *,
+        include_reserved: bool = True,
+    ) -> VenueAck:
         if not price.is_finite() or price <= 0:
             return self._reject(request, "INVALID_FILL_PRICE")
-        reduce_only_error = self._reduce_only_rejection(request)
+        reduce_only_error = self._reduce_only_rejection(request, include_reserved=include_reserved)
         if reduce_only_error is not None:
             return self._reject(request, reduce_only_error)
         venue_order_id = self._next_id("ord")
