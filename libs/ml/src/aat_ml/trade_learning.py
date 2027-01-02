@@ -1044,9 +1044,9 @@ def attribute_closed_position(
                   :instrument_id, :strategy_id, :strategy_version, :venue, :side, :entry_at, :exit_at,
                   :quantity, :entry_vwap, :exit_vwap, :gross_pnl, :gross_return, :fees, :financing,
                   :cost_return, :net_pnl, :net_return, :label, :status, :reason_codes,
-                  CAST(:outcome_refs AS jsonb), :source_data_version
+                  CAST(:outcome_refs AS jsonb), :source_data_version, :policy_name, :policy_version
                 )
-                ON CONFLICT (position_id, source_data_version) DO NOTHING
+                ON CONFLICT (position_id, source_data_version, policy_name, policy_version) DO NOTHING
                 RETURNING attribution_id
                 """
             ),
