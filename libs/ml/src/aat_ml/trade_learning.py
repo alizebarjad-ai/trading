@@ -70,6 +70,20 @@ def _aware(value: datetime, field: str) -> None:
         raise TradeLearningError(f"{field} must be timezone-aware")
 
 
+def _timestamp(value: Any, field: str) -> datetime:
+    if isinstance(value, datetime):
+        result = value
+    elif isinstance(value, str):
+        try:
+            result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise TradeLearningError(f"{field} must be an ISO-8601 timestamp") from exc
+    else:
+        raise TradeLearningError(f"{field} must be a datetime or ISO-8601 string")
+    _aware(result, field)
+    return result
+
+
 def _jsonable(value: Any) -> Any:
     if isinstance(value, Decimal):
         return str(value)
@@ -112,8 +126,8 @@ def _validate_source_ref(
         or source_ref["data_version"] != data_version
     ):
         raise TradeLearningError("cost source reference identity does not match the persisted event")
-    ref_observed = datetime.fromisoformat(str(source_ref["observed_at"]).replace("Z", "+00:00"))
-    ref_received = datetime.fromisoformat(str(source_ref["received_at"]).replace("Z", "+00:00"))
+    ref_observed = _timestamp(source_ref["observed_at"], "source_ref.observed_at")
+    ref_received = _timestamp(source_ref["received_at"], "source_ref.received_at")
     if ref_observed != observed_at or ref_received != received_at or ref_received < ref_observed:
         raise TradeLearningError("cost source reference timestamps do not match the persisted event")
 
@@ -149,6 +163,8 @@ def record_position_cost_event(
         raise TradeLearningError("received_at cannot precede occurred_at")
     if not all(isinstance(v, str) and v.strip() for v in (currency, source, source_event_id, source_data_version)):
         raise TradeLearningError("currency and source identity fields are required")
+    if len(source_data_version) != 64 or any(ch not in "0123456789abcdef" for ch in source_data_version):
+        raise TradeLearningError("source_data_version must be a lowercase SHA-256 digest")
     with engine.connect() as conn:
         position = conn.execute(
             text(
@@ -174,6 +190,13 @@ def record_position_cost_event(
         observed_at=occurred_at,
         received_at=received_at,
     )
+    if (
+        source_ref.get("unit") != "currency_amount"
+        or str(source_ref.get("currency", "")).upper() != currency.upper()
+        or _decimal(source_ref.get("value"), "source_ref.value") != value
+        or source_ref.get("component") != component
+    ):
+        raise TradeLearningError("cost source reference amount, currency or component does not match")
     params = {
         "position_id": canonical_position_id,
         "component": component,
@@ -255,20 +278,24 @@ def record_position_cost_coverage(
     required = ("observation_id", "data_version", "observed_at", "received_at")
     if any(not isinstance(source_ref.get(key), str) or not source_ref[key].strip() for key in required):
         raise TradeLearningError("coverage source reference is incomplete")
-    observed_at = datetime.fromisoformat(source_ref["observed_at"].replace("Z", "+00:00"))
-    received_at = datetime.fromisoformat(source_ref["received_at"].replace("Z", "+00:00"))
-    _aware(observed_at, "source_ref.observed_at")
-    _aware(received_at, "source_ref.received_at")
+    if len(source_ref["data_version"]) != 64 or any(ch not in "0123456789abcdef" for ch in source_ref["data_version"]):
+        raise TradeLearningError("coverage data_version must be a lowercase SHA-256 digest")
+    observed_at = _timestamp(source_ref["observed_at"], "source_ref.observed_at")
+    received_at = _timestamp(source_ref["received_at"], "source_ref.received_at")
+    ref_start = _timestamp(source_ref.get("coverage_start"), "source_ref.coverage_start")
+    ref_end = _timestamp(source_ref.get("coverage_end"), "source_ref.coverage_end")
     if received_at < observed_at:
         raise TradeLearningError("coverage evidence cannot be received before observation")
     if (
         source_ref.get("source") != source
         or source_ref.get("instrument_id") != str(position["instrument_id"])
         or str(source_ref.get("venue", "")).lower() != str(position["venue"]).lower()
-        or source_ref.get("coverage_start") != coverage_start.isoformat()
-        or source_ref.get("coverage_end") != coverage_end.isoformat()
+        or ref_start != coverage_start
+        or ref_end != coverage_end
+        or source_ref.get("status") != status
+        or source_ref.get("verified") is not verified
     ):
-        raise TradeLearningError("coverage reference does not match position scope or period")
+        raise TradeLearningError("coverage reference does not match position scope, period or verification status")
     digest = _sha256(
         {
             "position_id": canonical_position_id,
@@ -804,7 +831,7 @@ def evaluate_trade_learning_drift(
                 )
                 SELECT attribution_id, net_return, exit_at
                 FROM latest
-                WHERE status = 'eligible' AND exit_at <= :as_of
+                WHERE status IN ('eligible','not_linked') AND net_return IS NOT NULL AND exit_at <= :as_of
                 ORDER BY exit_at, attribution_id
                 """
             ),
