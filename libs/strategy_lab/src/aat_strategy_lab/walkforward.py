@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from aat_data.canonical import Bar
+from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
 
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.data import Dataset, slice_dataset
@@ -45,6 +46,7 @@ def run_walk_forward(
     source: str,
     template: str,
     cost_model: CostModel,
+    family: str | None = None,
     n_folds: int = 3,
     trials_per_fold: int = 6,
     seed: int = 42,
@@ -54,7 +56,17 @@ def run_walk_forward(
     max_holding_period: int = 0,
     purge_bars: int | None = None,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[Any, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
+    # Preserve the canonical family identity in every result. Older callers that
+    # only supplied a template are resolved through the one-to-one registry.
+    resolved_family = family or next(
+        (name for name, registered_template in FAMILY_TO_TEMPLATE.items() if registered_template == template),
+        template,
+    )
+    if family is not None and FAMILY_TO_TEMPLATE.get(family) != template:
+        raise ValueError(f"strategy family {family!r} does not match template {template!r}")
+
     # Purge based on max label horizon and max holding period.
     purge = max(label_horizon, max_holding_period) if purge_bars is None else purge_bars
     purge = max(1, purge)
@@ -135,7 +147,9 @@ def run_walk_forward(
             n_trials=trials_per_fold,
             seed=seed + fold,
             initial_equity=initial_equity,
+            strategy_family=resolved_family,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         # Validation: parameter selection / overfit prevention (no optimization on test).
         val_result = run_backtest(
@@ -145,6 +159,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         train_result = run_backtest(
             train.bars_by_symbol,
@@ -153,6 +168,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         # Test: independent evaluation only.
         test_result = run_backtest(
@@ -162,6 +178,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         train_ret = float(train_result.metrics["total_return"])
         val_ret = float(val_result.metrics["total_return"])
@@ -173,6 +190,8 @@ def run_walk_forward(
         oos_trades.extend(test_result.trades)
         windows.append(
             {
+                "family": resolved_family,
+                "template": template,
                 "fold": fold,
                 "train_start": train.start.isoformat()
                 if hasattr(train, "start")
@@ -222,6 +241,8 @@ def run_walk_forward(
     efficiency = avg_oos / avg_is if efficiency_valid else 0.0
     positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0
     return {
+        "family": resolved_family,
+        "template": template,
         "windows": windows,
         "avg_train_return": avg_is,
         "avg_validation_return": avg_val,

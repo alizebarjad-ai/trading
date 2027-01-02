@@ -55,6 +55,7 @@ def optimize_params(
     initial_equity: float = 10000.0,
     strategy_family: str | None = None,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[Any, dict[str, Any]]] | None = None,
 ) -> OptimizeResult:
     optuna.logging.set_verbosity(optuna.logging.WARNING)
     study = optuna.create_study(
@@ -74,6 +75,7 @@ def optimize_params(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         m = result.metrics
         sharpe = float(m.get("sharpe", 0.0))

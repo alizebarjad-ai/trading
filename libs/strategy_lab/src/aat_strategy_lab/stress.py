@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
@@ -15,25 +16,41 @@ from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) -> dict[str, list[Bar]]:
-    """Double return magnitude and range around the previous close."""
+    """Scale candle log-returns around the previous close without fabricating prices.
+
+    A linear shock can cross zero and the old implementation hid that failure by
+    clamping OHLC values, changing the candle geometry. Log-return scaling keeps
+    every transformed price positive and preserves OHLC ordering.
+    """
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError("factor must be finite and positive")
     out: dict[str, list[Bar]] = {}
     for symbol, bars in bars_by_symbol.items():
         new_bars: list[Bar] = []
         if not bars:
             out[symbol] = []
             continue
-        prev_close = float(bars[0].open)
+        reference_close = float(bars[0].open)
+        stressed_reference_close = reference_close
         for bar in bars:
             o, h, low, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
-            ref = prev_close if prev_close > 0 else o
-            new_o = ref + factor * (o - ref)
-            new_c = ref + factor * (c - ref)
-            new_h = max(new_o, new_c) + factor * max(0.0, h - max(o, c))
-            new_l = min(new_o, new_c) - factor * max(0.0, min(o, c) - low)
-            new_c = max(new_c, 1e-8)
-            new_o = max(new_o, 1e-8)
+            if min(reference_close, stressed_reference_close, o, h, low, c) <= 0 or not all(
+                math.isfinite(value) for value in (reference_close, stressed_reference_close, o, h, low, c)
+            ):
+                raise ValueError(f"volatility stress requires finite positive OHLC prices for {symbol}")
+
+            def shock(
+                price: float,
+                base: float = reference_close,
+                stressed_base: float = stressed_reference_close,
+            ) -> float:
+                return stressed_base * math.exp(factor * math.log(price / base))
+
+            new_o, new_h, new_l, new_c = (shock(value) for value in (o, h, low, c))
             new_h = max(new_h, new_o, new_c)
-            new_l = max(min(new_l, new_o, new_c), 1e-8)
+            new_l = min(new_l, new_o, new_c)
+            if not all(math.isfinite(value) and value > 0 for value in (new_o, new_h, new_l, new_c)):
+                raise ValueError(f"volatility stress produced an invalid price for {symbol}")
             new_bars.append(
                 Bar(
                     ts=bar.ts,
@@ -44,7 +61,8 @@ def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) 
                     volume=bar.volume,
                 )
             )
-            prev_close = new_c
+            reference_close = c
+            stressed_reference_close = new_c
         out[symbol] = new_bars
     return out
 
@@ -97,6 +115,7 @@ def run_stress(
     tolerance: float = 0.15,
     initial_equity: float = 10000.0,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[datetime | str, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     scenarios: dict[str, dict[str, Any]] = {}
     baseline = run_backtest(
@@ -106,6 +125,7 @@ def run_stress(
         cost_model,
         initial_equity=initial_equity,
         market_context=market_context,
+        session_context_by_symbol=session_context_by_symbol,
     )
     baseline_trades = int(baseline.metrics["num_trades"])
 
@@ -122,6 +142,7 @@ def run_stress(
             cost,
             initial_equity=initial_equity,
             market_context=market_context if context is None else context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         loss = max(0.0, -float(result.metrics["total_return"]))
         max_dd = float(result.metrics["max_drawdown"])
