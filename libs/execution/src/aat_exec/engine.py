@@ -2013,7 +2013,7 @@ class ExecutionEngine:
             positions = (
                 conn.execute(
                     text(
-                        "SELECT p.position_id, p.account_id, p.state, i.symbol, a.venue_account_ref "
+                        "SELECT p.position_id, p.account_id, p.state, p.side, p.quantity, i.symbol, a.venue_account_ref "
                         "FROM trading.positions p "
                         "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
                         "JOIN core.accounts a ON a.account_id = p.account_id "
@@ -2030,16 +2030,13 @@ class ExecutionEngine:
         flatten_failures: list[dict[str, str]] = []
         for pos in positions:
             venue_positions = self._adapter.positions(str(pos["venue_account_ref"]))
-            local_position = self._load_position_for_recovery(UUID(str(pos["position_id"])))
-            if local_position is None:
-                continue
             venue_match = next(
                 (
                     venue_position
                     for venue_position in venue_positions
                     if venue_position.symbol == str(pos["symbol"])
-                    and venue_position.side == str(local_position["side"])
-                    and abs(venue_position.quantity - Decimal(str(local_position["quantity"]))) <= _EIGHT
+                    and venue_position.side == str(pos["side"])
+                    and abs(venue_position.quantity - Decimal(str(pos["quantity"]))) <= _EIGHT
                 ),
                 None,
             )
