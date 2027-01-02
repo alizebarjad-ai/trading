@@ -8,6 +8,11 @@ SELECT
     COUNT(*) AS bars,
     MIN(b.ts) AS first_bar,
     MAX(b.ts) AS last_bar,
+    MIN(b.received_at) AS first_received_at,
+    MAX(b.received_at) AS last_received_at,
+    MAX(b.received_at - b.ts) AS maximum_receipt_delay,
+    COUNT(*) FILTER (WHERE b.received_at IS NULL) AS missing_received_at_rows,
+    COUNT(*) FILTER (WHERE b.received_at < b.ts) AS received_before_bar_close_rows,
     COUNT(DISTINCT b.ts) AS distinct_timestamps,
     COUNT(*) - COUNT(DISTINCT b.ts) AS duplicate_timestamp_rows
 FROM market_data.bars b
