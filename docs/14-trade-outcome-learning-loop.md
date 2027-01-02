@@ -42,6 +42,41 @@ report.proposal
 
 The function is an explicit operator-invoked workflow. It does not collect data, perform backtests, train a model, promote a candidate, activate Paper/Live execution or place orders. The existing `train_meta_learner_candidate` remains a separate explicit training action and always stores an inactive candidate.
 
+## Recording verified cost evidence
+
+A source adapter or an operator reconciliation can append a commission or financing event. Its source reference must bind the exact event, instrument, venue, amount, currency, component, observation time, receipt time and SHA-256 data version:
+
+```python
+record_position_cost_event(
+    engine,
+    position_id=position_id,
+    component="commission",  # or swap/funding/borrow/other
+    amount=Decimal("[reported amount]"),
+    currency="[quote currency]",
+    occurred_at=event_time,
+    received_at=receipt_time,
+    source="[broker statement or venue ledger]",
+    source_event_id="[immutable source event id]",
+    source_data_version="[64-character lowercase sha256]",
+    verified=True,
+    source_ref={
+        "source": "[same source]",
+        "observation_id": "[same immutable source event id]",
+        "instrument_id": str(instrument_id),
+        "venue": "[canonical venue]",
+        "data_version": "[same sha256]",
+        "observed_at": event_time.isoformat(),
+        "received_at": receipt_time.isoformat(),
+        "unit": "currency_amount",
+        "currency": "[quote currency]",
+        "value": "[reported amount]",
+        "component": "commission",
+    },
+)
+```
+
+The coverage record uses `unit="coverage_period"` and must independently bind `component`, `status`, `verified`, `coverage_start`, `coverage_end`, `observation_id`, `data_version`, `observed_at` and `received_at`. Only a verified `complete` or `not_applicable` record covering the entire position lifetime can establish cost completeness. Partial/unknown coverage remains non-eligible.
+
 ## Cost and data rules
 
 - Missing fill fee reports remain unknown even if the database's legacy numeric fee column contains its historical default zero. They can be reconciled only through a verified full-period commission coverage record and a sourced commission event ledger (or verified `not_applicable` evidence).
