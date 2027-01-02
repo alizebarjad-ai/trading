@@ -508,6 +508,9 @@ def attribute_closed_position(
     financing_complete = coverage_ok and all(bool(row["verified"]) for row in cost_events)
     if coverage_ok and not financing_complete:
         reasons.append("financing_cost_event_unverified")
+    if coverage_ok and coverage["status"] == "not_applicable" and cost_events:
+        financing_complete = False
+        reasons.append("financing_events_conflict_with_not_applicable_coverage")
     if financing_complete and any(str(row["currency"]).upper() != quote_ccy for row in cost_events):
         financing_complete = False
         reasons.append("financing_currency_conversion_missing")
@@ -605,6 +608,20 @@ def attribute_closed_position(
             + [row["received_at"] for row in cost_events]
             + [coverage["created_at"]]
         )
+        slippage_rows = [row for row in all_fills if row["slippage_bps"] is not None]
+        weighted_slippage = (
+            sum(
+                (
+                    _decimal(row["slippage_bps"], "fill.slippage_bps")
+                    * _decimal(row["quantity"], "fill.quantity")
+                    for row in slippage_rows
+                ),
+                Decimal("0"),
+            )
+            / sum((_decimal(row["quantity"], "fill.quantity") for row in slippage_rows), Decimal("0"))
+            if slippage_rows
+            else None
+        )
         outcome_refs = {
             "entry": entry_ref,
             "exit": exit_ref,
@@ -626,27 +643,10 @@ def attribute_closed_position(
                 "received_at": cost_received.isoformat(),
             },
             "execution_quality": {
-                "weighted_slippage_bps": str(
-                    sum(
-                        (
-                            _decimal(row["slippage_bps"], "fill.slippage_bps")
-                            * _decimal(row["quantity"], "fill.quantity")
-                            for row in all_fills
-                            if row["slippage_bps"] is not None
-                        ),
-                        Decimal("0"),
-                    )
-                    / sum(
-                        (
-                            _decimal(row["quantity"], "fill.quantity")
-                            for row in all_fills
-                            if row["slippage_bps"] is not None
-                        ),
-                        Decimal("1"),
-                    )
-                ),
+                "weighted_slippage_bps": str(weighted_slippage) if weighted_slippage is not None else None,
+                "slippage_fill_count": len(slippage_rows),
                 "fill_count": len(all_fills),
-            },
+                        },
         }
         try:
             label_id = persist_meta_training_label(
@@ -714,17 +714,17 @@ def attribute_closed_position(
         "side": str(position["side"]),
         "entry_at": entry_at,
         "exit_at": exit_at,
-        "quantity": str(entry_qty if entry_qty > 0 else exit_qty),
-        "entry_vwap": str(entry_vwap or position["avg_entry_price"]),
-        "exit_vwap": str(exit_vwap or Decimal("0.000000000001")),
-        "gross_pnl": str(gross_pnl or Decimal("0")),
+        "quantity": str(entry_qty if entry_qty > 0 else exit_qty) if (entry_qty > 0 or exit_qty > 0) else None,
+        "entry_vwap": str(entry_vwap) if entry_vwap is not None else None,
+        "exit_vwap": str(exit_vwap) if exit_vwap is not None else None,
+        "gross_pnl": str(gross_pnl) if gross_pnl is not None else None,
         "gross_return": str(gross_return) if gross_return is not None else None,
         "fees": str(fees) if fees is not None else None,
         "financing": str(financing) if financing is not None else None,
         "cost_return": str(cost_return) if cost_return is not None else None,
         "net_pnl": str(net_pnl) if net_pnl is not None else None,
         "net_return": str(net_return) if net_return is not None else None,
-        "label": int(policy.success_threshold < net_return) if net_return is not None else None,
+        "label": int(net_return > policy.success_threshold) if net_return is not None else None,
         "status": status,
         "reason_codes": reasons,
         "outcome_refs": _canonical(outcome_refs),
