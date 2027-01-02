@@ -65,7 +65,7 @@ class TradeIntent(Contract):
     def idempotency_key(self) -> str:
         from aat_core.contracts.idempotency import decision_idempotency_key
 
-        return decision_idempotency_key(
+        base_key = decision_idempotency_key(
             strategy_id=self.strategy_id,
             strategy_version=self.strategy_version,
             instrument_id=self.instrument_id,
@@ -73,6 +73,11 @@ class TradeIntent(Contract):
             side=self.side,
             intent_type=self.intent_type,
         )
+        if self.intent_type is IntentType.FLATTEN and self.position_id is not None:
+            import hashlib
+
+            return hashlib.sha256(f"{base_key}:position:{self.position_id}".encode()).hexdigest()
+        return base_key
 
 
 class OrderSpec(Contract):
