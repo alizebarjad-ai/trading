@@ -717,7 +717,7 @@ class ExecutionEngine:
                         "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
                         "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
                         "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
-                        "AND (CAST(:flatten_position_id AS uuid) IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
+                        "AND (CAST(:bound_position_id AS uuid) IS NULL OR position_id = CAST(:bound_position_id AS uuid)) "
                         "FOR UPDATE"
                     ),
                     {
@@ -725,10 +725,7 @@ class ExecutionEngine:
                         "iid": str(instrument_id),
                         "sid": str(strategy_id),
                         "sv": strategy_version,
-                        "flatten_position_id": str(row["position_id"])
-                        if str(row["intent_type"]) == IntentType.FLATTEN.value
-                        and row["position_id"] is not None
-                        else None,
+                        "bound_position_id": str(row["position_id"]) if row["position_id"] is not None else None,
                     },
                 )
                 .mappings()
@@ -767,6 +764,18 @@ class ExecutionEngine:
                             "tp": str(row["take_profit"]) if row["take_profit"] is not None else None,
                             "state": position_state.value,
                             "opened": fill_at,
+                        },
+                    )
+                    conn.execute(
+                        text(
+                            "INSERT INTO trading.position_fill_links (fill_id, position_id, decision_id, role) "
+                            "VALUES (:fill_id, :position_id, :decision_id, :role)"
+                        ),
+                        {
+                            "fill_id": str(fill_id),
+                            "position_id": str(position_id),
+                            "decision_id": str(row["decision_id"]),
+                            "role": "entry",
                         },
                     )
                     append_audit(
@@ -809,6 +818,18 @@ class ExecutionEngine:
                             "WHERE position_id = :id"
                         ),
                         {"q": str(total_qty), "avg": str(new_avg), "id": str(pos_row["position_id"])},
+                    )
+                    conn.execute(
+                        text(
+                            "INSERT INTO trading.position_fill_links (fill_id, position_id, decision_id, role) "
+                            "VALUES (:fill_id, :position_id, :decision_id, :role)"
+                        ),
+                        {
+                            "fill_id": str(fill_id),
+                            "position_id": str(pos_row["position_id"]),
+                            "decision_id": str(row["decision_id"]),
+                            "role": "entry",
+                        },
                     )
                     append_audit(
                         conn,
@@ -859,6 +880,18 @@ class ExecutionEngine:
                 remaining = pos_qty - close_qty
                 prior_realized = Decimal(str(pos_row["realized_pnl"]))
                 position_uuid = UUID(str(pos_row["position_id"]))
+                    conn.execute(
+                        text(
+                            "INSERT INTO trading.position_fill_links (fill_id, position_id, decision_id, role) "
+                            "VALUES (:fill_id, :position_id, :decision_id, :role)"
+                        ),
+                        {
+                            "fill_id": str(fill_id),
+                            "position_id": str(position_uuid),
+                            "decision_id": str(row["decision_id"]),
+                            "role": "exit",
+                        },
+                    )
                 if remaining <= 0:
                     conn.execute(
                         text(
