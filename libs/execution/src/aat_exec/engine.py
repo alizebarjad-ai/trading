@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -98,11 +99,17 @@ def client_order_key(*, reduce_only: bool, order_type: str, decision_ref: str, o
 
 class ExecutionEngine:
     def __init__(
-        self, engine: Engine, adapter: BrokerAdapter, *, kill_switch_file: str | None = None
+        self,
+        engine: Engine,
+        adapter: BrokerAdapter,
+        *,
+        kill_switch_file: str | None = None,
+        risk_decider: Callable[[TradeIntent, OrderSpec, datetime], RiskDecision] | None = None,
     ) -> None:
         self._engine = engine
         self._adapter = adapter
         self._kill_switch_file = kill_switch_file or os.environ.get("KILL_SWITCH_FILE")
+        self._risk_decider = risk_decider
 
     # ------------------------------------------------------------------ submit
 
@@ -136,7 +143,8 @@ class ExecutionEngine:
             state = (
                 str(payload.get("state", "no_new_orders")) if isinstance(payload, dict) else "no_new_orders"
             )
-            if state != "up":
+            is_entry_intent = intent.intent_type is IntentType.ENTRY
+            if state != "up" and (is_entry_intent or state not in {"no_new_orders", "up"}):
                 raise ExecutionError("KILL_SWITCH_ACTIVE", "kill switch is active", status=409)
         if not self._adapter.connected():
             raise ExecutionError("VENUE_DISCONNECTED", "venue is not connected", status=503)
