@@ -73,8 +73,8 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
         "asset_class": "forex",
         "market": "spot",
         "reference_price": Decimal("1.1050"),
-        "model_ref": "meta_learner:v1",
-        "model_version": 2,
+        "model_ref": "direction-model:v1",
+        "model_version": 1,
     }
 
     first = to_coordinator_signal(aggregate, **kwargs)
@@ -179,6 +179,15 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 independence_group="reversal",
                 allowed_regimes=("trend",),
                 data_snapshot_hash="b" * 64,
+                direction_probability=0.62,
+                model_ref="direction-model:v1",
+                model_version=1,
+                calibration_ref="calibration:v1",
+                valuation_currency="USD",
+                economics_ref="economics:fixture:v1",
+                cost_source_ref="cost:fixture:v1",
+                liquidity_source_ref="liquidity:fixture:v1",
+                expiry_policy_ref="expiry:fixture:v1",
             ),
         ],
         SignalAggregationContext(
