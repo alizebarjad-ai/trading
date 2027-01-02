@@ -48,6 +48,7 @@ def test_duplicate_client_order_id_is_idempotent() -> None:
 
 def test_stop_order_rests_then_fills_and_cancel_works() -> None:
     adapter = PaperBrokerAdapter()
+    adapter.submit(_request(client_order_id="entry-1"), now=NOW)
     stop_req = _request(
         client_order_id="stop-1",
         side="sell",
@@ -63,6 +64,7 @@ def test_stop_order_rests_then_fills_and_cancel_works() -> None:
     assert adapter.open_orders("acct-1") == ()
 
     adapter2 = PaperBrokerAdapter()
+    adapter2.submit(_request(client_order_id="entry-2"), now=NOW)
     adapter2.submit(stop_req, now=NOW)
     assert adapter2.cancel("stop-1", now=NOW) is True
     assert adapter2.cancel("stop-1", now=NOW) is False
