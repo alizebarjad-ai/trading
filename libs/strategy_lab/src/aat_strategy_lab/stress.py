@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
-import math
 from typing import Any
 
 from aat_data.canonical import Bar
