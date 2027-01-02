@@ -25,7 +25,7 @@ GROUP BY lower(i.venue), i.symbol, i.asset_class, b.timeframe, b.source
 ORDER BY lower(i.venue), i.symbol, b.timeframe, b.source;
 ```
 
-Do not compare counts across venues as if they were the same feed. In particular, keep `yahoo` and `forexer` as separate instrument histories.
+Do not compare counts across venues as if they were the same feed. In particular, keep `yahoo` and `forexer` as separate instrument histories. The deep audit also reports first/last receipt timestamps, maximum receipt delay relative to the bar timestamp, missing receipt timestamps, and receipt-before-bar-close anomalies.
 
 ## 2. Structural OHLCV checks
 
@@ -165,3 +165,25 @@ A dataset is not admitted to strategy evaluation merely because it has rows.
 - Audit the stored Forexer series with sections 1–4 before attempting gap repair or additional exports.
 - For XAUUSD, probe H1, H4, and D1 independently over a short recent range before any historical bulk request.
 - Only after the local audit output is reviewed should we choose bounded backfill ranges. The exporter is idempotent for already-ingested bars, but rerunning a large range is still unnecessary work.
+
+
+## 8. Historical spread provenance and coverage
+
+The deep audit script also groups market_data.spreads by venue, symbol, source and schema version. It reports observation count and timestamp coverage, unknown legacy provenance, missing bid/ask or spread values, crossed quotes, and the observed spread-bps range.
+
+Interpretation rules:
+
+- Rows with source IS NULL or version IS NULL are legacy observations with incomplete provenance. Do not assign them to Forexer or another provider by inference.
+- A spread observation is not automatically an executable quote. Confirm whether bid/ask were captured together, the source, the receive timestamp, and the market session.
+- spread_bps is not a substitute for commission, swap, slippage or market impact.
+- Missing market_data.spreads means the schema is not present in the inspected database; it is not evidence that the venue had no historical spread.
+
+## 9. Broker specification and cost coverage
+
+When migrations 0020 and 0024 are present, the deep audit reports versioned broker specification and cost coverage from market_data.instrument_specs and market_data.instrument_costs.
+
+For specifications, review verified versus unverified versions, effective/received windows, missing tick-value fields, incomplete volume bounds and required contract fields. For costs, review verified versus unverified versions and missing commission/swap components.
+
+A row marked verified = false is not broker-validated. NULL commission or swap is unknown, never zero. A current snapshot must not be extrapolated across earlier historical bars. An absent table is reported as unavailable by the psql script; do not apply a migration merely to make the audit query run.
+
+The audit is read-only. It does not import MT5 specifications, update effective windows, fill missing values, or change existing observations.
