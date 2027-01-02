@@ -145,7 +145,7 @@ def upgrade() -> None:
         """
         CREATE INDEX ix_trade_outcomes_scope_time
           ON ml.trade_outcome_attributions (instrument_id, strategy_id, exit_at, created_at)
-          WHERE status = 'eligible'
+          WHERE status IN ('eligible','not_linked')
         """
     )
     op.execute(
