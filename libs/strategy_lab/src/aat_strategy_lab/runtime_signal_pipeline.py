@@ -252,6 +252,17 @@ def process_runtime_batch(
         reasons = [
             item for item in candidate.execution_blockers if item not in EVIDENCE_RESOLVED_RUNTIME_BLOCKERS
         ]
+        if (
+            candidate.instrument_id != batch.instrument_id
+            or candidate.symbol != batch.symbol
+            or candidate.venue != batch.venue
+            or candidate.asset_class != batch.asset_class
+            or candidate.timeframe != batch.timeframe
+            or candidate.as_of != batch.as_of
+            or candidate.data_ts != batch.data_ts
+            or candidate.data_snapshot_hash != batch.data_snapshot_hash
+        ):
+            reasons.append("runtime_candidate_batch_identity_mismatch")
         evidence = evidence_by_candidate.get(candidate.candidate_id)
         if evidence is None:
             reasons.append("decision_evidence_missing")
