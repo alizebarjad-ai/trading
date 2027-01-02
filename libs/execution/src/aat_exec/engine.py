@@ -346,14 +346,66 @@ class ExecutionEngine:
         quantity = decision.approved_quantity
         order_id = uuid7(now)
         decision_id = uuid7(now)
+        meta_training_row_id = intent.signal.get("meta_training_row_id")
+        meta_inference_id = intent.signal.get("meta_inference_id")
+        try:
+            meta_training_row_id = str(UUID(str(meta_training_row_id))) if meta_training_row_id else None
+            meta_inference_id = str(UUID(str(meta_inference_id))) if meta_inference_id else None
+        except ValueError as exc:
+            raise ExecutionError("META_EVIDENCE_ID_INVALID", "MetaLearner evidence IDs must be UUIDs") from exc
+        if meta_inference_id is not None and meta_training_row_id is None:
+            raise ExecutionError("META_EVIDENCE_LINK_MISSING", "meta inference requires its exact training row")
+        if intent.intent_type is not IntentType.ENTRY and intent.position_id is None:
+            raise ExecutionError("POSITION_ID_REQUIRED", "exit/reduce/flatten decisions must bind an exact position")
         with self._engine.begin() as conn:
+            if meta_training_row_id is not None:
+                meta_row = (
+                    conn.execute(
+                        text(
+                            "SELECT instrument_id, as_of FROM ml.meta_training_rows WHERE row_id = :row_id"
+                        ),
+                        {"row_id": meta_training_row_id},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if (
+                    meta_row is None
+                    or str(meta_row["instrument_id"]) != str(intent.instrument_id)
+                    or meta_row["as_of"] != intent.as_of
+                ):
+                    raise ExecutionError(
+                        "META_TRAINING_ROW_SCOPE_MISMATCH",
+                        "MetaTrainingRow must match the exact decision instrument and as_of",
+                    )
+                if meta_inference_id is not None:
+                    inference = (
+                        conn.execute(
+                            text(
+                                "SELECT row_id, status FROM ml.meta_inference_logs WHERE inference_id = :id"
+                            ),
+                            {"id": meta_inference_id},
+                        )
+                        .mappings()
+                        .first()
+                    )
+                    if (
+                        inference is None
+                        or str(inference["row_id"]) != meta_training_row_id
+                        or inference["status"] != "available"
+                    ):
+                        raise ExecutionError(
+                            "META_INFERENCE_SCOPE_MISMATCH",
+                            "MetaInferenceLog must be available and bound to the exact MetaTrainingRow",
+                        )
             conn.execute(
                 text(
                     "INSERT INTO trading.decisions (decision_id, strategy_id, strategy_version, portfolio_id, "
-                    "instrument_id, position_id, side, intent_type, signal_bar_ts, idempotency_key, signal, risk_decision_id, "
-                    "quantity, entry_ref_price, stop_price, take_profit, as_of, created_at) "
-                    "VALUES (:did, :sid, :sv, :pid, :iid, :position_id, :side, :itype, :bar, :key, CAST(:signal AS jsonb), "
-                    ":rid, :qty, :ref, :stop, :tp, :as_of, :created_at)"
+                    "instrument_id, position_id, meta_training_row_id, meta_inference_id, side, intent_type, "
+                    "signal_bar_ts, idempotency_key, signal, risk_decision_id, quantity, entry_ref_price, "
+                    "stop_price, take_profit, as_of, created_at) "
+                    "VALUES (:did, :sid, :sv, :pid, :iid, :position_id, :meta_training_row_id, :meta_inference_id, "
+                    ":side, :itype, :bar, :key, CAST(:signal AS jsonb), :rid, :qty, :ref, :stop, :tp, :as_of, :created_at)"
                 ),
                 {
                     "did": str(decision_id),
@@ -361,9 +413,9 @@ class ExecutionEngine:
                     "sv": intent.strategy_version,
                     "pid": str(intent.portfolio_id),
                     "iid": str(intent.instrument_id),
-                    "position_id": str(intent.position_id)
-                    if intent.intent_type is IntentType.FLATTEN
-                    else None,
+                    "position_id": str(intent.position_id) if intent.position_id is not None else None,
+                    "meta_training_row_id": meta_training_row_id,
+                    "meta_inference_id": meta_inference_id,
                     "side": intent.side.value,
                     "itype": intent.intent_type.value,
                     "bar": intent.signal_bar_ts,
@@ -568,8 +620,8 @@ class ExecutionEngine:
             conn.execute(
                 text(
                     "INSERT INTO trading.fills (fill_id, order_id, venue_fill_id, quantity, price, fee, "
-                    "fee_currency, slippage_bps, filled_at) VALUES (:fid, :oid, :vfid, :qty, :price, :fee, "
-                    ":ccy, :slip, :at)"
+                    "fee_currency, fee_reported, slippage_bps, filled_at, received_at) "
+                    "VALUES (:fid, :oid, :vfid, :qty, :price, :fee, :ccy, :fee_reported, :slip, :at, :received_at)"
                 ),
                 {
                     "fid": str(fill_id),
@@ -579,8 +631,10 @@ class ExecutionEngine:
                     "price": str(fill.price),
                     "fee": str(fill.fee),
                     "ccy": fill.fee_currency,
+                    "fee_reported": fill.fee_reported,
                     "slip": str(slippage) if slippage is not None else None,
                     "at": fill_at,
+                    "received_at": now,
                 },
             )
             event = OrderEvent.FULL_FILL if new_filled == quantity else OrderEvent.PARTIAL_FILL
@@ -598,6 +652,8 @@ class ExecutionEngine:
                     "price": str(fill.price),
                     "fee": str(fill.fee),
                     "fee_currency": fill.fee_currency,
+                    "fee_reported": fill.fee_reported,
+                    "received_at": now.isoformat(),
                     "slippage_bps": str(slippage) if slippage is not None else None,
                 },
                 filled_quantity=new_filled,
@@ -657,10 +713,10 @@ class ExecutionEngine:
                     conn.execute(
                         text(
                             "INSERT INTO trading.positions (position_id, portfolio_id, account_id, "
-                            "instrument_id, strategy_id, strategy_version, side, quantity, avg_entry_price, "
-                            "stop_price, take_profit_price, trailing_config, state, opened_at, realized_pnl) "
-                            "VALUES (:pid, :pfid, :aid, :iid, :sid, :sv, :side, :qty, :avg, :stop, :tp, "
-                            "NULL, :state, :opened, 0)"
+                            "instrument_id, strategy_id, strategy_version, entry_decision_id, side, quantity, "
+                            "avg_entry_price, stop_price, take_profit_price, trailing_config, state, opened_at, realized_pnl) "
+                            "VALUES (:pid, :pfid, :aid, :iid, :sid, :sv, :entry_decision_id, :side, :qty, :avg, "
+                            ":stop, :tp, NULL, :state, :opened, 0)"
                         ),
                         {
                             "pid": str(position_id),
@@ -669,6 +725,7 @@ class ExecutionEngine:
                             "iid": str(instrument_id),
                             "sid": str(strategy_id),
                             "sv": strategy_version,
+                            "entry_decision_id": str(row["decision_id"]),
                             "side": position_side_for_order(str(row["side"])),
                             "qty": str(new_filled),
                             "avg": str(fill.price.quantize(_EIGHT, rounding=ROUND_HALF_UP)),
