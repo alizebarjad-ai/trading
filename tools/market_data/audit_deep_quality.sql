@@ -120,8 +120,17 @@ ORDER BY lower(i.venue),i.symbol;
 \echo '=== READ ONLY: this script does not insert, update, delete, or alter data. ==='
 
 \echo '=== 8. Historical spread coverage and provenance ==='
-SELECT to_regclass('market_data.spreads') IS NOT NULL AS has_spreads \gset
-\if :has_spreads
+SELECT
+    to_regclass('market_data.spreads') IS NOT NULL
+    AND EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'market_data' AND table_name = 'spreads' AND column_name = 'source'
+    )
+    AND EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'market_data' AND table_name = 'spreads' AND column_name = 'version'
+    ) AS has_spread_provenance \gset
+\if :has_spread_provenance
 SELECT lower(i.venue) AS venue, i.symbol, s.source, s.version,
        COUNT(*) AS observations,
        MIN(s.ts) AS first_observation,
@@ -141,7 +150,7 @@ JOIN market_data.instruments i ON i.instrument_id = s.instrument_id
 GROUP BY lower(i.venue), i.symbol, s.source, s.version
 ORDER BY lower(i.venue), i.symbol, s.source, s.version;
 \else
-\echo 'market_data.spreads is absent; spread coverage cannot be audited until its schema exists.'
+\echo 'market_data.spreads or its provenance columns are absent; spread provenance coverage is unavailable until migration 0024 is present.'
 \endif
 
 \echo '=== 9. Broker instrument-specification coverage ==='
