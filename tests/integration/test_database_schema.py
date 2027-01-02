@@ -88,7 +88,16 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0035_strategy_family_catalogue"
+        decision_columns = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'trading' AND table_name = 'decisions'"
+                )
+            )
+        }
+    assert rev == "0036_execution_decision_position"
     assert {
         "market_data.derivatives_observations",
         "market_data.order_book_snapshots",
@@ -100,6 +109,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
     } <= tables
     assert "message_envelope" in agent_columns
     assert {"source", "version"} <= spread_columns
+    assert "position_id" in decision_columns
     assert {
         "core.investors",
         "core.portfolios",
