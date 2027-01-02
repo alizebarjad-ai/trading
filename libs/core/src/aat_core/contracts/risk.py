@@ -42,6 +42,7 @@ class TradeIntent(Contract):
     stop_price: Decimal | None = Field(default=None, gt=0)
     take_profit_price: Decimal | None = Field(default=None, gt=0)
     requested_quantity: Decimal | None = Field(default=None, gt=0)
+    position_id: UUID | None = None
 
     signal: dict[str, Any] = Field(default_factory=dict)
     as_of: datetime
@@ -52,6 +53,12 @@ class TradeIntent(Contract):
             raise ValueError("entry intent requires stop_price (risk rule R020)")
         if self.requested_quantity is not None and self.requested_quantity <= 0:
             raise ValueError("requested_quantity must be positive")
+        if self.intent_type is IntentType.FLATTEN and self.position_id is None:
+            raise ValueError("flatten intent requires position_id")
+        if self.intent_type is IntentType.FLATTEN and self.requested_quantity is None:
+            raise ValueError("flatten intent requires requested_quantity")
+        if self.intent_type is IntentType.ENTRY and self.position_id is not None:
+            raise ValueError("entry intent must not reference an open position")
         return self
 
     @property
@@ -100,6 +107,7 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         "requested_quantity": format(intent.requested_quantity, "f")
         if intent.requested_quantity is not None
         else None,
+        "position_id": str(intent.position_id) if intent.position_id is not None else None,
         "as_of": intent.as_of.isoformat(),
         "order_type": order.order_type.value if order is not None else None,
         "limit_price": format(order.limit_price, "f")
