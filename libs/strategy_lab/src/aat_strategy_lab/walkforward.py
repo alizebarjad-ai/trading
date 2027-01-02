@@ -147,6 +147,7 @@ def run_walk_forward(
             n_trials=trials_per_fold,
             seed=seed + fold,
             initial_equity=initial_equity,
+            strategy_family=resolved_family,
             market_context=market_context,
             session_context_by_symbol=session_context_by_symbol,
         )
@@ -158,6 +159,7 @@ def run_walk_forward(
             cost_model,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         train_result = run_backtest(
             train.bars_by_symbol,
