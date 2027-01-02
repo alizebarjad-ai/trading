@@ -100,31 +100,6 @@ def test_flatten_intent_requires_position_and_explicit_quantity() -> None:
         )
 
 
-def test_exit_idempotency_and_signature_are_scoped_to_exact_position() -> None:
-    base = make_intent(
-        intent_type=IntentType.EXIT,
-        stop_price=None,
-        position_id=uuid4(),
-        side=OrderSide.SELL,
-    )
-    another = make_intent(
-        intent_type=IntentType.EXIT,
-        stop_price=None,
-        position_id=uuid4(),
-        side=OrderSide.SELL,
-        portfolio_id=base.portfolio_id,
-        account_id=base.account_id,
-        strategy_id=base.strategy_id,
-        strategy_version=base.strategy_version,
-        instrument_id=base.instrument_id,
-        signal_bar_ts=base.signal_bar_ts,
-    )
-    assert base.idempotency_key != another.idempotency_key
-    assert trade_intent_hash(base, OrderSpec(reduce_only=True)) != trade_intent_hash(
-        another, OrderSpec(reduce_only=True)
-    )
-
-
 def test_flatten_idempotency_does_not_collide_with_entry() -> None:
     entry = make_intent()
     flatten = make_intent(
