@@ -248,6 +248,20 @@ def create_app(
     def evaluate_endpoint(draft: TradeIntentDraft) -> RiskDecision:
         intent: TradeIntent = draft.intent
         order = draft.order
+        if intent.intent_type is not IntentType.ENTRY and not order.reduce_only:
+            raise ProblemError(
+                status=422,
+                kind="exit-requires-reduce-only",
+                title="Exit must be reduce-only",
+                detail="exit, reduce, and flatten decisions require reduce_only=true",
+            )
+        if intent.intent_type is IntentType.FLATTEN and order.order_type.value != "market":
+            raise ProblemError(
+                status=422,
+                kind="flatten-market-only",
+                title="Flatten must be a market order",
+                detail="flatten decisions require order_type=market",
+            )
         now = clock()
         from sqlalchemy import text
 
