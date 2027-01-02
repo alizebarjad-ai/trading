@@ -1,7 +1,7 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `805a3856e3ac79c950d34b468544782febb10f6e`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`. Earlier dated sections below are historical snapshots; the final reconciliation section is authoritative for current main.
-**Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
+**Snapshot:** main commit `d0021319aa708063bc3282415b9e0517c308a510`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`. Historical sections below retain their original dates; the final reconciliation section is authoritative for current main.
+**Important:** statuses describe source-level evidence only. They do not certify local database state, running deployment, live connectivity or profitability.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
 
@@ -361,3 +361,32 @@ The Phase 6 source path now includes the complete explicit operator lifecycle: p
 Advisory inference is now recorded in append-only `ml.meta_inference_logs` (migration 0037). Each record binds the exact snapshot and graph run, model identity/version, canonical feature-row hash, ordered feature-schema hash, feature-vector hash when computable, status and output. Repeated identical attempts are idempotent; a conflicting retry for the same snapshot/model/status fails rather than overwriting evidence. This supplies an auditable training/inference feature-parity fingerprint without granting the Meta-Learner decision or execution authority.
 
 No model training, walk-forward evaluation, research batch, market-data extraction, migration application, backtest, Paper activation or broker order was executed. Missing costs and incomplete provenance remain blockers rather than being imputed. The code path is not a profitability claim and does not authorize promotion or activation.
+
+
+## Current reconciliation — PR #158 and local read-only audit (2027-01-02)
+
+This section supersedes stale status/gap statements in earlier dated snapshots above.
+
+| Capability | Current evidence | Current status | Remaining proof / constraint |
+|---|---|---|---|
+| Session strategy families | `aat_data.session_patterns`, `SessionAgent`, deterministic strategy runtime; Asia range breakout, liquidity sweep/reclaim, London momentum expansion, New York continuation/reversal | INTEGRATED as non-tradable candidates for Forex, Gold and Crypto; PR #140 adds Crypto UTC-day semantics | No backtest-adapter wiring or performance evaluation during the backtest pause; do not describe candidates as validated strategies |
+| Official economic calendars | FOMC/Fed, BLS, BEA, ECB, BOE, BOJ, Eurostat, ONS and Japan CPI source adapters | CODE-INTEGRATED; source/parser tests exist | Japan labor/non-CPI schedule breadth, actual/consensus provider and live source connectivity remain unverified |
+| Gold ETF / supply-demand context | Point-in-time contracts and Macro Agent evidence attachment | CONTRACT + ANALYSIS INTEGRATED | No entitled ETF-flow or physical supply/demand provider connected; no directional score from incompatible units |
+| Derivatives context | Bybit funding, OI, long/short ratio, liquidations, immutable order-book snapshots, taker-flow parser and evidence-only Derivatives Agent | CODE-INTEGRATED | No live extraction or actual coverage verification until coding freeze ends; recent taker-flow observations are not a fixed-duration volume series |
+| FX relative momentum and portfolio currency exposure | PR #129 relative momentum; PR #144 exact contract-sized position exposure and PIT FX conversion | CODE-INTEGRATED | Broader pair coverage and actual stored observation freshness remain to be checked after coding freeze; no venue mixing |
+| Strategy Runtime → Signal/Risk | PR #145 runtime; PR #146 runtime batch bridge, aggregator and SignalCoordinator evidence gates | PARTIALLY INTEGRATED | Production orchestration from discovered strategy candidates through opportunity ranking and candidate-to-StrategySignal promotion remains unproven; calibrated probability, net EV, cost/liquidity and expiry must remain independently evidenced |
+| Meta-Learner lifecycle | PR #158: trusted-label/OOF-gated explicit candidate runner, inactive candidate persistence, append-only inference audit with feature/schema/vector hashes | PHASE 6 CODE PATH IMPLEMENTED | No training or walk-forward job has been run; no active calibrated model; trusted after-cost outcomes and economic promotion evidence remain outstanding; migration 0037 is not applied to user DB |
+| Forexer spread and cost assumption | Local `aat_dev` read-only query: 20,518 spread observations across four symbols; costs/spec records unverified | SPREAD SAMPLE PRESENT; provisional user-approved assumption is commission=0 and swap=0 | Sample spans about 2h08m, not a full session/day; assumptions are not broker-verified; slippage remains a separate execution-cost uncertainty |
+| Local market-data inventory | User-supplied read-only G10 inventory: 54 venue/symbol/asset/timeframe groups; Forexer FX/Gold and Bybit BTC/ETH present; structural OHLCV checks clean for reviewed series | INVENTORY REVIEWED, NOT FULL G10 CERTIFICATION | Complete expanded audit script and every G10 acceptance criterion are not certified; no gap repair or new extraction during coding freeze |
+| Trade outcome / learning loop | Persisted execution outcomes, Meta-Learner label and drift primitives | PARTIAL | Complete immutable attribution from candidate/signal/order/fill through realized outcome and cost; monitoring and retraining proposals; no training/promotion execution |
+| Paper operations | Execution state machine and safety hardening integrated | CODE-INTEGRATED, NOT OPERATIONALLY CERTIFIED | Reconciliation, restart/recovery and continuous Paper evidence still required; no Paper activation without explicit user approval; Live remains disabled |
+
+### Current non-backtest priority order
+
+1. Complete production orchestration from Strategy Runtime candidates into opportunity ranking, StrategySignal aggregation, economics, SignalCoordinator and Risk Kernel, retaining exact provenance and fail-closed rejection diagnostics.
+2. Complete trade-outcome attribution and the learning/monitoring loop without training or promoting a model.
+3. Close remaining code-level fundamental/provider gaps (Actual/Consensus contracts/adapters, Japan release calendar breadth, source-quality/correction handling) without connecting credentials or extracting data.
+4. Complete remaining Paper operational recovery/reconciliation/monitoring code while keeping activation disabled.
+5. After all non-backtest work is complete, remind the user to resume backtest-engine correction and validation. Until explicit resumption, do not run backtests/research or modify the backtest engine.
+
+No new data, user database migration/write, model training, backtest, research batch, Paper activation, broker order or Vercel deployment was performed for this reconciliation.
