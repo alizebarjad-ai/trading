@@ -87,7 +87,9 @@ def create_app(
     if cfg.aat_env != "dev" and cfg.internal_service_token is None:
         raise RuntimeError("INTERNAL_SERVICE_TOKEN is required in paper/live environments")
     if cfg.aat_env != "dev" and (cfg.risk_kernel_url is None or cfg.risk_kernel_token is None):
-        raise RuntimeError("RISK_KERNEL_URL and RISK_KERNEL_SERVICE_TOKEN are required in paper/live environments")
+        raise RuntimeError(
+            "RISK_KERNEL_URL and RISK_KERNEL_SERVICE_TOKEN are required in paper/live environments"
+        )
     # Paper is a development-only default. Silently falling back to a simulator
     # in paper/live mode can make an operator believe a real venue is connected.
     if adapter is None and cfg.aat_env != "dev":
@@ -103,9 +105,7 @@ def create_app(
     key = signing_key if signing_key is not None else cfg.risk_signing_key.get_secret_value().encode("utf-8")
     clock: Callable[[], datetime] = now_fn or (lambda: datetime.now(UTC))
 
-    def remote_risk_decider(
-        intent: TradeIntent, order: OrderSpec, decided_at: datetime
-    ) -> RiskDecision:
+    def remote_risk_decider(intent: TradeIntent, order: OrderSpec, decided_at: datetime) -> RiskDecision:
         del decided_at
         if not cfg.risk_kernel_url:
             raise ExecutionError(
