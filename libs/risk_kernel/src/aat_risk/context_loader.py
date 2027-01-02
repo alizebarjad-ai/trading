@@ -494,7 +494,7 @@ def _load_open_positions(
     rows = (
         conn.execute(
             text(
-                "SELECT p.instrument_id, i.symbol, i.quote_ccy, i.contract_size, s.family, "
+                "SELECT p.position_id, p.instrument_id, i.symbol, i.quote_ccy, i.contract_size, s.family, "
                 "p.strategy_id, p.side, p.quantity, p.avg_entry_price, p.stop_price "
                 "FROM trading.positions p "
                 "JOIN market_data.instruments i ON i.instrument_id = p.instrument_id "
