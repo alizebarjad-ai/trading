@@ -17,7 +17,7 @@ from uuid import UUID
 from sqlalchemy import Engine, text
 
 from aat_ml.meta_labels import MetaLabelError, MetaOutcomePolicy, persist_meta_training_label
-from aat_strategy_lab.drift_detection import performance_drift
+from aat_core.drift import performance_drift
 
 
 class TradeLearningError(ValueError):
