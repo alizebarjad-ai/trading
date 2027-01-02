@@ -93,6 +93,10 @@ def _unit(value: float, field: str) -> None:
         raise ValueError(f"{field} must be finite and between 0 and 1")
 
 
+def _nonempty(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _validate_evidence(
     candidate: StrategyRuntimeCandidate,
     evidence: RuntimeDecisionEvidence,
@@ -114,9 +118,9 @@ def _validate_evidence(
         reasons.append("direction_model_point_in_time_mismatch")
     if evidence.model_data_snapshot_hash != candidate.data_snapshot_hash:
         reasons.append("direction_model_snapshot_mismatch")
-    if not evidence.model_ref.strip() or type(evidence.model_version) is not int or evidence.model_version < 1:
+    if not _nonempty(evidence.model_ref) or type(evidence.model_version) is not int or evidence.model_version < 1:
         reasons.append("direction_model_provenance_missing")
-    if not evidence.calibration_ref.strip():
+    if not _nonempty(evidence.calibration_ref):
         reasons.append("calibration_provenance_missing")
     try:
         _unit(evidence.direction_probability, "direction_probability")
@@ -125,9 +129,9 @@ def _validate_evidence(
         _unit(evidence.model_agreement, "model_agreement")
     except ValueError as exc:
         reasons.append(str(exc))
-    if evidence.cost_status != "verified" or not evidence.cost_source_ref.strip():
+    if evidence.cost_status != "verified" or not _nonempty(evidence.cost_source_ref):
         reasons.append("verified_transaction_cost_unavailable")
-    if evidence.liquidity_status != "verified" or not evidence.liquidity_source_ref.strip():
+    if evidence.liquidity_status != "verified" or not _nonempty(evidence.liquidity_source_ref):
         reasons.append("verified_liquidity_unavailable")
     for value, name, maximum_age in (
         (evidence.cost_as_of, "cost_as_of", max_cost_age_s),
@@ -151,13 +155,18 @@ def _validate_evidence(
             reasons.append(f"{name}_invalid")
     if evidence.expires_at <= as_of or evidence.expires_at <= candidate.signal_ts:
         reasons.append("expiry_policy_expired_or_invalid")
-    if not evidence.expiry_policy_ref.strip():
+    if not _nonempty(evidence.expiry_policy_ref):
         reasons.append("expiry_policy_provenance_missing")
-    if not evidence.economics_ref.strip() or not evidence.valuation_currency.strip():
+    if not _nonempty(evidence.economics_ref) or not _nonempty(evidence.valuation_currency):
         reasons.append("economic_provenance_missing")
-    if not evidence.valuation_currency.isascii() or not evidence.valuation_currency.isalnum():
+    elif not evidence.valuation_currency.isascii() or not evidence.valuation_currency.isalnum():
         reasons.append("valuation_currency_invalid")
-    if not evidence.independence_group.strip() or not evidence.allowed_regimes:
+    if (
+        not _nonempty(evidence.independence_group)
+        or not isinstance(evidence.allowed_regimes, tuple)
+        or not evidence.allowed_regimes
+        or any(not _nonempty(item) for item in evidence.allowed_regimes)
+    ):
         reasons.append("strategy_eligibility_context_missing")
     try:
         payoff = _decimal(evidence.gross_payoff, "gross_payoff")
@@ -230,9 +239,7 @@ def process_runtime_batch(
                     max_liquidity_age_s=max_liquidity_age_s,
                 )
             )
-            if evidence.strategy_version < 1 or not evidence.strategy_id.strip():
-                reasons.append("registered_strategy_identity_missing")
-            if evidence.strategy_id.strip() == "":
+            if type(evidence.strategy_version) is not int or evidence.strategy_version < 1 or not _nonempty(evidence.strategy_id):
                 reasons.append("registered_strategy_identity_missing")
         candidate_blockers.append((candidate.candidate_id, tuple(sorted(set(reasons)))))
         if evidence is not None and not reasons:
