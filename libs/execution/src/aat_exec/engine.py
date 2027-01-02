@@ -355,7 +355,9 @@ class ExecutionEngine:
                     "sv": intent.strategy_version,
                     "pid": str(intent.portfolio_id),
                     "iid": str(intent.instrument_id),
-                    "position_id": str(intent.position_id) if intent.intent_type is IntentType.FLATTEN else None,
+                    "position_id": str(intent.position_id)
+                    if intent.intent_type is IntentType.FLATTEN
+                    else None,
                     "side": intent.side.value,
                     "itype": intent.intent_type.value,
                     "bar": intent.signal_bar_ts,
@@ -628,7 +630,8 @@ class ExecutionEngine:
                         "sid": str(strategy_id),
                         "sv": strategy_version,
                         "flatten_position_id": str(row["position_id"])
-                        if str(row["intent_type"]) == IntentType.FLATTEN.value and row["position_id"] is not None
+                        if str(row["intent_type"]) == IntentType.FLATTEN.value
+                        and row["position_id"] is not None
                         else None,
                     },
                 )
@@ -1328,7 +1331,9 @@ class ExecutionEngine:
                 .mappings()
                 .first()
             )
-            reference_price = Decimal(str(bar["close"])) if bar is not None else Decimal(str(pos["avg_entry_price"]))
+            reference_price = (
+                Decimal(str(bar["close"])) if bar is not None else Decimal(str(pos["avg_entry_price"]))
+            )
             signal_bar_ts = bar["ts"] if bar is not None else pos["opened_at"]
             quantity = Decimal(str(pos["quantity"]))
             side = closing_side_for_position(str(pos["side"]))
