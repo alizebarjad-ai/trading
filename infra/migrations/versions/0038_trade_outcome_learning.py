@@ -127,7 +127,7 @@ def upgrade() -> None:
     op.execute(
         """
         CREATE INDEX ix_trade_outcomes_scope_time
-          ON ml.trade_outcome_attributions (instrument_id, entry_at, created_at)
+          ON ml.trade_outcome_attributions (instrument_id, strategy_id, exit_at, created_at)
           WHERE status = 'eligible'
         """
     )
