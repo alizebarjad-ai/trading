@@ -4,6 +4,7 @@ This module consumes only already-persisted execution fills and explicit cost
 coverage. It never fetches market data, places orders, runs backtests, trains a
 model, or activates a candidate.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -490,12 +491,14 @@ def attribute_closed_position(
         )
         meta_row = None
         if position["meta_training_row_id"] is not None:
-            meta_row = conn.execute(
-                text(
-                    "SELECT row_id, as_of, instrument_id FROM ml.meta_training_rows WHERE row_id = :id"
-                ),
-                {"id": str(position["meta_training_row_id"])},
-            ).mappings().first()
+            meta_row = (
+                conn.execute(
+                    text("SELECT row_id, as_of, instrument_id FROM ml.meta_training_rows WHERE row_id = :id"),
+                    {"id": str(position["meta_training_row_id"])},
+                )
+                .mappings()
+                .first()
+            )
         inference = None
         if position["meta_inference_id"] is not None:
             inference = (
@@ -669,13 +672,13 @@ def attribute_closed_position(
     if financing_coverage_ok and financing_coverage["status"] == "not_applicable" and financing_events:
         financing_complete = False
         reasons.append("financing_events_conflict_with_not_applicable_coverage")
-    if financing_complete and any(
-        str(row["currency"]).upper() != quote_ccy for row in financing_events
-    ):
+    if financing_complete and any(str(row["currency"]).upper() != quote_ccy for row in financing_events):
         financing_complete = False
         reasons.append("financing_currency_conversion_missing")
-    if financing_coverage_ok and not financing_complete and not any(
-        reason.startswith("financing_") for reason in reasons
+    if (
+        financing_coverage_ok
+        and not financing_complete
+        and not any(reason.startswith("financing_") for reason in reasons)
     ):
         reasons.append("financing_cost_event_unverified")
 
@@ -696,7 +699,10 @@ def attribute_closed_position(
             reasons.append("commission_events_conflict_with_not_applicable_coverage")
         else:
             fees = (
-                sum((_decimal(row["amount"], "commission_event.amount") for row in commission_events), Decimal("0"))
+                sum(
+                    (_decimal(row["amount"], "commission_event.amount") for row in commission_events),
+                    Decimal("0"),
+                )
                 if commission_coverage["status"] == "complete"
                 else Decimal("0")
             )
@@ -763,9 +769,7 @@ def attribute_closed_position(
             }
             for row in cost_events
         ]
-        coverage_payload = {
-            component: dict(record) for component, record in coverage_by_component.items()
-        }
+        coverage_payload = {component: dict(record) for component, record in coverage_by_component.items()}
         attribution_context = {
             "position_id": canonical_position_id,
             "instrument_id": str(position["instrument_id"]),
@@ -866,9 +870,7 @@ def attribute_closed_position(
                     {
                         "fill_ids": [row["venue_fill_id"] for row in all_fills],
                         "cost_event_ids": [str(row["cost_event_id"]) for row in cost_events],
-                        "coverage_ids": [
-                            str(record["coverage_id"]) for record in coverages
-                        ],
+                        "coverage_ids": [str(record["coverage_id"]) for record in coverages],
                     }
                 ),
                 "instrument_id": str(position["instrument_id"]),
@@ -940,9 +942,7 @@ def attribute_closed_position(
                     else None,
                     "reconciliation_issue_ids": [str(row["issue_id"]) for row in reconciliation_issues],
                 },
-                "coverage": {
-                    component: dict(record) for component, record in coverage_by_component.items()
-                },
+                "coverage": {component: dict(record) for component, record in coverage_by_component.items()},
                 "cost_events": [dict(row) for row in cost_events],
             }
         )
