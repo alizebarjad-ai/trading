@@ -254,7 +254,7 @@ class ExecutionEngine:
                             "AND COALESCE(d.position_id::text, d.signal ->> 'position_id') = :pid "
                             "ORDER BY attempt DESC, d.created_at DESC"
                         ),
-                        {"pid": str(intent.position_id)},
+                        {"pid": str(intent.position_id), "pfid": str(intent.portfolio_id)},
                     )
                     .mappings()
                     .all()
