@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
+import math
 from typing import Any
 
 from aat_data.canonical import Bar
@@ -15,7 +16,14 @@ from aat_strategy_lab.market_context import BacktestMarketContext
 
 
 def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) -> dict[str, list[Bar]]:
-    """Double return magnitude and range around the previous close."""
+    """Scale candle log-returns around the previous close without fabricating prices.
+
+    A linear shock can cross zero and the old implementation hid that failure by
+    clamping OHLC values, changing the candle geometry. Log-return scaling keeps
+    every transformed price positive and preserves OHLC ordering.
+    """
+    if not math.isfinite(factor) or factor <= 0:
+        raise ValueError("factor must be finite and positive")
     out: dict[str, list[Bar]] = {}
     for symbol, bars in bars_by_symbol.items():
         new_bars: list[Bar] = []
@@ -25,15 +33,19 @@ def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) 
         prev_close = float(bars[0].open)
         for bar in bars:
             o, h, low, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
-            ref = prev_close if prev_close > 0 else o
-            new_o = ref + factor * (o - ref)
-            new_c = ref + factor * (c - ref)
-            new_h = max(new_o, new_c) + factor * max(0.0, h - max(o, c))
-            new_l = min(new_o, new_c) - factor * max(0.0, min(o, c) - low)
-            new_c = max(new_c, 1e-8)
-            new_o = max(new_o, 1e-8)
+            if min(prev_close, o, h, low, c) <= 0 or not all(
+                math.isfinite(value) for value in (prev_close, o, h, low, c)
+            ):
+                raise ValueError(f"volatility stress requires finite positive OHLC prices for {symbol}")
+
+            def shock(price: float) -> float:
+                return prev_close * math.exp(factor * math.log(price / prev_close))
+
+            new_o, new_h, new_l, new_c = (shock(value) for value in (o, h, low, c))
             new_h = max(new_h, new_o, new_c)
-            new_l = max(min(new_l, new_o, new_c), 1e-8)
+            new_l = min(new_l, new_o, new_c)
+            if not all(math.isfinite(value) and value > 0 for value in (new_o, new_h, new_l, new_c)):
+                raise ValueError(f"volatility stress produced an invalid price for {symbol}")
             new_bars.append(
                 Bar(
                     ts=bar.ts,
