@@ -669,7 +669,12 @@ def attribute_closed_position(
         and event_provenance_ok
         and all(bool(row["verified"]) for row in financing_events)
     )
-    if financing_coverage_ok and financing_coverage["status"] == "not_applicable" and financing_events:
+    if (
+        financing_coverage is not None
+        and financing_coverage_ok
+        and financing_coverage["status"] == "not_applicable"
+        and financing_events
+    ):
         financing_complete = False
         reasons.append("financing_events_conflict_with_not_applicable_coverage")
     if financing_complete and any(str(row["currency"]).upper() != quote_ccy for row in financing_events):
@@ -695,7 +700,7 @@ def attribute_closed_position(
         and all(bool(row["verified"]) for row in commission_events)
         and all(str(row["currency"]).upper() == quote_ccy for row in commission_events)
     ):
-        if commission_coverage["status"] == "not_applicable" and commission_events:
+        if commission_coverage is not None and commission_coverage["status"] == "not_applicable" and commission_events:
             reasons.append("commission_events_conflict_with_not_applicable_coverage")
         else:
             fees = (
@@ -703,7 +708,7 @@ def attribute_closed_position(
                     (_decimal(row["amount"], "commission_event.amount") for row in commission_events),
                     Decimal("0"),
                 )
-                if commission_coverage["status"] == "complete"
+                if commission_coverage is not None and commission_coverage["status"] == "complete"
                 else Decimal("0")
             )
     else:
@@ -722,12 +727,19 @@ def attribute_closed_position(
 
     financing = None
     if financing_complete:
+        assert financing_coverage is not None
         financing = (
             sum((_decimal(row["amount"], "financing_cost.amount") for row in financing_events), Decimal("0"))
             if financing_coverage["status"] == "complete"
             else Decimal("0")
         )
-    if fees is not None and financing is not None and gross_pnl is not None and gross_return is not None:
+    if (
+        fees is not None
+        and financing is not None
+        and gross_pnl is not None
+        and gross_return is not None
+        and entry_vwap is not None
+    ):
         total_cost = fees + financing
         if total_cost < 0:
             reasons.append("negative_total_cost_unsupported")
@@ -737,7 +749,14 @@ def attribute_closed_position(
             net_pnl = gross_pnl - total_cost
             net_return = gross_return - cost_return
 
-    if not reasons and meta_row is not None and cost_return is not None:
+    outcome_refs: dict[str, Any]
+    if (
+        not reasons
+        and meta_row is not None
+        and cost_return is not None
+        and entry_vwap is not None
+        and exit_vwap is not None
+    ):
         entry_at = max(row["filled_at"] for row in entry_fills)
         exit_at = max(row["filled_at"] for row in exit_fills)
         label_recorded_at = datetime.now(UTC)
