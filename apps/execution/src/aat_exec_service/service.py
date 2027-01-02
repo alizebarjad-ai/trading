@@ -424,6 +424,8 @@ def create_app(
         extra = {
             "submitting_to_unknown": int(summary.get("submitting_to_unknown", 0)),
             "unprotected_positions": int(summary.get("unprotected_positions", 0)),
+            "flatten_attempts": int(summary.get("flatten_attempts", 0)),
+            "flatten_failures": summary.get("flatten_failures", []),
             "flattened_positions": int(summary.get("flattened_positions", 0)),
         }
         return ReconcileResponse(
