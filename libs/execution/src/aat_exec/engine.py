@@ -2029,6 +2029,24 @@ class ExecutionEngine:
         flatten_attempts = 0
         flatten_failures: list[dict[str, str]] = []
         for pos in positions:
+            venue_positions = self._adapter.positions(str(pos["venue_account_ref"]))
+            local_position = self._load_position_for_recovery(UUID(str(pos["position_id"])))
+            if local_position is None:
+                continue
+            venue_match = next(
+                (
+                    venue_position
+                    for venue_position in venue_positions
+                    if venue_position.symbol == str(pos["symbol"])
+                    and venue_position.side == str(local_position["side"])
+                    and abs(venue_position.quantity - Decimal(str(local_position["quantity"]))) <= _EIGHT
+                ),
+                None,
+            )
+            # Never submit a close when the authoritative venue position is absent
+            # or its side/size differs from the local mirror. Reconcile first.
+            if venue_match is None:
+                continue
             open_orders = self._adapter.open_orders(str(pos["venue_account_ref"]))
             protected = any(
                 o.reduce_only and o.order_type in {"stop", "stop_limit"} and o.symbol == str(pos["symbol"])
