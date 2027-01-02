@@ -161,7 +161,7 @@ def record_position_cost_event(
         canonical_position_id = str(UUID(position_id))
     except ValueError as exc:
         raise TradeLearningError("position_id must be a UUID") from exc
-    if component not in {"swap", "funding", "borrow", "other"}:
+    if component not in {"commission", "swap", "funding", "borrow", "other"}:
         raise TradeLearningError("unsupported position cost component")
     value = _decimal(amount, "amount")
     if value < 0:
@@ -260,6 +260,7 @@ def record_position_cost_coverage(
     coverage_start: datetime,
     coverage_end: datetime,
     status: str,
+    component: str = "financing",
     verified: bool,
     source: str,
     source_ref: dict[str, Any],
@@ -273,6 +274,8 @@ def record_position_cost_coverage(
     _aware(coverage_end, "coverage_end")
     if coverage_end < coverage_start:
         raise TradeLearningError("coverage_end must not precede coverage_start")
+    if component not in {"commission", "financing"}:
+        raise TradeLearningError("unsupported cost coverage component")
     if status not in {"complete", "partial", "unknown", "not_applicable"}:
         raise TradeLearningError("unsupported cost coverage status")
     if status in {"complete", "not_applicable"} and not verified:
@@ -314,6 +317,7 @@ def record_position_cost_coverage(
         or ref_start != coverage_start
         or ref_end != coverage_end
         or source_ref.get("status") != status
+        or source_ref.get("component") != component
         or source_ref.get("verified") is not verified
     ):
         raise TradeLearningError(
@@ -322,7 +326,7 @@ def record_position_cost_coverage(
     digest = _sha256(
         {
             "position_id": canonical_position_id,
-            "component": "financing",
+            "component": component,
             "coverage_start": coverage_start,
             "coverage_end": coverage_end,
             "status": status,
@@ -333,6 +337,7 @@ def record_position_cost_coverage(
     )
     params = {
         "position_id": canonical_position_id,
+        "component": component,
         "coverage_start": coverage_start,
         "coverage_end": coverage_end,
         "status": status,
@@ -349,7 +354,7 @@ def record_position_cost_coverage(
                   position_id, component, coverage_start, coverage_end, status, verified,
                   source, source_ref, coverage_sha256
                 ) VALUES (
-                  :position_id, 'financing', :coverage_start, :coverage_end, :status, :verified,
+                  :position_id, :component, :coverage_start, :coverage_end, :status, :verified,
                   :source, CAST(:source_ref AS jsonb), :digest
                 )
                 ON CONFLICT (position_id, component, coverage_sha256) DO NOTHING
@@ -362,7 +367,7 @@ def record_position_cost_coverage(
             coverage_id = conn.execute(
                 text(
                     "SELECT coverage_id FROM trading.position_cost_coverage "
-                    "WHERE position_id = :position_id AND component = 'financing' AND coverage_sha256 = :digest"
+                    "WHERE position_id = :position_id AND component = :component AND coverage_sha256 = :digest"
                 ),
                 params,
             ).scalar_one()
