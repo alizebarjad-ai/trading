@@ -515,6 +515,7 @@ def _load_open_positions(
         fx = _fx_rate_quote_to_base(conn, row["quote_ccy"], base_currency, now)
         out.append(
             OpenPosition(
+                position_id=UUID(str(row["position_id"])),
                 instrument_id=UUID(str(row["instrument_id"])),
                 symbol=str(row["symbol"]),
                 family=str(row["family"] or ""),
