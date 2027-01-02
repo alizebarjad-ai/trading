@@ -856,6 +856,23 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
     assert recover.status_code == 200, recover.text
     assert recover.json()["extra"]["unprotected_positions"] >= 1
     assert recover.json()["extra"]["flattened_positions"] >= 1
+    with engine.connect() as conn:
+        flatten_record = (
+            conn.execute(
+                text(
+                    "SELECT d.position_id, d.signal ->> 'position_id' AS signal_position_id, o.state "
+                    "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
+                    "WHERE d.intent_type = 'flatten' AND d.portfolio_id = :pid "
+                    "ORDER BY d.created_at DESC LIMIT 1"
+                ),
+                {"pid": ids["portfolio_id"]},
+            )
+            .mappings()
+            .one()
+        )
+    assert str(flatten_record["position_id"]) == position_id
+    assert flatten_record["signal_position_id"] == position_id
+    assert flatten_record["state"] == "FILLED"
     positions = _positions(engine, ids)
     assert positions[0]["state"] == "CLOSED"
     with engine.connect() as conn:
