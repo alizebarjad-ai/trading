@@ -17,7 +17,9 @@
 ## Public workflow
 
 ```python
-from aat_ml import MetaOutcomePolicy, run_trade_learning_cycle
+from decimal import Decimal
+from aat_ml.meta_labels import MetaOutcomePolicy
+from aat_ml.trade_learning import run_trade_learning_cycle
 
 report = run_trade_learning_cycle(
     engine,
