@@ -84,10 +84,12 @@ def upgrade() -> None:
         CREATE TABLE ml.trade_outcome_attributions (
           attribution_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           position_id UUID NOT NULL REFERENCES trading.positions(position_id) ON DELETE RESTRICT,
-          entry_decision_id UUID NOT NULL REFERENCES trading.decisions(decision_id) ON DELETE RESTRICT,
+          entry_decision_id UUID REFERENCES trading.decisions(decision_id) ON DELETE RESTRICT,
           meta_training_row_id UUID REFERENCES ml.meta_training_rows(row_id) ON DELETE RESTRICT,
           meta_inference_id UUID REFERENCES ml.meta_inference_logs(inference_id) ON DELETE RESTRICT,
           instrument_id UUID NOT NULL REFERENCES market_data.instruments(instrument_id) ON DELETE RESTRICT,
+          strategy_id UUID NOT NULL REFERENCES strategy.strategies(strategy_id) ON DELETE RESTRICT,
+          strategy_version INTEGER NOT NULL CHECK (strategy_version > 0),
           venue TEXT NOT NULL,
           side TEXT NOT NULL CHECK (side IN ('long','short')),
           entry_at TIMESTAMPTZ NOT NULL,
@@ -147,7 +149,8 @@ def upgrade() -> None:
           created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
           CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'),
           CHECK (jsonb_typeof(report) = 'object'),
-          CHECK (jsonb_typeof(attribution_ids) = 'array')
+          CHECK (jsonb_typeof(attribution_ids) = 'array'),
+          UNIQUE (evidence_sha256)
         )
         """
     )
