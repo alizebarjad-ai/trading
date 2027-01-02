@@ -783,7 +783,7 @@ def attribute_closed_position(
                 "weighted_slippage_bps": str(weighted_slippage) if weighted_slippage is not None else None,
                 "slippage_fill_count": len(slippage_rows),
                 "fill_count": len(all_fills),
-            },            },
+            },
         }
         try:
             label_id = persist_meta_training_label(
