@@ -6,13 +6,13 @@ from datetime import datetime
 from typing import Any
 
 from aat_data.canonical import Bar
+from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
 
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.data import Dataset, slice_dataset
 from aat_strategy_lab.engine import run_backtest
 from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.optimizer import optimize_params
-from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
 
 
 def split_by_time(bars_by_symbol: dict[str, list[Bar]], n_blocks: int) -> list[tuple[datetime, datetime]]:
