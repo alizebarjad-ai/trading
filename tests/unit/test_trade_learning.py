@@ -9,9 +9,9 @@ from uuid import uuid4
 import pytest
 
 from aat_ml.trade_learning import (
+    TradeLearningError,
     _validate_source_ref,
     evaluate_trade_learning_drift,
-    TradeLearningError,
 )
 
 
