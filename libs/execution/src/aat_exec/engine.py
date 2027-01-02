@@ -348,6 +348,13 @@ class ExecutionEngine:
         decision_id = uuid7(now)
         meta_training_row_id = intent.signal.get("meta_training_row_id")
         meta_inference_id = intent.signal.get("meta_inference_id")
+        if intent.intent_type is not IntentType.ENTRY and (
+            meta_training_row_id is not None or meta_inference_id is not None
+        ):
+            raise ExecutionError(
+                "META_EVIDENCE_ENTRY_ONLY",
+                "MetaTrainingRow and inference lineage must be attached to the originating entry decision",
+            )
         try:
             meta_training_row_id = str(UUID(str(meta_training_row_id))) if meta_training_row_id else None
             meta_inference_id = str(UUID(str(meta_inference_id))) if meta_inference_id else None
