@@ -625,6 +625,8 @@ def attribute_closed_position(
             {
                 "fill_id": str(row["fill_id"]),
                 "venue_fill_id": str(row["venue_fill_id"]),
+                "decision_id": str(row["decision_id"]),
+                "role": str(row["role"]),
                 "quantity": str(row["quantity"]),
                 "price": str(row["price"]),
                 "fee": str(row["fee"]),
@@ -658,7 +660,9 @@ def attribute_closed_position(
         )
         entry_ref = {
             "source": str(position["venue"]),
-            "observation_id": _sha256([row["venue_fill_id"] for row in entry_fills]),
+            "observation_id": _sha256(
+                [{"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])} for row in entry_fills]
+            ),
             "instrument_id": str(position["instrument_id"]),
             "venue": str(position["venue"]),
             "unit": "instrument_price",
@@ -669,7 +673,9 @@ def attribute_closed_position(
         }
         exit_ref = {
             "source": str(position["venue"]),
-            "observation_id": _sha256([row["venue_fill_id"] for row in exit_fills]),
+            "observation_id": _sha256(
+                [{"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])} for row in exit_fills]
+            ),
             "instrument_id": str(position["instrument_id"]),
             "venue": str(position["venue"]),
             "unit": "instrument_price",
