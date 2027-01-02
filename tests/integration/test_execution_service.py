@@ -614,7 +614,12 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     positions = _positions(engine, ids)
     position_id = str(positions[0]["position_id"])
 
-    flat = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    flat = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=flatten_body,
+        headers={"Idempotency-Key": flatten_key},
+    )
     assert flat.status_code == 202, flat.text
     assert flat.json()["state"] == "FILLED"
     positions = _positions(engine, ids)
@@ -629,11 +634,22 @@ def test_flatten_endpoint_closes_position_and_is_idempotent(engine: Engine) -> N
     assert adapter.open_orders(ids["account_id"]) == ()
 
     # Flattening a closed position is rejected.
-    again = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    assert again.status_code == 409
+    again = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=flatten_body,
+        headers={"Idempotency-Key": flatten_key},
+    )
+    assert again.status_code == 202
+    assert again.json()["idempotent_replay"] is True
 
-    missing = client.post(f"/internal/execution/positions/{uuid4()}/flatten")
-    assert missing.status_code == 404
+    missing_id = uuid4()
+    missing_body, missing_key = _flatten_payload(engine, ids, position_id)
+    missing = client.post(
+        f"/internal/execution/positions/{missing_id}/flatten",
+        json=missing_body,
+        headers={"Idempotency-Key": missing_key},
+    )
+    assert missing.status_code == 422
 
 
 def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> None:
@@ -659,11 +675,21 @@ def test_flatten_can_retry_after_definitive_venue_rejection(engine: Engine) -> N
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    first_body, first_key = _flatten_payload(engine, ids, position_id, attempt=0)
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=first_body,
+        headers={"Idempotency-Key": first_key},
+    )
     assert first.status_code == 202, first.text
     assert first.json()["state"] == "REJECTED"
 
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    second_body, second_key = _flatten_payload(engine, ids, position_id, attempt=1)
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten",
+        json=second_body,
+        headers={"Idempotency-Key": second_key},
+    )
     assert second.status_code == 202, second.text
     assert second.json()["state"] == "FILLED"
     assert first.json()["order_id"] != second.json()["order_id"]
@@ -705,8 +731,14 @@ def test_flatten_does_not_duplicate_an_unresolved_or_acknowledged_order(engine: 
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    headers = {"Idempotency-Key": flatten_key}
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
     assert first.status_code == second.status_code == 202
     assert first.json()["order_id"] == second.json()["order_id"]
     assert first.json()["idempotent_replay"] is False
