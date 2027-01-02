@@ -193,3 +193,80 @@ def test_outcome_reference_must_match_source_data_version() -> None:
             venue="forexer",
             source_data_version="bars-sha256",
         )
+
+
+
+def test_realized_fill_references_may_arrive_after_observation_before_label_time() -> None:
+    as_of = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+    observed_at = as_of + timedelta(minutes=5)
+    received_at = observed_at + timedelta(seconds=3)
+    label_recorded_at = received_at + timedelta(seconds=10)
+    price_ref = {
+        "source": "forexer",
+        "observation_id": "fill-entry-1",
+        "instrument_id": "instrument-eurusd",
+        "venue": "forexer",
+        "unit": "instrument_price",
+        "data_version": "a" * 64,
+        "value": "1.05",
+        "observed_at": observed_at,
+        "received_at": received_at,
+    }
+    _validate_price_ref(
+        {"entry": price_ref},
+        key="entry",
+        expected_value=Decimal("1.05"),
+        expected_observation_at=observed_at,
+        instrument_id="instrument-eurusd",
+        venue="forexer",
+        source_data_version="a" * 64,
+        known_by=label_recorded_at,
+    )
+    cost_ref = {
+        "source": "execution_cost_ledger",
+        "observation_id": "cost-1",
+        "instrument_id": "instrument-eurusd",
+        "venue": "forexer",
+        "unit": "fractional_return",
+        "data_version": "a" * 64,
+        "value": "0.001",
+        "observed_at": observed_at,
+        "received_at": received_at,
+    }
+    _validate_cost_ref(
+        cost_ref,
+        instrument_id="instrument-eurusd",
+        venue="forexer",
+        expected_value=Decimal("0.001"),
+        as_of=as_of,
+        source_data_version="a" * 64,
+        known_by=label_recorded_at,
+    )
+
+
+def test_realized_outcome_reference_received_after_label_time_is_rejected() -> None:
+    observed_at = datetime(2026, 12, 1, 10, 5, tzinfo=UTC)
+    received_at = observed_at + timedelta(seconds=10)
+    with pytest.raises(MetaLabelError, match="label timestamp"):
+        _validate_price_ref(
+            {
+                "entry": {
+                    "source": "forexer",
+                    "observation_id": "fill-entry-late",
+                    "instrument_id": "instrument-eurusd",
+                    "venue": "forexer",
+                    "unit": "instrument_price",
+                    "data_version": "a" * 64,
+                    "value": "1.05",
+                    "observed_at": observed_at,
+                    "received_at": received_at,
+                }
+            },
+            key="entry",
+            expected_value=Decimal("1.05"),
+            expected_observation_at=observed_at,
+            instrument_id="instrument-eurusd",
+            venue="forexer",
+            source_data_version="a" * 64,
+            known_by=observed_at + timedelta(seconds=5),
+        )
