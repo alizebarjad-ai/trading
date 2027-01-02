@@ -56,7 +56,7 @@ def upgrade() -> None:
         CREATE TABLE trading.position_cost_events (
           cost_event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           position_id UUID NOT NULL REFERENCES trading.positions(position_id) ON DELETE RESTRICT,
-          component TEXT NOT NULL CHECK (component IN ('swap','funding','borrow','other')),
+          component TEXT NOT NULL CHECK (component IN ('commission','swap','funding','borrow','other')),
           amount NUMERIC(28,12) NOT NULL,
           currency TEXT NOT NULL,
           occurred_at TIMESTAMPTZ NOT NULL,
@@ -78,7 +78,7 @@ def upgrade() -> None:
         CREATE TABLE trading.position_cost_coverage (
           coverage_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           position_id UUID NOT NULL REFERENCES trading.positions(position_id) ON DELETE RESTRICT,
-          component TEXT NOT NULL CHECK (component IN ('financing')),
+          component TEXT NOT NULL CHECK (component IN ('commission','financing')),
           coverage_start TIMESTAMPTZ NOT NULL,
           coverage_end TIMESTAMPTZ NOT NULL,
           status TEXT NOT NULL CHECK (status IN ('complete','partial','unknown','not_applicable')),
