@@ -105,9 +105,20 @@ def build_strategy_signal(
         raise ValueError("allowed_regimes must be a non-empty tuple")
     if context.direction_probability is None or isinstance(context.direction_probability, bool):
         raise ValueError("direction_probability from a calibrated Direction Model is required")
-    if not math.isfinite(float(context.direction_probability)) or not 0.0 <= context.direction_probability <= 1.0:
+    if (
+        not math.isfinite(float(context.direction_probability))
+        or not 0.0 <= context.direction_probability <= 1.0
+    ):
         raise ValueError("direction_probability must be finite and between 0 and 1")
-    for field in ("model_ref", "calibration_ref", "valuation_currency", "economics_ref", "cost_source_ref", "liquidity_source_ref", "expiry_policy_ref"):
+    for field in (
+        "model_ref",
+        "calibration_ref",
+        "valuation_currency",
+        "economics_ref",
+        "cost_source_ref",
+        "liquidity_source_ref",
+        "expiry_policy_ref",
+    ):
         value = getattr(context, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} is required")

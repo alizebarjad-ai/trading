@@ -75,12 +75,14 @@ class RuntimeSignalPipelineResult:
     pipeline_result: StrategySignalPipelineResult | None = None
 
 
-EVIDENCE_RESOLVED_RUNTIME_BLOCKERS = frozenset({
-    "strategy_probability_not_validated",
-    "net_expected_value_not_calibrated",
-    "cost_liquidity_context_not_verified",
-    "signal_expiry_policy_not_defined",
-})
+EVIDENCE_RESOLVED_RUNTIME_BLOCKERS = frozenset(
+    {
+        "strategy_probability_not_validated",
+        "net_expected_value_not_calibrated",
+        "cost_liquidity_context_not_verified",
+        "signal_expiry_policy_not_defined",
+    }
+)
 
 
 def _aware(value: datetime, field: str) -> None:
@@ -346,7 +348,9 @@ def process_runtime_batch(
     reference_price = batch.candidates[0].reference_price
     if any(item.reference_price != reference_price for item in batch.candidates):
         return RuntimeSignalPipelineResult(
-            status="blocked", blockers=("candidate_reference_price_mismatch",), candidate_blockers=tuple(candidate_blockers)
+            status="blocked",
+            blockers=("candidate_reference_price_mismatch",),
+            candidate_blockers=tuple(candidate_blockers),
         )
     result = process_strategy_outputs(
         coordinator,

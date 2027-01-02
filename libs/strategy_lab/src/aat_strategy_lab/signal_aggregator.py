@@ -156,7 +156,15 @@ def _validate_signal(signal: StrategySignal) -> None:
     if signal.direction_probability is None:
         raise ValueError("direction_probability from a calibrated Direction Model is required")
     _unit_interval(signal.direction_probability, "direction_probability")
-    for field in ("model_ref", "calibration_ref", "valuation_currency", "economics_ref", "cost_source_ref", "liquidity_source_ref", "expiry_policy_ref"):
+    for field in (
+        "model_ref",
+        "calibration_ref",
+        "valuation_currency",
+        "economics_ref",
+        "cost_source_ref",
+        "liquidity_source_ref",
+        "expiry_policy_ref",
+    ):
         value = getattr(signal, field)
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{field} is required")
@@ -352,10 +360,18 @@ def aggregate_strategy_signals(
     }
     if len(evidence_identities) != 1:
         return _flat(
-            context=context, instrument=instrument, instrument_id=instrument_id, venue=venue,
-            timeframe=timeframe, snapshot_hash=snapshot_hash, source_ids=source_ids,
-            signal_ts=signal_ts, data_ts=data_ts, rejected_ids=source_ids,
-            strategy_ids=strategy_ids, reason_codes=("inconsistent_model_or_economic_evidence",),
+            context=context,
+            instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
+            timeframe=timeframe,
+            snapshot_hash=snapshot_hash,
+            source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
+            rejected_ids=source_ids,
+            strategy_ids=strategy_ids,
+            reason_codes=("inconsistent_model_or_economic_evidence",),
         )
 
     if context.news_risk_status in {"blocked", "unknown"}:

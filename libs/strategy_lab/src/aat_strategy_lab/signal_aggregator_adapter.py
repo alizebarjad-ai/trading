@@ -76,8 +76,12 @@ def to_coordinator_signal(
     if type(horizon_bars) is not int or horizon_bars < 1:
         raise ValueError("horizon_bars must be a positive integer")
     required_evidence = (
-        aggregated.model_ref, aggregated.calibration_ref, aggregated.valuation_currency,
-        aggregated.economics_ref, aggregated.cost_source_ref, aggregated.liquidity_source_ref,
+        aggregated.model_ref,
+        aggregated.calibration_ref,
+        aggregated.valuation_currency,
+        aggregated.economics_ref,
+        aggregated.cost_source_ref,
+        aggregated.liquidity_source_ref,
         aggregated.expiry_policy_ref,
     )
     if any(not isinstance(value, str) or not value.strip() for value in required_evidence):
@@ -99,7 +103,9 @@ def to_coordinator_signal(
         or aggregated.cost_as_of is None
         or aggregated.liquidity_as_of is None
     ):
-        raise ValueError("aggregate is missing active model, accepted calibration or verified timestamped cost/liquidity evidence")
+        raise ValueError(
+            "aggregate is missing active model, accepted calibration or verified timestamped cost/liquidity evidence"
+        )
     if aggregated.model_as_of != aggregated.as_of:
         raise ValueError("aggregate model evidence is not aligned to the decision as_of")
     for timestamp, field in (
