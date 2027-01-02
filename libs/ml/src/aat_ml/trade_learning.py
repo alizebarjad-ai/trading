@@ -571,30 +571,37 @@ def attribute_closed_position(
         gross_return = gross_pnl / notional
 
     all_fills = entry_fills + exit_fills
-    fee_complete = bool(all_fills) and all(bool(row["fee_reported"]) for row in all_fills)
-    fee_currencies = {str(row["fee_currency"]).upper() for row in all_fills}
-    if not fee_complete:
-        reasons.append("fill_fees_unreported")
-    elif fee_currencies != {quote_ccy}:
-        reasons.append("fill_fee_currency_conversion_missing")
+    fill_fee_complete = bool(all_fills) and all(bool(row["fee_reported"]) for row in all_fills)
+    fill_fee_currencies = {str(row["fee_currency"]).upper() for row in all_fills}
+    financing_events = [row for row in cost_events if row["component"] != "commission"]
+    commission_events = [row for row in cost_events if row["component"] == "commission"]
 
-    coverage_ok = bool(
-        coverage
-        and coverage["verified"]
-        and coverage["status"] in {"complete", "not_applicable"}
-        and coverage["coverage_start"] <= position["opened_at"]
-        and coverage["coverage_end"] >= position["closed_at"]
-    )
-    if not coverage_ok:
+    def _coverage_complete(record: Any) -> bool:
+        return bool(
+            record
+            and record["verified"]
+            and record["status"] in {"complete", "not_applicable"}
+            and record["coverage_start"] <= position["opened_at"]
+            and record["coverage_end"] >= position["closed_at"]
+        )
+
+    financing_coverage_ok = _coverage_complete(financing_coverage)
+    commission_coverage_ok = _coverage_complete(commission_coverage)
+    if not financing_coverage_ok:
         reasons.append("financing_coverage_incomplete")
-    if coverage is not None:
-        coverage_ref = coverage["source_ref"]
+
+    coverage_provenance_ok: dict[str, bool] = {"commission": True, "financing": True}
+    coverage_observations: list[datetime] = []
+    coverage_receipts: list[datetime] = []
+    for coverage_record in coverages:
+        component = str(coverage_record["component"])
+        coverage_ref = coverage_record["source_ref"]
         try:
             coverage_observed = _timestamp(coverage_ref.get("observed_at"), "coverage.observed_at")
             coverage_received = _timestamp(coverage_ref.get("received_at"), "coverage.received_at")
             _validate_source_ref(
                 coverage_ref,
-                source=str(coverage["source"]),
+                source=str(coverage_record["source"]),
                 observation_id=str(coverage_ref.get("observation_id", "")),
                 instrument_id=str(position["instrument_id"]),
                 venue=str(position["venue"]),
@@ -604,17 +611,21 @@ def attribute_closed_position(
             )
             if (
                 _timestamp(coverage_ref.get("coverage_start"), "coverage.coverage_start")
-                != coverage["coverage_start"]
+                != coverage_record["coverage_start"]
                 or _timestamp(coverage_ref.get("coverage_end"), "coverage.coverage_end")
-                != coverage["coverage_end"]
-                or coverage_ref.get("status") != coverage["status"]
-                or coverage_ref.get("verified") is not coverage["verified"]
+                != coverage_record["coverage_end"]
+                or coverage_ref.get("status") != coverage_record["status"]
+                or coverage_ref.get("component") != component
+                or coverage_ref.get("verified") is not coverage_record["verified"]
             ):
-                raise TradeLearningError("financing coverage metadata mismatch")
+                raise TradeLearningError("cost coverage metadata mismatch")
+            coverage_observations.append(coverage_observed)
+            coverage_receipts.append(coverage_received)
         except (TradeLearningError, AttributeError, TypeError):
-            reasons.append("financing_coverage_provenance_invalid")
-            coverage_ok = False
-    financing_complete = coverage_ok and all(bool(row["verified"]) for row in cost_events)
+            coverage_provenance_ok[component] = False
+            reasons.append(f"{component}_coverage_provenance_invalid")
+
+    event_provenance_ok = True
     for cost_event in cost_events:
         try:
             event_ref = cost_event["source_ref"]
@@ -635,31 +646,74 @@ def attribute_closed_position(
                 != _decimal(cost_event["amount"], "cost_event.amount")
                 or event_ref.get("component") != cost_event["component"]
             ):
-                raise TradeLearningError("financing event source reference value mismatch")
+                raise TradeLearningError("position cost source reference value mismatch")
         except (TradeLearningError, AttributeError, TypeError):
-            financing_complete = False
-            reasons.append("financing_cost_event_provenance_invalid")
+            event_provenance_ok = False
+            reasons.append("position_cost_event_provenance_invalid")
             break
+
     if any(row["received_at"] < row["filled_at"] for row in fills):
         reasons.append("fill_receipt_precedes_execution")
-    if coverage_ok and not financing_complete:
-        reasons.append("financing_cost_event_unverified")
-    if coverage_ok and coverage["status"] == "not_applicable" and cost_events:
+
+    financing_complete = (
+        financing_coverage_ok
+        and coverage_provenance_ok["financing"]
+        and event_provenance_ok
+        and all(bool(row["verified"]) for row in financing_events)
+    )
+    if financing_coverage_ok and financing_coverage["status"] == "not_applicable" and financing_events:
         financing_complete = False
         reasons.append("financing_events_conflict_with_not_applicable_coverage")
-    if financing_complete and any(str(row["currency"]).upper() != quote_ccy for row in cost_events):
+    if financing_complete and any(
+        str(row["currency"]).upper() != quote_ccy for row in financing_events
+    ):
         financing_complete = False
         reasons.append("financing_currency_conversion_missing")
+    if financing_coverage_ok and not financing_complete and not any(
+        reason.startswith("financing_") for reason in reasons
+    ):
+        reasons.append("financing_cost_event_unverified")
 
     fees = None
+    if fill_fee_complete and fill_fee_currencies == {quote_ccy}:
+        if commission_events:
+            reasons.append("duplicate_commission_cost_evidence")
+        else:
+            fees = sum((_decimal(row["fee"], "fill.fee") for row in all_fills), Decimal("0"))
+    elif (
+        commission_coverage_ok
+        and coverage_provenance_ok["commission"]
+        and event_provenance_ok
+        and all(bool(row["verified"]) for row in commission_events)
+        and all(str(row["currency"]).upper() == quote_ccy for row in commission_events)
+    ):
+        if commission_coverage["status"] == "not_applicable" and commission_events:
+            reasons.append("commission_events_conflict_with_not_applicable_coverage")
+        else:
+            fees = (
+                sum((_decimal(row["amount"], "commission_event.amount") for row in commission_events), Decimal("0"))
+                if commission_coverage["status"] == "complete"
+                else Decimal("0")
+            )
+    else:
+        if not fill_fee_complete:
+            reasons.append("fill_fees_unreported")
+        elif fill_fee_currencies != {quote_ccy}:
+            reasons.append("fill_fee_currency_conversion_missing")
+        if not commission_coverage_ok:
+            reasons.append("commission_coverage_incomplete")
+        elif not coverage_provenance_ok["commission"]:
+            reasons.append("commission_coverage_provenance_invalid")
+        elif not event_provenance_ok or not all(bool(row["verified"]) for row in commission_events):
+            reasons.append("commission_cost_event_unverified")
+        elif any(str(row["currency"]).upper() != quote_ccy for row in commission_events):
+            reasons.append("commission_currency_conversion_missing")
+
     financing = None
-    cost_return = net_pnl = net_return = None
-    if fee_complete and fee_currencies == {quote_ccy}:
-        fees = sum((_decimal(row["fee"], "fill.fee") for row in all_fills), Decimal("0"))
     if financing_complete:
         financing = (
-            sum((_decimal(row["amount"], "position_cost.amount") for row in cost_events), Decimal("0"))
-            if coverage["status"] == "complete"
+            sum((_decimal(row["amount"], "financing_cost.amount") for row in financing_events), Decimal("0"))
+            if financing_coverage["status"] == "complete"
             else Decimal("0")
         )
     if fees is not None and financing is not None and gross_pnl is not None and gross_return is not None:
