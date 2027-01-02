@@ -43,6 +43,7 @@ class TradeIntent(Contract):
     take_profit_price: Decimal | None = Field(default=None, gt=0)
     requested_quantity: Decimal | None = Field(default=None, gt=0)
     position_id: UUID | None = None
+    flatten_attempt: int = Field(default=0, ge=0)
 
     signal: dict[str, Any] = Field(default_factory=dict)
     as_of: datetime
@@ -59,6 +60,8 @@ class TradeIntent(Contract):
             raise ValueError("flatten intent requires requested_quantity")
         if self.intent_type is IntentType.ENTRY and self.position_id is not None:
             raise ValueError("entry intent must not reference an open position")
+        if self.intent_type is not IntentType.FLATTEN and self.flatten_attempt != 0:
+            raise ValueError("flatten_attempt is only valid for flatten intents")
         return self
 
     @property
@@ -76,7 +79,9 @@ class TradeIntent(Contract):
         if self.intent_type is IntentType.FLATTEN and self.position_id is not None:
             import hashlib
 
-            return hashlib.sha256(f"{base_key}:position:{self.position_id}".encode()).hexdigest()
+            return hashlib.sha256(
+                f"{base_key}:position:{self.position_id}:attempt:{self.flatten_attempt}".encode()
+            ).hexdigest()
         return base_key
 
 
@@ -113,6 +118,7 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         if intent.requested_quantity is not None
         else None,
         "position_id": str(intent.position_id) if intent.position_id is not None else None,
+        "flatten_attempt": intent.flatten_attempt,
         "as_of": intent.as_of.isoformat(),
         "order_type": order.order_type.value if order is not None else None,
         "limit_price": format(order.limit_price, "f")
