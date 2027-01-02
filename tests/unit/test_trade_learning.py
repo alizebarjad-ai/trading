@@ -7,7 +7,6 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-
 from aat_ml.trade_learning import (
     TradeLearningError,
     _validate_source_ref,
