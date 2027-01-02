@@ -63,8 +63,8 @@ def make_intent(**overrides: Any) -> TradeIntent:
         "as_of": NOW,
     }
     data.update(overrides)
-    if data["intent_type"] is not IntentType.ENTRY:
-        data.setdefault("position_id", uuid4())
+    if data["intent_type"] is not IntentType.ENTRY and data.get("position_id") is None:
+        data["position_id"] = uuid4()
     return TradeIntent(**data)
 
 
