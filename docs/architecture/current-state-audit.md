@@ -290,10 +290,10 @@ This is not yet a passed G0–G10 acceptance. In particular:
 - Existing unit-test helper/call sites were updated to supply family identity. No new tests were added and no backtest, optimization batch, research batch, or training run was executed.
 
 
-## Current main audit — 2027-01-02 (post PRs #152–#154)
+## Current main audit — 2027-01-02 (post PRs #152–#156)
 
 **Repository/ref inspected:** alizebarjad-ai/trading / main  
-**Current main commit:** eeea65309e3b20be55940e62c8636995df30db63  
+**Current main commit:** 805a3856e3ac79c950d34b468544782febb10f6e  
 **Method:** read-only source, PR and workflow inspection. No local workstation, local PostgreSQL, Forexer terminal, Bybit account or licensed-provider session was accessed.
 
 ### Main-branch changes confirmed
@@ -301,6 +301,8 @@ This is not yet a passed G0–G10 acceptance. In particular:
 - PR #152 is merged. Risk Kernel defaults now contain the exact user-approved Family-to-Regime matrix. The append-only policy-version helper is explicit and was not executed against any user database.
 - PR #153 is merged. PaperBrokerAdapter enforces reduce-only direction and quantity, reserves remaining quantities of resting reduce-only orders, and rechecks them at fill time. Immediate market exits may close a position despite a protective stop reservation; the execution engine then cancels the resting stop. PR CI run 1364 and post-merge run 1365 passed checks, integration and dashboard.
 - PR #154 is merged. The read-only deep audit now reports bar receipt timestamps and delays, spread observation provenance and coverage, broker instrument-specification completeness, and commission/swap unknown and verification counts. PR CI run 1369 passed checks, integration and dashboard. Post-merge run 1370 passed checks, integration and dashboard.
+- PR #155 is merged. STATUS, implementation matrix and current-state audit now distinguish source-level implementation from local/provider/operational evidence; PR CI run 1374 passed all three groups.
+- PR #156 is merged. Paper position accounting now derives average entry from the remaining open net position, preserving basis on partial closes and using the reversal fill price when a netting fill crosses zero. The existing Paper adapter test was expanded; no new test function was added. PR CI run 1377 passed all three groups; post-merge run 1378 was in progress at the time of this documentation update.
 - PR #150 remains closed and unmerged. No replacement test suite was created.
 - Vercel deployment records for the PR #153 and #154 merge commits were empty. Both repository-level vercel.json files disable Git deployments.
 
