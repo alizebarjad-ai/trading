@@ -528,9 +528,7 @@ def test_exit_ignores_entry_kill_switch_but_obeys_staleness_and_spread_bypass() 
     intent = make_intent(intent_type=IntentType.EXIT, stop_price=None, requested_quantity=Decimal("10"))
     policy = make_policy()
     # Kill switch halts new entries but must not prevent a risk-reducing exit.
-    ev_halted = evaluate_rules(
-        intent, policy, make_ctx(kill_switches=(kill_switch("global", None),))
-    )
+    ev_halted = evaluate_rules(intent, policy, make_ctx(kill_switches=(kill_switch("global", None),)))
     assert ev_halted.verdict is RiskVerdict.APPROVE
     assert check_result(ev_halted, "R006") == "pass"
     assert ev_halted.checks[5].detail == "R006_EXIT_REDUCES_RISK"
