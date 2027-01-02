@@ -1427,9 +1427,18 @@ class ExecutionEngine:
             return "account has an order in UNKNOWN_SUBMIT awaiting reconciliation"
         issue = conn.execute(
             text(
-                "SELECT issue_type FROM ops.reconciliation_issues WHERE account_id = :aid "
-                "AND resolved_at IS NULL "
-                "AND (:allow_unprotected_exit = FALSE OR issue_type <> 'POSITION_UNPROTECTED') LIMIT 1"
+                "SELECT ri.issue_type FROM ops.reconciliation_issues ri "
+                "WHERE ri.account_id = :aid AND ri.resolved_at IS NULL "
+                "AND NOT ("
+                "  :allow_unprotected_exit = TRUE AND ("
+                "    ri.issue_type = 'POSITION_UNPROTECTED' OR ("
+                "      ri.issue_type = 'ORDER_HISTORY_NOT_FOUND' AND EXISTS ("
+                "        SELECT 1 FROM trading.orders o WHERE o.order_id::text = ri.subject_id "
+                "        AND o.reduce_only = TRUE AND o.order_type IN ('stop', 'stop_limit')"
+                "      )"
+                "    )"
+                "  )"
+                ") LIMIT 1"
             ),
             {"aid": str(account_id), "allow_unprotected_exit": allow_unprotected_exit},
         ).first()
