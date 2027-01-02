@@ -19,8 +19,8 @@ from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.metrics import compute_metrics
 from aat_strategy_lab.models import BacktestResult, Trade
-from aat_strategy_lab.sandbox import instantiate_strategy
 from aat_strategy_lab.risk_adapter import new_risk_gate_stats, record_risk_gate_evaluation
+from aat_strategy_lab.sandbox import instantiate_strategy
 
 
 def run_portfolio_backtest(

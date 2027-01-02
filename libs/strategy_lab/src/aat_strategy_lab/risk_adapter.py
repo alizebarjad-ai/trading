@@ -36,7 +36,7 @@ def evaluate_backtest_entry(
     signal: dict[str, Any],
     signal_bar_ts: datetime,
     timeframe_seconds: int,
-    family: str | None,
+    family: str,
     regime: str,
     equity: float,
     start_equity: float,

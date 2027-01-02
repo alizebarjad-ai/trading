@@ -7,8 +7,8 @@ from typing import Any
 
 import optuna
 from aat_data.canonical import Bar
-
 from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
+
 from aat_strategy_lab.blocks import PARAM_RANGES
 from aat_strategy_lab.costs import CostModel
 from aat_strategy_lab.engine import run_backtest
