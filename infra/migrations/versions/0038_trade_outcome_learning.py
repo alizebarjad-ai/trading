@@ -38,6 +38,21 @@ def upgrade() -> None:
     )
     op.execute(
         """
+        CREATE TABLE trading.position_fill_links (
+          fill_id UUID PRIMARY KEY REFERENCES trading.fills(fill_id) ON DELETE RESTRICT,
+          position_id UUID NOT NULL REFERENCES trading.positions(position_id) ON DELETE RESTRICT,
+          decision_id UUID NOT NULL REFERENCES trading.decisions(decision_id) ON DELETE RESTRICT,
+          role TEXT NOT NULL CHECK (role IN ('entry','exit')),
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          UNIQUE (position_id, fill_id)
+        )
+        """
+    )
+    op.execute(
+        "CREATE INDEX ix_position_fill_links_position_role ON trading.position_fill_links(position_id, role)"
+    )
+    op.execute(
+        """
         CREATE TABLE trading.position_cost_events (
           cost_event_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           position_id UUID NOT NULL REFERENCES trading.positions(position_id) ON DELETE RESTRICT,
@@ -155,6 +170,7 @@ def upgrade() -> None:
         """
     )
     for table, fn in (
+        ("trading.position_fill_links", "trading.forbid_position_fill_link_mutation"),
         ("trading.position_cost_events", "trading.forbid_position_cost_event_mutation"),
         ("trading.position_cost_coverage", "trading.forbid_position_cost_coverage_mutation"),
         ("ml.trade_outcome_attributions", "ml.forbid_trade_outcome_attribution_mutation"),
@@ -176,11 +192,13 @@ def downgrade() -> None:
         ("ml.trade_outcome_attributions", "ml.forbid_trade_outcome_attribution_mutation"),
         ("trading.position_cost_coverage", "trading.forbid_position_cost_coverage_mutation"),
         ("trading.position_cost_events", "trading.forbid_position_cost_event_mutation"),
+        ("trading.position_fill_links", "trading.forbid_position_fill_link_mutation"),
     ):
         op.execute(f"DROP TRIGGER IF EXISTS {fn.split('.')[-1]} ON {table}")
         op.execute(f"DROP FUNCTION IF EXISTS {fn}()")
         op.execute(f"DROP TABLE IF EXISTS {table}")
     op.execute("DROP INDEX IF EXISTS ix_trade_outcomes_scope_time")
+    op.execute("DROP INDEX IF EXISTS ix_position_fill_links_position_role")
     op.execute("DROP INDEX IF EXISTS ix_decisions_meta_training_row")
     op.execute("ALTER TABLE trading.fills DROP COLUMN IF EXISTS fee_reported")
     op.execute("ALTER TABLE trading.fills DROP COLUMN IF EXISTS received_at")
