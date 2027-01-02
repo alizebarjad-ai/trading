@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `2f384a543e7d6b6d1efb7187fa44b4d3a359df9d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `eeea65309e3b20be55940e62c8636995df30db63`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`. Earlier dated sections below are historical snapshots; the final reconciliation section is authoritative for current main.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -299,7 +299,7 @@ model was trained or activated, and no backtest or deployment was run.
 | Backtest and execution gate | Runtime candidate blocker `backtest_validation_deferred` | BLOCKED BY DESIGN | Evidence-backed blockers may be resolved, but the deferred backtest blocker is preserved. Production runtime candidates therefore cannot reach coordinator until the separately authorized backtest phase. Paper/live readiness is not certified. |
 
 
-## Current main reconciliation — PRs #147–#149 (2027-01-02)
+## Historical main reconciliation — PRs #147–#149 (2027-01-02; superseded by PRs #152–#154)
 
 | Capability | Main evidence | Status | Remaining boundary |
 |---|---|---|---|
@@ -331,3 +331,23 @@ model was trained or activated, and no backtest or deployment was run.
 | Required family identity | `aat_strategy_lab.risk_adapter`, `engine`, `portfolio_engine`, `optimizer`, `walkforward`, `sensitivity`, `research` | IMPLEMENTED | Missing family now fails closed rather than defaulting to `mean_reversion` or being added to every regime. |
 | Risk rejection diagnostics | `BacktestResult.metrics["risk_gate"]` in single and portfolio engines | IMPLEMENTED | Counts generated/evaluated/approved/resized/rejected signals and per-rule rejection codes. No backtest was run. |
 
+
+
+## Current main reconciliation — PRs #152–#154 (2027-01-02)
+
+| Capability | Main evidence | Status | Remaining boundary |
+|---|---|---|---|
+| Family-to-Regime risk eligibility | PR #152: DEFAULT_ALLOWED_FAMILIES_BY_REGIME and explicit append-only policy version helper | INTEGRATED | Exact user-approved matrix is in defaults. The version helper has not been executed against any user database; no policy row was changed. |
+| Paper reduce-only enforcement | PR #153: PaperBrokerAdapter._reduce_only_rejection and fill_resting revalidation | INTEGRATED, CI VERIFIED | Wrong-side, no-position and oversized reduce-only requests reject. Outstanding resting exits reserve quantity; immediate market exits can close against a protective stop reservation, after which the execution engine cancels the stop. This is in-memory Paper behavior, not venue certification. |
+| Read-only market-data audit | PR #154: tools/market_data/audit_deep_quality.sql and docs/11-market-data-quality-audit.md | IMPLEMENTED, CI VERIFIED | Adds bar receipt-time diagnostics, spread provenance/coverage, broker specification completeness and commission/swap unknown/verified coverage. The script has not been run against the user's local database. |
+| Runtime-to-Signal path | PR #146, existing bridge and synthetic E2E coverage | INTEGRATED, FAIL-CLOSED | Requires active calibrated model and fresh verified cost/liquidity evidence. The deferred backtest blocker remains authoritative. |
+| Backtest admission | GOVERNING_SPECIFICATION_v1.2.md G10/G11 | BLOCKED BY USER INSTRUCTION | No backtest, optimization, research batch or training on market data until local G10 is completed and the user explicitly resumes the deferred phase. |
+
+### Current external/environment evidence still required
+
+- Run the expanded G10 audit read-only against the actual local PostgreSQL database and review exact instrument/Venue/timeframe counts, first/last timestamps, duplicate/gap/OHLC/receipt-time results, spread history, Forexer specifications, commission/swap completeness and cost/liquidity coverage. Repository CI fixtures are not a substitute.
+- Confirm actual Bybit and Forexer data coverage and source permissions in their respective environments; do not infer coverage from code or historical repository snapshots.
+- Verify licensed news and economic-data account entitlements, provider query coverage and actual/consensus/revision availability. No live provider connection is certified.
+- Verify local Paper isolation, startup/restart/reconciliation/recovery and end-to-end operational behavior before any Paper activation. No Paper activation is authorized here.
+- The active MetaLearner/Direction model and accepted calibration are not provisioned. No training or model activation was performed.
+- No Vercel deployment was created for PR #153 or #154. Root and dashboard vercel.json both set Git deploymentEnabled=false.
