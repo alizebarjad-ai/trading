@@ -120,9 +120,6 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         "requested_quantity": format(intent.requested_quantity, "f")
         if intent.requested_quantity is not None
         else None,
-        "position_id": str(intent.position_id) if intent.position_id is not None else None,
-        "flatten_attempt": intent.flatten_attempt,
-        "emergency_exit": intent.emergency_exit,
         "as_of": intent.as_of.isoformat(),
         "order_type": order.order_type.value if order is not None else None,
         "limit_price": format(order.limit_price, "f")
@@ -131,6 +128,14 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         "time_in_force": order.time_in_force.value if order is not None else None,
         "reduce_only": order.reduce_only if order is not None else None,
     }
+    if intent.intent_type is IntentType.FLATTEN:
+        payload.update(
+            {
+                "position_id": str(intent.position_id) if intent.position_id is not None else None,
+                "flatten_attempt": intent.flatten_attempt,
+                "emergency_exit": intent.emergency_exit,
+            }
+        )
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
