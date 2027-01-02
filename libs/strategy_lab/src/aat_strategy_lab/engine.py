@@ -92,6 +92,7 @@ def _validate_signal(signal: Any) -> dict[str, Any]:
         "rationale_code": str(signal.get("rationale_code", "")),
     }
 
+
 def _validate_protective_prices(
     direction: str,
     entry_price: float,
@@ -99,19 +100,17 @@ def _validate_protective_prices(
     take_profit_price: float | None,
 ) -> None:
     """Reject impossible protective prices before they reach risk sizing or fills."""
-    values = (entry_price, stop_price) if take_profit_price is None else (
-        entry_price, stop_price, take_profit_price
+    values = (
+        (entry_price, stop_price)
+        if take_profit_price is None
+        else (entry_price, stop_price, take_profit_price)
     )
     if not all(math.isfinite(value) and value > 0 for value in values):
         raise SandboxError("entry, stop and take-profit prices must be finite and positive")
     if direction == "long":
-        valid = stop_price < entry_price and (
-            take_profit_price is None or take_profit_price > entry_price
-        )
+        valid = stop_price < entry_price and (take_profit_price is None or take_profit_price > entry_price)
     elif direction == "short":
-        valid = stop_price > entry_price and (
-            take_profit_price is None or take_profit_price < entry_price
-        )
+        valid = stop_price > entry_price and (take_profit_price is None or take_profit_price < entry_price)
     else:
         raise SandboxError(f"invalid protective-price direction: {direction!r}")
     if not valid:
