@@ -50,6 +50,15 @@ def _candidate(
             independence_group=group,
             allowed_regimes=("trend",),
             data_snapshot_hash="a" * 64,
+        direction_probability=0.62,
+        model_ref="direction-model:v1",
+        model_version=1,
+        calibration_ref="calibration:v1",
+        valuation_currency="USD",
+        economics_ref="economics:fixture:v1",
+        cost_source_ref="cost:fixture:v1",
+        liquidity_source_ref="liquidity:fixture:v1",
+        expiry_policy_ref="expiry:fixture:v1",
         ),
     )
 
