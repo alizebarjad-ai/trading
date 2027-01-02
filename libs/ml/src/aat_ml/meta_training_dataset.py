@@ -103,6 +103,7 @@ def _validate_persisted_label(
             instrument_id=instrument_id,
             venue=venue,
             source_data_version=record["source_data_version"],
+            known_by=record.get("created_at", as_of),
         )
         _validate_price_ref(
             refs,
@@ -112,6 +113,7 @@ def _validate_persisted_label(
             instrument_id=instrument_id,
             venue=venue,
             source_data_version=record["source_data_version"],
+            known_by=record.get("created_at", as_of),
         )
         assert outcome.cost_return is not None
         _validate_cost_ref(
@@ -121,6 +123,7 @@ def _validate_persisted_label(
             expected_value=outcome.cost_return,
             as_of=as_of,
             source_data_version=record["source_data_version"],
+            known_by=record.get("created_at", as_of),
         )
     except (MetaLabelError, AssertionError) as exc:
         raise MetaTrainingDatasetError(f"persisted outcome provenance failed validation: {exc}") from exc
@@ -167,7 +170,7 @@ def load_trusted_meta_training_dataset(
         SELECT l.label_id, l.row_id, l.policy_name, l.policy_version, l.policy_sha256,
                l.horizon_seconds, l.entry_at, l.exit_at, l.entry_price, l.exit_price,
                l.side, l.gross_return, l.cost_return, l.net_return, l.success_threshold,
-               l.cost_complete, l.label, l.label_end_at, l.outcome_refs, l.source_data_version,
+               l.cost_complete, l.label, l.label_end_at, l.outcome_refs, l.source_data_version, l.created_at,
                r.instrument_id, r.instrument, r.asset_class, r.timeframe, r.as_of,
                lower(i.venue) AS venue
         FROM ml.meta_training_labels AS l
