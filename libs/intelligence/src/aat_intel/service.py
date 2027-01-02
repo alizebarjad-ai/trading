@@ -24,7 +24,7 @@ from aat_data.features import FeatureRow, write_feature_rows
 from aat_data.gateway import DataGateway
 from aat_ml.features import feature_frame
 from aat_ml.meta_features import MetaMarketContext
-from aat_ml.meta_inference import predict_meta_advisory
+from aat_ml.meta_inference import persist_meta_inference_log, predict_meta_advisory
 from aat_ml.meta_training_data import persist_meta_training_snapshot
 from aat_ml.registry import ModelStore, load_active_model, load_meta_learner_candidate
 from aat_strategy_runtime import (
@@ -76,6 +76,7 @@ class MetaAdvisoryReport:
     status: str
     output: dict[str, Any] | None = None
     reason: str | None = None
+    inference_log_id: str | None = None
     execution_allowed: bool = False
 
     def as_dict(self) -> dict[str, Any]:
@@ -83,6 +84,7 @@ class MetaAdvisoryReport:
             "status": self.status,
             "output": self.output,
             "reason": self.reason,
+            "inference_log_id": self.inference_log_id,
             "execution_allowed": self.execution_allowed,
             "decision_authority": "advisory_only",
         }
@@ -655,6 +657,11 @@ def analyze(
         status="not_attempted",
         reason="analysis persistence is disabled" if not persist else None,
     )
+    market_context: MetaMarketContext | None = None
+    snapshot_messages: list[AgentMessage] = []
+    meta_model_id: str | None = None
+    meta_model_ref: str | None = None
+    meta_learner = None
     if persist:
         _persist(engine, report, instrument_id, timeframe)
         _persist_strategy_runtime(engine, report, instrument_id)
@@ -746,6 +753,8 @@ def analyze(
                                     )
                                 else:
                                     active_record, _artifact = active_model
+                                    meta_model_id = str(active_record.model_id)
+                                    meta_model_ref = active_record.model_ref
                                     if (
                                         active_record.instrument_id != instrument_id
                                         or active_record.timeframe != timeframe
@@ -757,12 +766,14 @@ def analyze(
                                             ),
                                         )
                                     else:
-                                        record, learner = load_meta_learner_candidate(
+                                        record, meta_learner = load_meta_learner_candidate(
                                             engine, model_id=active_record.model_id
                                         )
+                                        meta_model_id = str(record.model_id)
+                                        meta_model_ref = record.model_ref
                                         prediction = predict_meta_advisory(
                                             record=record,
-                                            learner=learner,
+                                            learner=meta_learner,
                                             messages=snapshot_messages,
                                             market=market_context,
                                         )
@@ -787,6 +798,30 @@ def analyze(
                     meta_advisory = MetaAdvisoryReport(
                         status="skipped", reason="trusted MetaLearner snapshot assembly failed"
                     )
+    if meta_snapshot.status == "persisted" and meta_snapshot.row_id and market_context is not None:
+        try:
+            inference_log_id = persist_meta_inference_log(
+                engine,
+                row_id=meta_snapshot.row_id,
+                graph_run_id=report.graph_run_id,
+                status=meta_advisory.status,
+                messages=snapshot_messages,
+                market=market_context,
+                model_id=meta_model_id,
+                model_ref=meta_model_ref,
+                learner=meta_learner,
+                output=meta_advisory.output,
+            )
+            meta_advisory = replace(meta_advisory, inference_log_id=inference_log_id)
+        except Exception:
+            logging.getLogger("aat.intel.meta_advisory").exception(
+                "MetaLearner inference audit persistence failed for graph run %s",
+                report.graph_run_id,
+            )
+            meta_advisory = MetaAdvisoryReport(
+                status="failed",
+                reason="advisory inference audit persistence failed",
+            )
     report = replace(report, meta_snapshot=meta_snapshot, meta_advisory=meta_advisory)
     return report
 
