@@ -173,6 +173,30 @@ class ExecutionEngine:
                 raise ExecutionError("FLATTEN_MARKET_ONLY", "flatten orders must use market execution")
 
         with self._engine.connect() as conn:
+            existing = (
+                conn.execute(
+                    text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
+                    {"k": idempotency_key},
+                )
+                .mappings()
+                .first()
+            )
+            if existing is not None:
+                row = (
+                    conn.execute(
+                        text("SELECT order_id, state FROM trading.orders WHERE decision_id = :d"),
+                        {"d": str(existing["decision_id"])},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if row is not None:
+                    return {
+                        "order_id": UUID(str(row["order_id"])),
+                        "state": OrderState(str(row["state"])),
+                        "decision_id": UUID(str(existing["decision_id"])),
+                        "idempotent_replay": True,
+                    }
             if intent.intent_type is IntentType.FLATTEN:
                 position = (
                     conn.execute(
@@ -206,6 +230,44 @@ class ExecutionEngine:
                         "FLATTEN_QUANTITY_EXCEEDS_POSITION",
                         "risk-approved quantity exceeds the currently open position",
                         status=422,
+                    )
+                attempts = (
+                    conn.execute(
+                        text(
+                            "SELECT d.idempotency_key, COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, "
+                            "o.state FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
+                            "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                            "ORDER BY attempt DESC, d.created_at DESC"
+                        ),
+                        {"pid": str(intent.position_id)},
+                    )
+                    .mappings()
+                    .all()
+                )
+                active = [
+                    row for row in attempts
+                    if str(row["state"]) in {
+                        "RISK_APPROVED", "SUBMITTING", "UNKNOWN_SUBMIT", "ACKNOWLEDGED", "PARTIALLY_FILLED"
+                    }
+                ]
+                if active:
+                    raise ExecutionError(
+                        "FLATTEN_ATTEMPT_ACTIVE",
+                        "an unresolved flatten attempt already exists for this position",
+                        status=409,
+                    )
+                expected_attempt = int(attempts[0]["attempt"]) + 1 if attempts else 0
+                if intent.flatten_attempt != expected_attempt:
+                    raise ExecutionError(
+                        "FLATTEN_ATTEMPT_SEQUENCE",
+                        f"expected flatten attempt {expected_attempt}, received {intent.flatten_attempt}",
+                        status=409,
+                    )
+                if attempts and str(attempts[0]["state"]) not in {"REJECTED", "CANCELED"}:
+                    raise ExecutionError(
+                        "FLATTEN_RECONCILIATION_REQUIRED",
+                        "previous flatten attempt requires venue reconciliation before retry",
+                        status=409,
                     )
             existing = (
                 conn.execute(
@@ -286,7 +348,11 @@ class ExecutionEngine:
                     "bar": intent.signal_bar_ts,
                     "key": idempotency_key,
                     "signal": json.dumps(
-                        {**intent.signal, "position_id": str(intent.position_id)}
+                        {
+                            **intent.signal,
+                            "position_id": str(intent.position_id),
+                            "flatten_attempt": intent.flatten_attempt,
+                        }
                         if intent.intent_type is IntentType.FLATTEN and intent.position_id is not None
                         else intent.signal,
                         sort_keys=True,
