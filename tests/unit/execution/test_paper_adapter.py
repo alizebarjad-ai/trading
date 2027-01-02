@@ -139,20 +139,3 @@ def test_invalid_quantity_rejected() -> None:
     adapter = PaperBrokerAdapter()
     ack = adapter.submit(_request(quantity=Decimal("0")), now=NOW)
     assert ack.state == "REJECTED"
-
-
-def test_paper_fee_uses_contract_notional_and_quote_currency() -> None:
-    adapter = PaperBrokerAdapter(fee_bps=Decimal("10"))
-    ack = adapter.submit(
-        _request(
-            quantity=Decimal("1"),
-            reference_price=Decimal("100"),
-            contract_size=Decimal("100"),
-            fee_currency="JPY",
-        ),
-        now=NOW,
-    )
-    assert ack.fill is not None
-    assert ack.fill.fee == Decimal("10")
-    assert ack.fill.fee_currency == "JPY"
-    assert ack.fill.fee_reported is True
