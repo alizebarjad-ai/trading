@@ -863,7 +863,7 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
                     "SELECT d.intent_type, d.position_id, d.signal ->> 'position_id' AS signal_position_id, "
                         "o.state, o.reduce_only, o.quantity, o.filled_quantity "
                     "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
-                    "WHERE d.intent_type = 'flatten' AND d.portfolio_id = :pid "
+                    "WHERE d.portfolio_id = :pid "
                     "ORDER BY d.created_at DESC LIMIT 1"
                 ),
                 {"pid": ids["portfolio_id"]},
