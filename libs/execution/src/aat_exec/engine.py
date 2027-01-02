@@ -390,6 +390,19 @@ class ExecutionEngine:
                 actor=EXECUTION_ACTOR,
                 audit_action="order.created",
             )
+            if intent.intent_type is IntentType.FLATTEN and intent.position_id is not None:
+                set_position_state(
+                    conn,
+                    position_id=intent.position_id,
+                    event=PositionEvent.EXIT_SENT,
+                    occurred_at=now,
+                    audit_action="position.exiting",
+                    payload={
+                        "reason": intent.signal.get("reason", "SIGNED_FLATTEN"),
+                        "position_id": str(intent.position_id),
+                        "order_id": str(order_id),
+                    },
+                )
             transition_order_state(
                 conn,
                 order_id=order_id,
@@ -501,7 +514,8 @@ class ExecutionEngine:
                     text(
                         "SELECT o.order_id, o.decision_id, o.account_id, o.symbol, o.side, o.quantity, "
                         "o.filled_quantity, o.reduce_only, o.state, d.strategy_id, d.strategy_version, "
-                        "d.portfolio_id, d.instrument_id, d.entry_ref_price, d.stop_price, d.take_profit "
+                        "d.portfolio_id, d.instrument_id, d.entry_ref_price, d.stop_price, d.take_profit, "
+                        "d.intent_type, d.signal "
                         "FROM trading.orders o JOIN trading.decisions d ON d.decision_id = o.decision_id "
                         "WHERE o.order_id = :id FOR UPDATE OF o"
                     ),
@@ -596,6 +610,7 @@ class ExecutionEngine:
                         "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
                         "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
                         "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
+                        "AND (CAST(:flatten_position_id AS uuid) IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
                         "FOR UPDATE"
                     ),
                     {
@@ -603,6 +618,9 @@ class ExecutionEngine:
                         "iid": str(instrument_id),
                         "sid": str(strategy_id),
                         "sv": strategy_version,
+                        "flatten_position_id": row["signal"].get("position_id")
+                        if str(row["intent_type"]) == IntentType.FLATTEN.value
+                        else None,
                     },
                 )
                 .mappings()
