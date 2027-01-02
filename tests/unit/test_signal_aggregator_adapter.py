@@ -188,6 +188,13 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 cost_source_ref="cost:fixture:v1",
                 liquidity_source_ref="liquidity:fixture:v1",
                 expiry_policy_ref="expiry:fixture:v1",
+        model_status="active",
+        calibration_status="accepted",
+        model_as_of=AS_OF,
+        cost_status="verified",
+        cost_as_of=AS_OF,
+        liquidity_status="verified",
+        liquidity_as_of=AS_OF,
             ),
         ],
         SignalAggregationContext(
