@@ -49,6 +49,15 @@ class StrategySignal:
     allowed_regimes: tuple[str, ...]
     data_snapshot_hash: str
     reason_codes: tuple[str, ...] = ()
+    direction_probability: float | None = None
+    model_ref: str | None = None
+    model_version: int | None = None
+    calibration_ref: str | None = None
+    valuation_currency: str | None = None
+    economics_ref: str | None = None
+    cost_source_ref: str | None = None
+    liquidity_source_ref: str | None = None
+    expiry_policy_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +98,15 @@ class AggregatedSignal:
     reason_codes: tuple[str, ...]
     instrument_id: UUID | None = None
     venue: str = ""
+    direction_probability: float | None = None
+    model_ref: str | None = None
+    model_version: int | None = None
+    calibration_ref: str | None = None
+    valuation_currency: str | None = None
+    economics_ref: str | None = None
+    cost_source_ref: str | None = None
+    liquidity_source_ref: str | None = None
+    expiry_policy_ref: str | None = None
 
 
 def _aware(value: datetime, field: str) -> None:
@@ -121,6 +139,15 @@ def _validate_signal(signal: StrategySignal) -> None:
     _unit_interval(signal.confidence, "confidence")
     _unit_interval(signal.signal_strength, "signal_strength")
     _unit_interval(signal.model_agreement, "model_agreement")
+    if signal.direction_probability is None:
+        raise ValueError("direction_probability from a calibrated Direction Model is required")
+    _unit_interval(signal.direction_probability, "direction_probability")
+    for field in ("model_ref", "calibration_ref", "valuation_currency", "economics_ref", "cost_source_ref", "liquidity_source_ref", "expiry_policy_ref"):
+        value = getattr(signal, field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} is required")
+    if type(signal.model_version) is not int or signal.model_version < 1:
+        raise ValueError("model_version must be a positive integer")
     if (
         not isinstance(signal.stop_distance, Decimal)
         or not signal.stop_distance.is_finite()
@@ -198,6 +225,15 @@ def _flat(
         reason_codes=reason_codes,
         instrument_id=instrument_id,
         venue=venue,
+        direction_probability=representative.direction_probability,
+        model_ref=representative.model_ref,
+        model_version=representative.model_version,
+        calibration_ref=representative.calibration_ref,
+        valuation_currency=representative.valuation_currency,
+        economics_ref=representative.economics_ref,
+        cost_source_ref=representative.cost_source_ref,
+        liquidity_source_ref=representative.liquidity_source_ref,
+        expiry_policy_ref=representative.expiry_policy_ref,
     )
 
 
@@ -276,6 +312,19 @@ def aggregate_strategy_signals(
     instrument_id, venue, instrument, timeframe, signal_ts, data_ts, snapshot_hash = next(iter(identities))
     source_ids = tuple(item.signal_id for item in ordered)
     strategy_ids = tuple(sorted({item.strategy_id for item in ordered}))
+    evidence_identities = {
+        (item.direction_probability, item.model_ref, item.model_version, item.calibration_ref,
+         item.valuation_currency, item.economics_ref, item.cost_source_ref,
+         item.liquidity_source_ref, item.expiry_policy_ref)
+        for item in ordered
+    }
+    if len(evidence_identities) != 1:
+        return _flat(
+            context=context, instrument=instrument, instrument_id=instrument_id, venue=venue,
+            timeframe=timeframe, snapshot_hash=snapshot_hash, source_ids=source_ids,
+            signal_ts=signal_ts, data_ts=data_ts, rejected_ids=source_ids,
+            strategy_ids=strategy_ids, reason_codes=("inconsistent_model_or_economic_evidence",),
+        )
 
     if context.news_risk_status in {"blocked", "unknown"}:
         return _flat(
