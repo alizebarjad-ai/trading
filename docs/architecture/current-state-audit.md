@@ -288,3 +288,37 @@ This is not yet a passed G0–G10 acceptance. In particular:
 - `engine.py` and `portfolio_engine.py`: require strategy family and expose `metrics.risk_gate` counts, including rejection counts by Risk Kernel rule code.
 - `optimizer.py`, `walkforward.py`, `research.py`, and `sensitivity.py`: family identity is mandatory and preserved through optimization, walk-forward folds and sensitivity perturbations; research passes the explicit family into walk-forward and stress/sensitivity consume family-bearing parameters.
 - Existing unit-test helper/call sites were updated to supply family identity. No new tests were added and no backtest, optimization batch, research batch, or training run was executed.
+
+
+## Current main audit — 2027-01-02 (post PRs #152–#154)
+
+**Repository/ref inspected:** alizebarjad-ai/trading / main  
+**Current main commit:** eeea65309e3b20be55940e62c8636995df30db63  
+**Method:** read-only source, PR and workflow inspection. No local workstation, local PostgreSQL, Forexer terminal, Bybit account or licensed-provider session was accessed.
+
+### Main-branch changes confirmed
+
+- PR #152 is merged. Risk Kernel defaults now contain the exact user-approved Family-to-Regime matrix. The append-only policy-version helper is explicit and was not executed against any user database.
+- PR #153 is merged. PaperBrokerAdapter enforces reduce-only direction and quantity, reserves remaining quantities of resting reduce-only orders, and rechecks them at fill time. Immediate market exits may close a position despite a protective stop reservation; the execution engine then cancels the resting stop. PR CI run 1364 and post-merge run 1365 passed checks, integration and dashboard.
+- PR #154 is merged. The read-only deep audit now reports bar receipt timestamps and delays, spread observation provenance and coverage, broker instrument-specification completeness, and commission/swap unknown and verification counts. PR CI run 1369 passed checks, integration and dashboard. Post-merge run 1370 passed checks, integration and dashboard.
+- PR #150 remains closed and unmerged. No replacement test suite was created.
+- Vercel deployment records for the PR #153 and #154 merge commits were empty. Both repository-level vercel.json files disable Git deployments.
+
+### Updated readiness assessment
+
+Source-level coding for the Family-to-Regime policy and Paper reduce-only behavior is integrated. G10 audit tooling is more complete, but G10 itself is not passed because the script has not been run against the user's local PostgreSQL database and local market-data files.
+
+The following remain unverified and must not be reported as complete:
+
+1. **G10 local data inventory:** exact local database revision; Forexer/Bybit instrument and timeframe coverage; bar gaps, duplicates, OHLC integrity and receipt-time lineage; historical spread coverage and provenance; broker specifications; commission, swap and liquidity completeness.
+2. **Provider connectivity and entitlement:** licensed news and economic providers, approved account queries, actual/consensus/revision coverage, and gold ETF/supply-demand feeds. Contracts and fixtures do not establish live provider availability.
+3. **MetaLearner/Direction readiness:** no active calibrated production model was provisioned or activated. No training or research run was performed.
+4. **Paper operational readiness:** local credential/database isolation, restart/recovery, reconciliation and full dev end-to-end operation have not been verified. No Paper activation or broker order was performed.
+5. **Backtest phase:** still deferred. No backtest engine correction, strategy backtest, optimization, research batch, or market-data training run was performed.
+
+### Required sequence
+
+- Use the expanded read-only audit against the actual local data environment; do not mutate or backfill data during this audit.
+- Resolve only source-backed coding gaps that remain within the non-backtest phases, using existing in-plan checks and no out-of-plan test suite.
+- Keep provider-dependent gates blocked until real credentials, entitlement and data coverage are verified.
+- After G10 is actually complete, report the exact readiness state and remind the user to resume the separately deferred backtest-engine correction/validation phase. Do not start that phase without the user's explicit approval.
