@@ -29,7 +29,6 @@ class InstrumentInfo:
 
 @dataclass(frozen=True)
 class OpenPosition:
-    position_id: UUID
     instrument_id: UUID
     symbol: str
     family: str
@@ -38,6 +37,7 @@ class OpenPosition:
     quantity: Decimal
     notional: Decimal  # base-currency notional
     open_risk: Decimal  # base-currency risk to stop
+    position_id: UUID | None = None
 
 
 @dataclass(frozen=True)
