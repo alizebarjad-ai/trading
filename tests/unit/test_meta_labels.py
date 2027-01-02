@@ -194,6 +194,7 @@ def test_outcome_reference_must_match_source_data_version() -> None:
             source_data_version="bars-sha256",
         )
 
+
 def test_realized_fill_references_may_arrive_after_observation_before_label_time() -> None:
     as_of = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
     observed_at = as_of + timedelta(minutes=5)
