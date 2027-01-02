@@ -1265,7 +1265,7 @@ class ExecutionEngine:
             attempts = (
                 conn.execute(
                     text(
-                        "SELECT d.idempotency_key, "
+                        "SELECT d.decision_id, d.idempotency_key, o.order_id, "
                         "COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, o.state "
                         "FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
                         "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
@@ -1295,7 +1295,13 @@ class ExecutionEngine:
                     status=409,
                 )
             if active_attempts:
-                attempt = int(active_attempts[0]["attempt"])
+                active = active_attempts[0]
+                return {
+                    "order_id": UUID(str(active["order_id"])),
+                    "decision_id": UUID(str(active["decision_id"])),
+                    "state": OrderState(str(active["state"])),
+                    "idempotent_replay": True,
+                }
             elif attempts:
                 latest = attempts[0]
                 latest_state = str(latest["state"])
