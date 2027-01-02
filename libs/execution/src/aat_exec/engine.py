@@ -627,7 +627,7 @@ class ExecutionEngine:
                         "SELECT position_id, side, quantity, avg_entry_price, stop_price, realized_pnl, state "
                         "FROM trading.positions WHERE account_id = :aid AND instrument_id = :iid "
                         "AND strategy_id = :sid AND strategy_version = :sv AND state <> 'CLOSED' "
-                        "AND (:flatten_position_id IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
+                        "AND (CAST(:flatten_position_id AS uuid) IS NULL OR position_id = CAST(:flatten_position_id AS uuid)) "
                         "FOR UPDATE"
                     ),
                     {
