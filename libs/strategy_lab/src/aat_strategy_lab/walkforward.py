@@ -12,6 +12,7 @@ from aat_strategy_lab.data import Dataset, slice_dataset
 from aat_strategy_lab.engine import run_backtest
 from aat_strategy_lab.market_context import BacktestMarketContext
 from aat_strategy_lab.optimizer import optimize_params
+from aat_strategy_runtime.blocks import FAMILY_TO_TEMPLATE
 
 
 def split_by_time(bars_by_symbol: dict[str, list[Bar]], n_blocks: int) -> list[tuple[datetime, datetime]]:
@@ -45,6 +46,7 @@ def run_walk_forward(
     source: str,
     template: str,
     cost_model: CostModel,
+    family: str | None = None,
     n_folds: int = 3,
     trials_per_fold: int = 6,
     seed: int = 42,
@@ -55,6 +57,15 @@ def run_walk_forward(
     purge_bars: int | None = None,
     market_context: BacktestMarketContext | None = None,
 ) -> dict[str, Any]:
+    # Preserve the canonical family identity in every result. Older callers that
+    # only supplied a template are resolved through the one-to-one registry.
+    resolved_family = family or next(
+        (name for name, registered_template in FAMILY_TO_TEMPLATE.items() if registered_template == template),
+        template,
+    )
+    if family is not None and FAMILY_TO_TEMPLATE.get(family) != template:
+        raise ValueError(f"strategy family {family!r} does not match template {template!r}")
+
     # Purge based on max label horizon and max holding period.
     purge = max(label_horizon, max_holding_period) if purge_bars is None else purge_bars
     purge = max(1, purge)
@@ -173,6 +184,8 @@ def run_walk_forward(
         oos_trades.extend(test_result.trades)
         windows.append(
             {
+                "family": resolved_family,
+                "template": template,
                 "fold": fold,
                 "train_start": train.start.isoformat()
                 if hasattr(train, "start")
@@ -222,6 +235,8 @@ def run_walk_forward(
     efficiency = avg_oos / avg_is if efficiency_valid else 0.0
     positive_fraction = sum(1 for window in windows if window["positive"]) / n_folds if n_folds else 0.0
     return {
+        "family": resolved_family,
+        "template": template,
         "windows": windows,
         "avg_train_return": avg_is,
         "avg_validation_return": avg_val,
