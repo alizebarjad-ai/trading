@@ -170,6 +170,12 @@ def _client(engine: Engine, adapter: Any, *, now: datetime = NOW) -> TestClient:
         adapter=adapter,
         signing_key=KEY,
         now_fn=lambda: now,
+        risk_decision_provider=lambda intent, order, decided_at: _decision_for(
+            intent,
+            quantity=str(intent.requested_quantity),
+            decided_at=decided_at,
+            order=order,
+        ),
     )
     return TestClient(app)
 
