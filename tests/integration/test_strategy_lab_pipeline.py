@@ -49,7 +49,8 @@ def engine() -> Iterator[Engine]:
     with eng.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE strategy.deployments, strategy.validation_reports, "
+                "TRUNCATE ml.trade_outcome_attributions, ml.trade_learning_proposals, "
+                "strategy.deployments, strategy.validation_reports, "
                 "strategy.backtest_runs, strategy.strategy_versions, strategy.strategies"
             )
         )
@@ -276,7 +277,8 @@ def test_research_cycle_uses_validated_llm_proposal(engine: Engine) -> None:
     with engine.begin() as conn:
         conn.execute(
             text(
-                "TRUNCATE strategy.deployments, strategy.validation_reports, "
+                "TRUNCATE ml.trade_outcome_attributions, ml.trade_learning_proposals, "
+                "strategy.deployments, strategy.validation_reports, "
                 "strategy.backtest_runs, strategy.strategy_versions, strategy.strategies"
             )
         )
