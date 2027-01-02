@@ -81,10 +81,10 @@ def test_trade_learning_proposal_waits_for_two_complete_windows() -> None:
 def test_trade_learning_drift_proposes_only_an_inactive_candidate() -> None:
     now = datetime(2027, 1, 2, 12, 0, tzinfo=UTC)
     rows = [
-        {"attribution_id": str(uuid4()), "net_return": 0.001, "exit_at": now - timedelta(days=40-i)}
+        {"attribution_id": str(uuid4()), "net_return": 0.001, "exit_at": now - timedelta(days=40 - i)}
         for i in range(20)
     ] + [
-        {"attribution_id": str(uuid4()), "net_return": -0.2, "exit_at": now - timedelta(days=20-i)}
+        {"attribution_id": str(uuid4()), "net_return": -0.2, "exit_at": now - timedelta(days=20 - i)}
         for i in range(20)
     ]
     engine, proposal_id = _proposal_engine(rows)
