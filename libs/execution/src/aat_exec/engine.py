@@ -2062,13 +2062,14 @@ class ExecutionEngine:
                         occurred_at=now,
                     )
             try:
-                self.flatten_position(
+                result = self.flatten_position(
                     UUID(str(pos["position_id"])),
                     now=now,
                     actor="system:recovery",
                     reason="UNPROTECTED_ON_STARTUP",
                 )
-                flattened += 1
+                if result["state"] is OrderState.FILLED:
+                    flattened += 1
             except ExecutionError:
                 continue
         summary["unprotected_positions"] = unprotected
