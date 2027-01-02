@@ -32,7 +32,7 @@ report = run_trade_learning_cycle(
     ),
     instrument_id=instrument_id,
     strategy_id=strategy_id,
-    as_of=decision_time,
+    as_of=evaluation_time,  # timezone-aware evaluation cutoff after the trades have closed
 )
 
 # Inspect immutable attribution results and the advisory proposal.
@@ -85,12 +85,12 @@ The coverage record uses `unit="coverage_period"` and must independently bind `c
 - The provisional Forexer commission=0/swap=0 assumption is not a verified broker observation and therefore cannot qualify a trade label.
 - Actual fill prices already define realized entry/exit execution prices; weighted fill slippage is retained as a separate execution-quality metric and is not subtracted a second time.
 - Historical fills receive `fee_reported=false` by migration default. They cannot become training-eligible until their fee provenance is independently reconciled.
-- Old positions without `position_fill_links` or `entry_decision_id` remain blocked/not-linked rather than being guessed from symbol and time. Positions with multiple entry decisions are retained for strategy outcome monitoring but are not assigned a misleading single Meta label.
+- Old positions without `position_fill_links` or `entry_decision_id` remain blocked/not-linked rather than being guessed from symbol and time. Positions with multiple entry decisions or outcomes beyond the Meta label horizon are retained for strategy outcome monitoring but are not assigned a misleading single Meta label.
 
 ## Persistence and idempotency
 
 - Position cost events and coverage are append-only and idempotent by venue source event or evidence hash.
-- Trade attributions are append-only and idempotent by `position_id + source_data_version`. A later verified cost-coverage revision creates a new attribution revision; drift monitoring uses only the latest revision per position.
+- Trade attributions are append-only and idempotent by `position_id + source_data_version + policy_name + policy_version`. A later verified cost-coverage revision creates a new attribution revision; drift monitoring uses only the latest revision per position.
 - Meta labels retain their policy name/version/hash and unique row/policy key. Label provenance is revalidated against the time the label was recorded, not incorrectly against the original decision timestamp.
 - Drift proposals are append-only and idempotent by evidence hash.
 
