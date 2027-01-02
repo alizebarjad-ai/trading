@@ -2068,11 +2068,17 @@ class ExecutionEngine:
                     actor="system:recovery",
                     reason="UNPROTECTED_ON_STARTUP",
                 )
+                flatten_attempts += 1
                 if result["state"] is OrderState.FILLED:
                     flattened += 1
-            except ExecutionError:
+            except ExecutionError as exc:
+                flatten_failures.append(
+                    {"position_id": str(pos["position_id"]), "code": exc.code, "detail": exc.detail}
+                )
                 continue
         summary["unprotected_positions"] = unprotected
+        summary["flatten_attempts"] = flatten_attempts
+        summary["flatten_failures"] = flatten_failures
         summary["flattened_positions"] = flattened
         return summary
 
