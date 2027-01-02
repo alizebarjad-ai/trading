@@ -118,3 +118,82 @@ GROUP BY lower(i.venue),i.symbol,i.asset_class,i.tradable,i.base_ccy,i.quote_ccy
 ORDER BY lower(i.venue),i.symbol;
 
 \echo '=== READ ONLY: this script does not insert, update, delete, or alter data. ==='
+
+\echo '=== 8. Historical spread coverage and provenance ==='
+SELECT to_regclass('market_data.spreads') IS NOT NULL AS has_spreads \gset
+\if :has_spreads
+SELECT lower(i.venue) AS venue, i.symbol, s.source, s.version,
+       COUNT(*) AS observations,
+       MIN(s.ts) AS first_observation,
+       MAX(s.ts) AS last_observation,
+       MAX(s.received_at) AS latest_received_at,
+       COUNT(*) FILTER (WHERE s.source IS NULL) AS unknown_source_rows,
+       COUNT(*) FILTER (WHERE s.version IS NULL) AS unknown_version_rows,
+       COUNT(*) FILTER (WHERE s.bid IS NULL OR s.ask IS NULL) AS missing_bid_ask_rows,
+       COUNT(*) FILTER (WHERE s.spread_bps IS NULL) AS missing_spread_bps_rows,
+       COUNT(*) FILTER (WHERE s.bid IS NOT NULL AND s.ask IS NOT NULL AND s.ask < s.bid)
+           AS crossed_bid_ask_rows,
+       MIN(s.spread_bps) AS minimum_spread_bps,
+       AVG(s.spread_bps) AS average_spread_bps,
+       MAX(s.spread_bps) AS maximum_spread_bps
+FROM market_data.spreads s
+JOIN market_data.instruments i ON i.instrument_id = s.instrument_id
+GROUP BY lower(i.venue), i.symbol, s.source, s.version
+ORDER BY lower(i.venue), i.symbol, s.source, s.version;
+\else
+\echo 'market_data.spreads is absent; spread coverage cannot be audited until its schema exists.'
+\endif
+
+\echo '=== 9. Broker instrument-specification coverage ==='
+SELECT to_regclass('market_data.instrument_specs') IS NOT NULL AS has_specs \gset
+\if :has_specs
+SELECT lower(i.venue) AS venue, i.symbol, s.source,
+       COUNT(*) AS specification_versions,
+       COUNT(*) FILTER (WHERE s.verified) AS verified_versions,
+       COUNT(*) FILTER (WHERE NOT s.verified) AS unverified_versions,
+       MIN(s.effective_from) AS earliest_effective_from,
+       MAX(s.effective_from) AS latest_effective_from,
+       MAX(s.received_at) AS latest_received_at,
+       COUNT(*) FILTER (WHERE s.tick_value_profit IS NULL OR s.tick_value_loss IS NULL)
+           AS missing_tick_value_versions,
+       COUNT(*) FILTER (WHERE s.volume_min IS NULL OR s.volume_max IS NULL)
+           AS incomplete_volume_bounds_versions,
+       COUNT(*) FILTER (WHERE s.contract_size IS NULL OR s.tick_size IS NULL OR s.volume_step IS NULL)
+           AS incomplete_required_spec_versions
+FROM market_data.instrument_specs s
+JOIN market_data.instruments i ON i.instrument_id = s.instrument_id
+GROUP BY lower(i.venue), i.symbol, s.source
+ORDER BY lower(i.venue), i.symbol, s.source;
+\else
+\echo 'market_data.instrument_specs is absent; broker-spec coverage cannot be audited until migration 0020 is applied.'
+\endif
+
+\echo '=== 10. Broker commission and financing coverage ==='
+SELECT to_regclass('market_data.instrument_costs') IS NOT NULL AS has_costs \gset
+\if :has_costs
+SELECT lower(i.venue) AS venue, i.symbol, c.source,
+       COUNT(*) AS cost_versions,
+       COUNT(*) FILTER (WHERE c.verified) AS verified_versions,
+       COUNT(*) FILTER (WHERE NOT c.verified) AS unverified_versions,
+       MIN(c.effective_from) AS earliest_effective_from,
+       MAX(c.effective_from) AS latest_effective_from,
+       MAX(c.received_at) AS latest_received_at,
+       COUNT(*) FILTER (
+           WHERE c.commission_value IS NULL OR c.commission_currency IS NULL
+              OR c.commission_basis IS NULL OR c.commission_side IS NULL
+       ) AS incomplete_commission_versions,
+       COUNT(*) FILTER (
+           WHERE c.swap_long IS NULL OR c.swap_short IS NULL OR c.swap_mode IS NULL
+       ) AS incomplete_swap_versions,
+       COUNT(*) FILTER (WHERE c.commission_value IS NULL) AS unknown_commission_versions,
+       COUNT(*) FILTER (WHERE c.swap_long IS NULL OR c.swap_short IS NULL)
+           AS unknown_swap_versions
+FROM market_data.instrument_costs c
+JOIN market_data.instruments i ON i.instrument_id = c.instrument_id
+GROUP BY lower(i.venue), i.symbol, c.source
+ORDER BY lower(i.venue), i.symbol, c.source;
+\else
+\echo 'market_data.instrument_costs is absent; broker-cost coverage cannot be audited until migration 0020 is applied.'
+\endif
+
+\echo '=== READ ONLY: this script does not insert, update, delete, or alter data. ==='
