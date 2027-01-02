@@ -29,6 +29,7 @@ class InstrumentInfo:
 
 @dataclass(frozen=True)
 class OpenPosition:
+    position_id: UUID
     instrument_id: UUID
     symbol: str
     family: str
