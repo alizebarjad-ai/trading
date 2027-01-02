@@ -803,6 +803,11 @@ class ExecutionEngine:
                             "quantity_closed": str(close_qty),
                         },
                     )
+            elif reduce_only:
+                raise ExecutionError(
+                    "EXIT_POSITION_NOT_FOUND",
+                    "reduce-only fill is not bound to an open position",
+                )
         if not reduce_only:
             self._release_risk_reservation_for_order(
                 order_id, status="consumed", reason="filled", now=fill_at
