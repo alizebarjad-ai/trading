@@ -76,7 +76,7 @@ class RuntimeSignalPipelineResult:
 
 
 def _aware(value: datetime, field: str) -> None:
-    if value.tzinfo is None or value.utcoffset() is None:
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{field} must be timezone-aware")
 
 
@@ -118,7 +118,11 @@ def _validate_evidence(
         reasons.append("direction_model_point_in_time_mismatch")
     if evidence.model_data_snapshot_hash != candidate.data_snapshot_hash:
         reasons.append("direction_model_snapshot_mismatch")
-    if not _nonempty(evidence.model_ref) or type(evidence.model_version) is not int or evidence.model_version < 1:
+    if (
+        not _nonempty(evidence.model_ref)
+        or type(evidence.model_version) is not int
+        or evidence.model_version < 1
+    ):
         reasons.append("direction_model_provenance_missing")
     if not _nonempty(evidence.calibration_ref):
         reasons.append("calibration_provenance_missing")
@@ -153,7 +157,19 @@ def _validate_evidence(
             _aware(value, name)
         except ValueError:
             reasons.append(f"{name}_invalid")
-    if evidence.expires_at <= as_of or evidence.expires_at <= candidate.signal_ts:
+    if (
+        isinstance(evidence.expires_at, datetime)
+        and evidence.expires_at.tzinfo is not None
+        and evidence.expires_at.utcoffset() is not None
+        and evidence.expires_at <= as_of
+    ):
+        reasons.append("expiry_policy_expired_or_invalid")
+    elif (
+        isinstance(evidence.expires_at, datetime)
+        and evidence.expires_at.tzinfo is not None
+        and evidence.expires_at.utcoffset() is not None
+        and evidence.expires_at <= candidate.signal_ts
+    ):
         reasons.append("expiry_policy_expired_or_invalid")
     if not _nonempty(evidence.expiry_policy_ref):
         reasons.append("expiry_policy_provenance_missing")
@@ -239,7 +255,11 @@ def process_runtime_batch(
                     max_liquidity_age_s=max_liquidity_age_s,
                 )
             )
-            if type(evidence.strategy_version) is not int or evidence.strategy_version < 1 or not _nonempty(evidence.strategy_id):
+            if (
+                type(evidence.strategy_version) is not int
+                or evidence.strategy_version < 1
+                or not _nonempty(evidence.strategy_id)
+            ):
                 reasons.append("registered_strategy_identity_missing")
         candidate_blockers.append((candidate.candidate_id, tuple(sorted(set(reasons)))))
         if evidence is not None and not reasons:
@@ -298,7 +318,9 @@ def process_runtime_batch(
         )
     if not prepared:
         return RuntimeSignalPipelineResult(
-            status="blocked", blockers=("no_execution_eligible_candidates",), candidate_blockers=tuple(candidate_blockers)
+            status="blocked",
+            blockers=("no_execution_eligible_candidates",),
+            candidate_blockers=tuple(candidate_blockers),
         )
     reference_price = batch.candidates[0].reference_price
     if any(item.reference_price != reference_price for item in batch.candidates):
