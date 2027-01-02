@@ -11,15 +11,22 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from aat_core.config.constants import Mode
-from aat_strategy_runtime.runtime import StrategyRuntimeBatch, StrategyRuntimeCandidate
+from aat_data.canonical import Bar
 
+from aat_strategy_lab.opportunity_engine import (
+    Opportunity,
+    RankedOpportunity,
+    build_opportunity,
+    rank_opportunities,
+    score_opportunity,
+)
 from aat_strategy_lab.signal_aggregator import SignalAggregationContext
 from aat_strategy_lab.signal_coordinator import SignalCoordinator
 from aat_strategy_lab.signal_pipeline import (
@@ -28,6 +35,12 @@ from aat_strategy_lab.signal_pipeline import (
     process_strategy_outputs,
 )
 from aat_strategy_lab.strategy_signal_adapter import StrategySignalContext
+from aat_strategy_runtime.registry import StrategyMarketProfile
+from aat_strategy_runtime.runtime import (
+    StrategyRuntimeBatch,
+    StrategyRuntimeCandidate,
+    evaluate_strategy_runtime,
+)
 
 
 @dataclass(frozen=True)
@@ -73,6 +86,7 @@ class RuntimeSignalPipelineResult:
     blockers: tuple[str, ...]
     candidate_blockers: tuple[tuple[str, tuple[str, ...]], ...]
     pipeline_result: StrategySignalPipelineResult | None = None
+    ranked_opportunities: tuple[RankedOpportunity, ...] = ()
 
 
 EVIDENCE_RESOLVED_RUNTIME_BLOCKERS = frozenset(
@@ -257,7 +271,8 @@ def process_runtime_batch(
     candidate_ids = {item.candidate_id for item in batch.candidates}
     unexpected = set(evidence_by_candidate) - candidate_ids
     candidate_blockers: list[tuple[str, tuple[str, ...]]] = []
-    prepared: list[StrategyOutputCandidate] = []
+    prepared_by_candidate: dict[str, StrategyOutputCandidate] = {}
+    opportunity_by_candidate: dict[str, Opportunity] = {}
     for candidate in batch.candidates:
         reasons = [
             item for item in candidate.execution_blockers if item not in EVIDENCE_RESOLVED_RUNTIME_BLOCKERS
@@ -292,6 +307,51 @@ def process_runtime_batch(
                 or not _nonempty(evidence.strategy_id)
             ):
                 reasons.append("registered_strategy_identity_missing")
+        # Ranking is analytical only. A fully evidenced candidate can be ranked
+        # while the deferred-backtest blocker still prevents signal promotion.
+        rank_blockers = set(reasons) - {"backtest_validation_deferred"}
+        if evidence is not None and not rank_blockers:
+            try:
+                opportunity = build_opportunity(
+                    instrument=candidate.symbol,
+                    direction=candidate.direction,
+                    probability=float(evidence.direction_probability),
+                    payoff=float(evidence.gross_payoff),
+                    cost=float(evidence.transaction_cost),
+                    expected_loss=float(evidence.expected_loss),
+                    valuation_currency=evidence.valuation_currency,
+                    confidence=evidence.confidence,
+                    model_agreement=evidence.model_agreement,
+                    entry_hypothesis=candidate.rationale_code,
+                    invalidation_level=float(candidate.stop_price),
+                    stop_loss=float(candidate.stop_price),
+                    take_profit=float(candidate.take_profit_price),
+                    supporting=[
+                        f"candidate:{candidate.candidate_id}",
+                        f"strategy_family:{candidate.strategy_family}",
+                        f"snapshot_sha256:{candidate.data_snapshot_hash}",
+                    ],
+                    conflicting=[],
+                    model_refs=[
+                        evidence.model_ref,
+                        evidence.calibration_ref,
+                        evidence.economics_ref,
+                        evidence.cost_source_ref,
+                        evidence.liquidity_source_ref,
+                        evidence.expiry_policy_ref,
+                    ],
+                    expires_at=evidence.expires_at.isoformat(),
+                    as_of=batch.as_of.isoformat(),
+                    decision_ref=candidate.candidate_id,
+                )
+                opportunity = replace(
+                    opportunity,
+                    expected_risk=round(float(evidence.expected_loss + evidence.transaction_cost), 6),
+                )
+                opportunity = replace(opportunity, score=score_opportunity(opportunity))
+                opportunity_by_candidate[candidate.candidate_id] = opportunity
+            except (TypeError, ValueError, OverflowError, ArithmeticError):
+                reasons.append("opportunity_economics_invalid")
         candidate_blockers.append((candidate.candidate_id, tuple(sorted(set(reasons)))))
         if evidence is not None and not reasons:
             probability = Decimal(str(evidence.direction_probability))
@@ -336,29 +396,45 @@ def process_runtime_batch(
                 liquidity_status=evidence.liquidity_status,
                 liquidity_as_of=evidence.liquidity_as_of,
             )
-            prepared.append(
-                StrategyOutputCandidate(
-                    output={
-                        "direction": candidate.direction,
-                        "stop_distance": candidate.stop_distance,
-                        "take_profit_distance": candidate.take_profit_distance,
-                        "rationale_code": candidate.rationale_code,
-                    },
-                    context=context,
-                )
+            prepared_by_candidate[candidate.candidate_id] = StrategyOutputCandidate(
+                output={
+                    "direction": candidate.direction,
+                    "stop_distance": candidate.stop_distance,
+                    "take_profit_distance": candidate.take_profit_distance,
+                    "rationale_code": candidate.rationale_code,
+                },
+                context=context,
             )
+    ranked_opportunities = tuple(rank_opportunities(list(opportunity_by_candidate.values())))
+    rank_by_candidate = {
+        candidate_id: rank
+        for rank, ranked in enumerate(ranked_opportunities, start=1)
+        for candidate_id, opportunity in opportunity_by_candidate.items()
+        if opportunity.opportunity_id == ranked.opportunity.opportunity_id
+    }
+    prepared = [
+        prepared_by_candidate[candidate_id]
+        for candidate_id in sorted(
+            prepared_by_candidate,
+            key=lambda item: (rank_by_candidate.get(item, len(rank_by_candidate) + 1), item),
+        )
+    ]
     if unexpected:
         candidate_blockers.append(("__batch__", ("unexpected_candidate_evidence",)))
     blockers = tuple(sorted({reason for _, reasons in candidate_blockers for reason in reasons}))
     if blockers:
         return RuntimeSignalPipelineResult(
-            status="blocked", blockers=blockers, candidate_blockers=tuple(candidate_blockers)
+            status="blocked",
+            blockers=blockers,
+            candidate_blockers=tuple(candidate_blockers),
+            ranked_opportunities=ranked_opportunities,
         )
     if not prepared:
         return RuntimeSignalPipelineResult(
             status="blocked",
             blockers=("no_execution_eligible_candidates",),
             candidate_blockers=tuple(candidate_blockers),
+            ranked_opportunities=ranked_opportunities,
         )
     reference_price = batch.candidates[0].reference_price
     if any(item.reference_price != reference_price for item in batch.candidates):
@@ -366,6 +442,7 @@ def process_runtime_batch(
             status="blocked",
             blockers=("candidate_reference_price_mismatch",),
             candidate_blockers=tuple(candidate_blockers),
+            ranked_opportunities=ranked_opportunities,
         )
     result = process_strategy_outputs(
         coordinator,
@@ -378,5 +455,68 @@ def process_runtime_batch(
         reference_price=reference_price,
     )
     return RuntimeSignalPipelineResult(
-        status="processed", blockers=(), candidate_blockers=tuple(candidate_blockers), pipeline_result=result
+        status="processed",
+        blockers=(),
+        candidate_blockers=tuple(candidate_blockers),
+        pipeline_result=result,
+        ranked_opportunities=ranked_opportunities,
+    )
+
+
+
+@dataclass(frozen=True)
+class RuntimeDecisionCycleResult:
+    """One explicit, point-in-time invocation from market bars to guarded decisions."""
+
+    runtime_batch: StrategyRuntimeBatch
+    decision_result: RuntimeSignalPipelineResult
+
+
+def run_strategy_decision_cycle(
+    coordinator: SignalCoordinator,
+    profile: StrategyMarketProfile,
+    bars: tuple[Bar, ...] | list[Bar],
+    *,
+    as_of: datetime,
+    source_refs: tuple[dict[str, Any], ...] | list[dict[str, Any]],
+    evidence_by_candidate: Mapping[str, RuntimeDecisionEvidence],
+    aggregation_context: SignalAggregationContext,
+    aggregator_strategy_id: UUID,
+    aggregator_strategy_version: int,
+    market: str,
+    session_context: dict[str, Any] | None = None,
+    max_history_bars: int = 5000,
+    timeout_s: float = 3.0,
+    max_cost_age_s: int = 120,
+    max_liquidity_age_s: int = 120,
+) -> RuntimeDecisionCycleResult:
+    """Run online runtime discovery through the sole guarded decision path.
+
+    No data is acquired here. The caller supplies exact point-in-time bars and
+    their source lineage. Existing blockers, including deferred backtest
+    validation, remain authoritative and cannot be bypassed by this orchestrator.
+    """
+    runtime_batch = evaluate_strategy_runtime(
+        profile,
+        bars,
+        as_of=as_of,
+        source_refs=source_refs,
+        session_context=session_context,
+        max_history_bars=max_history_bars,
+        timeout_s=timeout_s,
+    )
+    decision_result = process_runtime_batch(
+        coordinator,
+        runtime_batch,
+        evidence_by_candidate,
+        aggregation_context,
+        aggregator_strategy_id=aggregator_strategy_id,
+        aggregator_strategy_version=aggregator_strategy_version,
+        market=market,
+        max_cost_age_s=max_cost_age_s,
+        max_liquidity_age_s=max_liquidity_age_s,
+    )
+    return RuntimeDecisionCycleResult(
+        runtime_batch=runtime_batch,
+        decision_result=decision_result,
     )
