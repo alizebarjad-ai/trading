@@ -96,6 +96,7 @@ def test_future_bars_are_invisible_and_do_not_change_backtest(engine: Engine) ->
     params = validate_params(
         spec.template, {"lookback": 12, "ema_exit": 12, "risk_per_trade": 0.01, "max_bars": 15}
     )
+    params["strategy_family"] = spec.family
     market_config = json.loads(Path("configs/research/bybit_crypto_spot_1h.json").read_text(encoding="utf-8"))
     market_config["instrument_venues"] = {"BTC-USD": "bybit"}
     market_config["cost_models"] = [
