@@ -880,18 +880,18 @@ class ExecutionEngine:
                 remaining = pos_qty - close_qty
                 prior_realized = Decimal(str(pos_row["realized_pnl"]))
                 position_uuid = UUID(str(pos_row["position_id"]))
-                    conn.execute(
-                        text(
-                            "INSERT INTO trading.position_fill_links (fill_id, position_id, decision_id, role) "
-                            "VALUES (:fill_id, :position_id, :decision_id, :role)"
-                        ),
-                        {
-                            "fill_id": str(fill_id),
-                            "position_id": str(position_uuid),
-                            "decision_id": str(row["decision_id"]),
-                            "role": "exit",
-                        },
-                    )
+                conn.execute(
+                    text(
+                        "INSERT INTO trading.position_fill_links (fill_id, position_id, decision_id, role) "
+                        "VALUES (:fill_id, :position_id, :decision_id, :role)"
+                    ),
+                    {
+                        "fill_id": str(fill_id),
+                        "position_id": str(position_uuid),
+                        "decision_id": str(row["decision_id"]),
+                        "role": "exit",
+                    },
+                )
                 if remaining <= 0:
                     conn.execute(
                         text(
