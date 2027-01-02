@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `cc90ffc0226bfe7d7d124e37059dba043514d165`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `2f384a543e7d6b6d1efb7187fa44b4d3a359df9d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -297,3 +297,26 @@ model was trained or activated, and no backtest or deployment was run.
 | Aggregator provenance | `signal_aggregator.py`, `signal_aggregator_adapter.py` | INTEGRATED | Mixed model/calibration/economic evidence is rejected; provenance and timestamps flow to coordinator/audit metadata. |
 | Risk and Paper handoff | `process_strategy_outputs`, `SignalCoordinator`, existing Risk Kernel and Paper adapter | INTEGRATED, SYNTHETIC E2E VERIFIED | Coordinator remains the only handoff, with signed RiskDecision, portfolio/account binding and idempotency. End-to-end test uses synthetic evidence and the in-memory Paper adapter only. |
 | Backtest and execution gate | Runtime candidate blocker `backtest_validation_deferred` | BLOCKED BY DESIGN | Evidence-backed blockers may be resolved, but the deferred backtest blocker is preserved. Production runtime candidates therefore cannot reach coordinator until the separately authorized backtest phase. Paper/live readiness is not certified. |
+
+
+## Current main reconciliation — PRs #147–#149 (2027-01-02)
+
+| Capability | Main evidence | Status | Remaining boundary |
+|---|---|---|---|
+| Strategy-family catalogue persistence | `infra/migrations/versions/0035_strategy_family_catalogue.py`; PR #147 | INTEGRATED | Do not infer regime eligibility. The exact user-approved Family-to-Regime matrix is not available in repository evidence; retain fail-closed behavior until the exact table is supplied. |
+| Point-in-time Session Context in strategy execution | PR #147 changes to engine, portfolio engine, stress, optimizer and walk-forward | INTEGRATED | Local data coverage and historical performance remain unverified; no backtest is authorized yet. |
+| Volatility stress calculation | PR #147: compounded log-return shock handling | INTEGRATED | Stress calibration and economic sensitivity are deferred to the authorized research phase. |
+| Stop/target invariants | PR #147: single and portfolio engine validation | INTEGRATED | Source-level validation is not profitability evidence. |
+| Walk-forward strategy-family identity | PR #147: family identity retained in folds and optimizer | INTEGRATED | No walk-forward research execution during the current pause. |
+| Opportunity ranking input validation | PR #148: finite/range/price-level validation and fail-closed rejection | INTEGRATED | Economics still require explicit, source-backed payoff, loss and cost evidence. |
+| Position-specific signed flatten | PR #149: position_id bound into TradeIntent/hash, risk context and exit validation; recovery requires authoritative venue-position match | INTEGRATED | Operational broker behavior and local state reconciliation are not certified without authorized environment access. |
+| Runtime-to-Signal handoff | PR #146; existing `runtime_signal_pipeline`, SignalCoordinator and synthetic E2E path | INTEGRATED, FAIL-CLOSED | Active calibrated model and verified cost/liquidity providers are not provisioned; `backtest_validation_deferred` remains. PR #150 was closed without merge and adds no required production capability. |
+
+### Pre-backtest blockers (do not mark G0–G10 complete)
+
+- Exact Family-to-Regime table recovered from the user's saved correction Artifact: `adx_trend` → bull/bear/trend_transition; `price_action` and `price_action_structure` → bull/bear/sideways/trend_transition; `asia_range_breakout` → sideways/low_volatility/trend_transition; `session_adr` → bull/bear/sideways; `london_momentum` and `new_york_continuation` → bull/bear/trend_transition; `session_reversal` → sideways/low_volatility; `crisis_shock` remains empty. Risk Kernel implementation and versioned persisted-policy rollout remain pending.
+- G10 local read-only inventory (Forexer/Bybit files and local PostgreSQL) is not verified in this repository-only session.
+- Commission, swap/financing and historical cost provenance remain unverified where source evidence is absent.
+- Licensed provider credentials, entitlement, account-approved queries and actual/consensus event coverage remain unverified; adapters and fixtures do not prove live connectivity.
+- Paper activation and any broker order remain prohibited before the prescribed gates and explicit authorization.
+- Backtest engine validation and research execution remain deferred until G10 and the user's return-to-backtest instruction.
