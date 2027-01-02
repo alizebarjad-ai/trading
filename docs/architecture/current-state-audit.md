@@ -240,3 +240,39 @@ PR #38 and PR #40 were merged by another process after the pause request. Those 
 
 
 **Documentation follow-up:** implementation matrix, STATUS, current-state audit, docs index and ADR-0010 were updated in main commit `cc90ffc0226bfe7d7d124e37059dba043514d165`. Documentation CI run 1291 completed successfully in checks, integration and dashboard.
+
+
+## Current main audit — 2027-01-02 (post PR #149)
+
+**Repository/ref inspected:** `alizebarjad-ai/trading` / `main`  
+**Current main commit:** `2f384a543e7d6b6d1efb7187fa44b4d3a359df9d`  
+**Method:** read-only GitHub source, commit, branch, PR and workflow inspection. No local workstation, local PostgreSQL, Forexer terminal, Bybit account or licensed-provider session was accessed. No new tests were authored or run during this audit.
+
+### Main-branch changes confirmed after the previous audit
+
+- PR #147 is merged. It persists the strategy-family catalogue and applies point-in-time Session Context through the strategy engine, portfolio engine, stress and walk-forward/optimizer paths; it also corrects compounded volatility stress and stop/target invariants.
+- PR #148 is merged. Opportunity ranking rejects invalid/non-finite values and invalid price levels rather than allowing NaN/boolean/range violations through.
+- PR #149 is merged. Flatten is position-specific and uses a signed Risk Kernel intent. Position identity is included in the intent contract/hash and loaded into risk context. Recovery close is restricted to an authoritative matching venue position; reconciliation exceptions are limited to the explicit reduce-only emergency-exit case.
+- Main's latest workflow run inspected for merge commit `2f384a5` completed successfully (run `53314902547`).
+- No PR is open. PR #150 was closed without merge; its additional integration test is not part of main. The existing PR #146 synthetic E2E path remains the repository evidence for the Runtime-to-Signal-Coordinator handoff.
+- The Vercel project was configured with `commandForIgnoringBuildStep: "exit 0"` and preview deployments disabled to prevent deployments while dashboard work is inactive. Existing deployment history was inspected; this audit created no deployment.
+
+### Current readiness assessment
+
+The repository has substantial integrated code for data provenance, official economic calendars, licensed-news adapter contracts, Bybit derivatives, FX cross-market context, Session/Price Action/ADX families, online Strategy Runtime, Runtime-to-Signal handoff, opportunity input/economics validation, MetaLearner snapshots/labels/OOF/walk-forward primitives, Risk Kernel and signed execution safety.
+
+This is not yet a passed G0–G10 acceptance. In particular:
+
+1. **Family-to-Regime policy:** `libs/risk_kernel/src/aat_risk/policy.py` still contains legacy default families. The exact user-approved family/regime table from the supplied Artifact was not recoverable from the accessible prior context or repository. It must not be guessed; new/unapproved families remain blocked by default.
+2. **Local data audit G10:** actual local PostgreSQL revision, Forexer/Bybit coverage, gaps, spread history and cost completeness have not been verified from this repository-only session. No local writes or extraction occurred.
+3. **Costs and liquidity:** Opportunity and Runtime-to-Signal paths fail closed without explicit verified economics and liquidity evidence. This is correct safety behavior, but provider coverage and historical commission/swap remain unverified.
+4. **Licensed news/economic data:** adapters and official calendar contracts exist, but account credentials, entitlement, approved queries, actual/consensus/revision coverage and live connectivity are not certified. No provider request or new data retrieval occurred.
+5. **Paper and end-to-end operational readiness:** signed flatten and the in-memory Paper adapter exist, but broker connectivity, Paper credential/database isolation, restart/recovery and full local dev cycle are not certified. No Paper activation or order occurred.
+6. **Backtest:** remains intentionally deferred. No engine change, strategy research, training job, backtest or market-data extraction was performed.
+
+### Required next actions and dependencies
+
+- Obtain the exact Family-to-Regime table from the user's Artifact before changing Risk Kernel defaults.
+- Complete remaining source-level coding gaps only where the current code audit demonstrates a concrete omission; use existing in-plan tests only and do not add a new test suite.
+- After all non-backtest coding gates, perform G10 read-only inventory against the user's local data environment. This requires actual authorized access to that local environment; GitHub source inspection cannot substitute for it.
+- Only after G10, report readiness and remind the user to resume the separately deferred backtest-engine correction/validation phase.
