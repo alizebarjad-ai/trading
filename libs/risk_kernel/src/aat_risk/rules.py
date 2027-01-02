@@ -194,10 +194,7 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
             and bar_age is not None
             and bar_age <= policy.max_bar_staleness_bars * ctx.timeframe_seconds
         )
-        r012_ok = (
-            0 <= plan_age <= max_age_s
-            and (bar_is_fresh or intent.emergency_exit)
-        )
+        r012_ok = 0 <= plan_age <= max_age_s and (bar_is_fresh or intent.emergency_exit)
         r012_inputs = {
             "last_bar_ts": ctx.last_bar_ts.isoformat() if ctx.last_bar_ts else None,
             "signal_bar_ts": intent.signal_bar_ts.isoformat(),
@@ -226,7 +223,8 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
         qty = intent.requested_quantity
         if intent.intent_type is IntentType.FLATTEN:
             matching = [
-                p for p in ctx.open_positions
+                p
+                for p in ctx.open_positions
                 if p.position_id == intent.position_id
                 and p.instrument_id == intent.instrument_id
                 and p.strategy_id == intent.strategy_id
@@ -242,7 +240,11 @@ def evaluate_rules(intent: TradeIntent, policy: RiskPolicy, ctx: RiskContext) ->
             if intent.side is not expected_side:
                 return reject(
                     "R013",
-                    {"position_id": str(intent.position_id), "position_side": position.side, "intent_side": intent.side.value},
+                    {
+                        "position_id": str(intent.position_id),
+                        "position_side": position.side,
+                        "intent_side": intent.side.value,
+                    },
                     "R013_FLATTEN_SIDE_MISMATCH",
                 )
             if qty is None or qty <= ZERO or qty > position.quantity:
