@@ -992,7 +992,9 @@ def test_optimizer_and_walk_forward_respect_bounds() -> None:
     bars = make_bars(450)
     source, _, template = breakout_source()
     cost = load_cost_model("equity")
-    opt = optimize_params({"AAA": bars}, source, template, cost, n_trials=4, seed=7, strategy_family="breakout")
+    opt = optimize_params(
+        {"AAA": bars}, source, template, cost, n_trials=4, seed=7, strategy_family="breakout"
+    )
     validated = validate_params(template, opt.best_params)
     assert {key: value for key, value in opt.best_params.items() if key != "strategy_family"} == validated
     assert opt.best_params["strategy_family"] == "breakout"

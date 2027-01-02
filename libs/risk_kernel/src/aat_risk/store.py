@@ -188,20 +188,28 @@ def create_family_regime_policy_version(
     if not approved_by.strip():
         raise KillSwitchError("approved_by is required for a family/regime policy update")
     with engine.connect() as conn:
-        row = conn.execute(
-            text(
-                "SELECT params FROM core.risk_policies "
-                "WHERE portfolio_id IS NOT DISTINCT FROM :pid ORDER BY version DESC LIMIT 1"
-            ),
-            {"pid": str(portfolio_id) if portfolio_id else None},
-        ).mappings().first()
-        if row is None and portfolio_id is not None:
-            row = conn.execute(
+        row = (
+            conn.execute(
                 text(
                     "SELECT params FROM core.risk_policies "
-                    "WHERE portfolio_id IS NULL ORDER BY version DESC LIMIT 1"
+                    "WHERE portfolio_id IS NOT DISTINCT FROM :pid ORDER BY version DESC LIMIT 1"
+                ),
+                {"pid": str(portfolio_id) if portfolio_id else None},
+            )
+            .mappings()
+            .first()
+        )
+        if row is None and portfolio_id is not None:
+            row = (
+                conn.execute(
+                    text(
+                        "SELECT params FROM core.risk_policies "
+                        "WHERE portfolio_id IS NULL ORDER BY version DESC LIMIT 1"
+                    )
                 )
-            ).mappings().first()
+                .mappings()
+                .first()
+            )
     if row is None:
         raise LookupError("no existing risk policy is available to version")
     raw_params = row["params"]

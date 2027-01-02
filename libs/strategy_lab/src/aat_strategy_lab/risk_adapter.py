@@ -57,6 +57,7 @@ def evaluate_backtest_entry(
         raise ValueError("strategy_family is required for backtest risk evaluation")
     selected_family = family.strip()
     policy_params = dict(params)
+    policy_params.pop("allowed_families_by_regime", None)
     policy_params["allowed_instruments"] = list(params.get("allowed_instruments", allowed_symbols))
     if "risk_per_trade_pct" not in policy_params:
         policy_params["risk_per_trade_pct"] = float(policy_params.get("risk_per_trade", 0.01)) * 100.0
@@ -189,9 +190,7 @@ def new_risk_gate_stats() -> dict[str, Any]:
 def record_risk_gate_evaluation(stats: dict[str, Any], evaluation: Evaluation) -> None:
     """Record each evaluated candidate and count actual rejected rules without hiding vetoes."""
     stats["signals_evaluated"] += 1
-    rejected_codes = sorted(
-        {str(check.code) for check in evaluation.checks if str(check.result) == "reject"}
-    )
+    rejected_codes = sorted({str(check.code) for check in evaluation.checks if str(check.result) == "reject"})
     if rejected_codes:
         stats["rejected"] += 1
         counts = stats["rejections_by_rule"]
