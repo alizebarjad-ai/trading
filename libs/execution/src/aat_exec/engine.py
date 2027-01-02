@@ -293,7 +293,11 @@ class ExecutionEngine:
                         "decision_id": UUID(str(existing["decision_id"])),
                         "idempotent_replay": True,
                     }
-            locked = self._lock_reason(conn, intent.account_id)
+            locked = self._lock_reason(
+                conn,
+                intent.account_id,
+                allow_unprotected_exit=intent.intent_type is IntentType.FLATTEN,
+            )
             if locked is not None:
                 raise ExecutionError("ACCOUNT_LOCKED", locked, status=409)
             instrument = (
@@ -1430,7 +1434,9 @@ class ExecutionEngine:
                 },
             )
 
-    def _lock_reason(self, conn: Connection, account_id: UUID) -> str | None:
+    def _lock_reason(
+        self, conn: Connection, account_id: UUID, *, allow_unprotected_exit: bool = False
+    ) -> str | None:
         row = conn.execute(
             text(
                 "SELECT order_id FROM trading.orders WHERE account_id = :aid "
@@ -1443,9 +1449,10 @@ class ExecutionEngine:
         issue = conn.execute(
             text(
                 "SELECT issue_type FROM ops.reconciliation_issues WHERE account_id = :aid "
-                "AND resolved_at IS NULL LIMIT 1"
+                "AND resolved_at IS NULL "
+                "AND (:allow_unprotected_exit = FALSE OR issue_type <> 'POSITION_UNPROTECTED') LIMIT 1"
             ),
-            {"aid": str(account_id)},
+            {"aid": str(account_id), "allow_unprotected_exit": allow_unprotected_exit},
         ).first()
         if issue is not None:
             return f"account has an unresolved reconciliation issue: {issue[0]}"
