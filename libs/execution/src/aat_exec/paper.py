@@ -64,8 +64,8 @@ class PaperBrokerAdapter:
     def connected(self) -> bool:
         return self.is_connected
 
-    def _fee(self, price: Decimal, quantity: Decimal) -> Decimal:
-        return price * quantity * self.fee_bps / Decimal("10000")
+    def _fee(self, price: Decimal, quantity: Decimal, contract_size: Decimal) -> Decimal:
+        return price * quantity * contract_size * self.fee_bps / Decimal("10000")
 
     def _net_quantity(self, account_ref: str, symbol: str) -> Decimal:
         net = Decimal("0")
@@ -186,7 +186,8 @@ class PaperBrokerAdapter:
             venue_fill_id=self._next_id("fill"),
             quantity=request.quantity,
             price=price,
-            fee=self._fee(price, request.quantity),
+            fee=self._fee(price, request.quantity, request.contract_size),
+            fee_currency=request.fee_currency,
             fee_reported=True,
         )
         ack = VenueAck(venue_order_id=venue_order_id, state="FILLED", fill=fill)
@@ -224,7 +225,8 @@ class PaperBrokerAdapter:
             venue_fill_id=self._next_id("fill"),
             quantity=remaining,
             price=price,
-            fee=self._fee(price, remaining),
+            fee=self._fee(price, remaining, order.request.contract_size),
+            fee_currency=order.request.fee_currency,
             fee_reported=True,
         )
         order.state = "FILLED"
