@@ -851,6 +851,15 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
 
     # Fresh adapter = venue lost its resting stop; recovery must flatten.
     lost_venue = ScriptedAdapter(behaviors=["fill"])
+    local_position = _positions(engine, ids)[0]
+    lost_venue.venue_positions = (
+        VenuePositionView(
+            symbol="AAPL",
+            side=str(local_position["side"]),
+            quantity=Decimal(str(local_position["quantity"])),
+            avg_entry_price=Decimal("150"),
+        ),
+    )
     client2 = _client(engine, lost_venue)
     recover = client2.post("/internal/execution/recover")
     assert recover.status_code == 200, recover.text
