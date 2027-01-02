@@ -39,8 +39,12 @@ def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) 
             ):
                 raise ValueError(f"volatility stress requires finite positive OHLC prices for {symbol}")
 
-            def shock(price: float) -> float:
-                return stressed_reference_close * math.exp(factor * math.log(price / reference_close))
+            def shock(
+                price: float,
+                base: float = reference_close,
+                stressed_base: float = stressed_reference_close,
+            ) -> float:
+                return stressed_base * math.exp(factor * math.log(price / base))
 
             new_o, new_h, new_l, new_c = (shock(value) for value in (o, h, low, c))
             new_h = max(new_h, new_o, new_c)
