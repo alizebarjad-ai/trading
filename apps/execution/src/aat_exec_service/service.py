@@ -6,12 +6,13 @@ import asyncio
 import contextlib
 import hmac
 import json
-from urllib.error import HTTPError, URLError
-from urllib.request import Request as URLRequest, urlopen
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as URLRequest
+from urllib.request import urlopen
 from uuid import UUID
 
 from aat_core.config.constants import IntentType
