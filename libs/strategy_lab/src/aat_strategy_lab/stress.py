@@ -30,16 +30,17 @@ def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) 
         if not bars:
             out[symbol] = []
             continue
-        prev_close = float(bars[0].open)
+        reference_close = float(bars[0].open)
+        stressed_reference_close = reference_close
         for bar in bars:
             o, h, low, c = float(bar.open), float(bar.high), float(bar.low), float(bar.close)
-            if min(prev_close, o, h, low, c) <= 0 or not all(
-                math.isfinite(value) for value in (prev_close, o, h, low, c)
+            if min(reference_close, stressed_reference_close, o, h, low, c) <= 0 or not all(
+                math.isfinite(value) for value in (reference_close, stressed_reference_close, o, h, low, c)
             ):
                 raise ValueError(f"volatility stress requires finite positive OHLC prices for {symbol}")
 
             def shock(price: float) -> float:
-                return prev_close * math.exp(factor * math.log(price / prev_close))
+                return stressed_reference_close * math.exp(factor * math.log(price / reference_close))
 
             new_o, new_h, new_l, new_c = (shock(value) for value in (o, h, low, c))
             new_h = max(new_h, new_o, new_c)
@@ -56,7 +57,8 @@ def scale_volatility(bars_by_symbol: dict[str, list[Bar]], factor: float = 2.0) 
                     volume=bar.volume,
                 )
             )
-            prev_close = new_c
+            reference_close = c
+            stressed_reference_close = new_c
         out[symbol] = new_bars
     return out
 
