@@ -42,7 +42,6 @@ def predict_meta_advisory(
     return learner.predict(row)
 
 
-
 def persist_meta_inference_log(
     engine: Engine,
     *,
