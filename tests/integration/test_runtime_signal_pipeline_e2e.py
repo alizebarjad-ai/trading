@@ -30,9 +30,7 @@ def test_real_runtime_candidate_cannot_bypass_deferred_backtest_gate(engine: Eng
 
     bars: list[Bar] = []
     for index in range(119):
-        close = Decimal("1.10000") + (
-            Decimal("0.00002") if index % 2 else Decimal("-0.00002")
-        )
+        close = Decimal("1.10000") + (Decimal("0.00002") if index % 2 else Decimal("-0.00002"))
         bars.append(
             Bar(
                 ts=as_of - timedelta(hours=119 - index),
