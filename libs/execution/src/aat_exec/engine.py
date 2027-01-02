@@ -166,8 +166,47 @@ class ExecutionEngine:
             raise ExecutionError(
                 "EXIT_REQUIRES_REDUCE_ONLY", "exit/reduce/flatten orders must be reduce_only"
             )
+        if intent.intent_type is IntentType.FLATTEN:
+            if intent.position_id is None:
+                raise ExecutionError("FLATTEN_POSITION_REQUIRED", "flatten intent must bind an exact position")
+            if order.order_type is not OrderType.MARKET:
+                raise ExecutionError("FLATTEN_MARKET_ONLY", "flatten orders must use market execution")
 
         with self._engine.connect() as conn:
+            if intent.intent_type is IntentType.FLATTEN:
+                position = (
+                    conn.execute(
+                        text(
+                            "SELECT portfolio_id, account_id, instrument_id, strategy_id, strategy_version, "
+                            "side, quantity, state FROM trading.positions WHERE position_id = :pid"
+                        ),
+                        {"pid": str(intent.position_id)},
+                    )
+                    .mappings()
+                    .first()
+                )
+                if position is None or str(position["state"]) == PositionState.CLOSED.value:
+                    raise ExecutionError("FLATTEN_POSITION_NOT_OPEN", "flatten position is not open", status=409)
+                expected_side = closing_side_for_position(str(position["side"]))
+                if (
+                    str(position["portfolio_id"]) != str(intent.portfolio_id)
+                    or str(position["account_id"]) != str(intent.account_id)
+                    or str(position["instrument_id"]) != str(intent.instrument_id)
+                    or str(position["strategy_id"]) != str(intent.strategy_id)
+                    or int(position["strategy_version"]) != intent.strategy_version
+                    or intent.side.value != expected_side
+                ):
+                    raise ExecutionError(
+                        "FLATTEN_POSITION_MISMATCH",
+                        "signed flatten intent does not match the selected position",
+                        status=422,
+                    )
+                if decision.approved_quantity is None or decision.approved_quantity > Decimal(str(position["quantity"])):
+                    raise ExecutionError(
+                        "FLATTEN_QUANTITY_EXCEEDS_POSITION",
+                        "risk-approved quantity exceeds the currently open position",
+                        status=422,
+                    )
             existing = (
                 conn.execute(
                     text("SELECT decision_id FROM trading.decisions WHERE idempotency_key = :k"),
@@ -246,7 +285,13 @@ class ExecutionEngine:
                     "itype": intent.intent_type.value,
                     "bar": intent.signal_bar_ts,
                     "key": idempotency_key,
-                    "signal": json.dumps(intent.signal, sort_keys=True, default=str),
+                    "signal": json.dumps(
+                        {**intent.signal, "position_id": str(intent.position_id)}
+                        if intent.intent_type is IntentType.FLATTEN and intent.position_id is not None
+                        else intent.signal,
+                        sort_keys=True,
+                        default=str,
+                    ),
                     "rid": str(decision.risk_decision_id),
                     "qty": str(quantity),
                     "ref": str(intent.entry_ref_price),
