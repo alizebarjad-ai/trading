@@ -97,7 +97,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0037_meta_inference_logs"
+    assert rev == "0038_trade_outcome_learning"
     assert {
         "market_data.derivatives_observations",
         "market_data.order_book_snapshots",
@@ -109,7 +109,7 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
     } <= tables
     assert "message_envelope" in agent_columns
     assert {"source", "version"} <= spread_columns
-    assert "position_id" in decision_columns
+    assert {"position_id", "meta_training_row_id", "meta_inference_id"} <= decision_columns
     assert {
         "core.investors",
         "core.portfolios",
@@ -142,6 +142,10 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "ml.oof_predictions",
         "ml.oof_prediction_batches",
         "ml.meta_inference_logs",
+        "ml.trade_outcome_attributions",
+        "ml.trade_learning_proposals",
+        "trading.position_cost_events",
+        "trading.position_cost_coverage",
         "strategy.strategies",
         "strategy.strategy_versions",
         "strategy.backtest_runs",
