@@ -49,6 +49,22 @@ class StrategySignal:
     allowed_regimes: tuple[str, ...]
     data_snapshot_hash: str
     reason_codes: tuple[str, ...] = ()
+    direction_probability: float | None = None
+    model_ref: str | None = None
+    model_version: int | None = None
+    calibration_ref: str | None = None
+    valuation_currency: str | None = None
+    economics_ref: str | None = None
+    cost_source_ref: str | None = None
+    liquidity_source_ref: str | None = None
+    expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +105,22 @@ class AggregatedSignal:
     reason_codes: tuple[str, ...]
     instrument_id: UUID | None = None
     venue: str = ""
+    direction_probability: float | None = None
+    model_ref: str | None = None
+    model_version: int | None = None
+    calibration_ref: str | None = None
+    valuation_currency: str | None = None
+    economics_ref: str | None = None
+    cost_source_ref: str | None = None
+    liquidity_source_ref: str | None = None
+    expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 def _aware(value: datetime, field: str) -> None:
@@ -97,7 +129,12 @@ def _aware(value: datetime, field: str) -> None:
 
 
 def _unit_interval(value: float, field: str) -> None:
-    if isinstance(value, bool) or not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(float(value))
+        or not 0.0 <= float(value) <= 1.0
+    ):
         raise ValueError(f"{field} must be finite and between 0 and 1")
 
 
@@ -121,6 +158,35 @@ def _validate_signal(signal: StrategySignal) -> None:
     _unit_interval(signal.confidence, "confidence")
     _unit_interval(signal.signal_strength, "signal_strength")
     _unit_interval(signal.model_agreement, "model_agreement")
+    if signal.direction_probability is None:
+        raise ValueError("direction_probability from a calibrated Direction Model is required")
+    _unit_interval(signal.direction_probability, "direction_probability")
+    for field in (
+        "model_ref",
+        "calibration_ref",
+        "valuation_currency",
+        "economics_ref",
+        "cost_source_ref",
+        "liquidity_source_ref",
+        "expiry_policy_ref",
+    ):
+        value = getattr(signal, field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} is required")
+    if type(signal.model_version) is not int or signal.model_version < 1:
+        raise ValueError("model_version must be a positive integer")
+    if signal.model_status != "active" or signal.calibration_status != "accepted":
+        raise ValueError("direction model must be active with accepted calibration")
+    if signal.cost_status != "verified" or signal.liquidity_status != "verified":
+        raise ValueError("verified cost and liquidity evidence are required")
+    for value, field in (
+        (signal.model_as_of, "model_as_of"),
+        (signal.cost_as_of, "cost_as_of"),
+        (signal.liquidity_as_of, "liquidity_as_of"),
+    ):
+        if value is None:
+            raise ValueError(f"{field} is required")
+        _aware(value, field)
     if (
         not isinstance(signal.stop_distance, Decimal)
         or not signal.stop_distance.is_finite()
@@ -276,6 +342,42 @@ def aggregate_strategy_signals(
     instrument_id, venue, instrument, timeframe, signal_ts, data_ts, snapshot_hash = next(iter(identities))
     source_ids = tuple(item.signal_id for item in ordered)
     strategy_ids = tuple(sorted({item.strategy_id for item in ordered}))
+    evidence_identities = {
+        (
+            item.direction_probability,
+            item.model_ref,
+            item.model_version,
+            item.calibration_ref,
+            item.valuation_currency,
+            item.economics_ref,
+            item.cost_source_ref,
+            item.liquidity_source_ref,
+            item.expiry_policy_ref,
+            item.model_status,
+            item.calibration_status,
+            item.model_as_of,
+            item.cost_status,
+            item.cost_as_of,
+            item.liquidity_status,
+            item.liquidity_as_of,
+        )
+        for item in ordered
+    }
+    if len(evidence_identities) != 1:
+        return _flat(
+            context=context,
+            instrument=instrument,
+            instrument_id=instrument_id,
+            venue=venue,
+            timeframe=timeframe,
+            snapshot_hash=snapshot_hash,
+            source_ids=source_ids,
+            signal_ts=signal_ts,
+            data_ts=data_ts,
+            rejected_ids=source_ids,
+            strategy_ids=strategy_ids,
+            reason_codes=("inconsistent_model_or_economic_evidence",),
+        )
 
     if context.news_risk_status in {"blocked", "unknown"}:
         return _flat(
@@ -491,4 +593,20 @@ def aggregate_strategy_signals(
         reason_codes=tuple(sorted(reason_codes)),
         instrument_id=instrument_id,
         venue=venue,
+        direction_probability=representative.direction_probability,
+        model_ref=representative.model_ref,
+        model_version=representative.model_version,
+        calibration_ref=representative.calibration_ref,
+        valuation_currency=representative.valuation_currency,
+        economics_ref=representative.economics_ref,
+        cost_source_ref=representative.cost_source_ref,
+        liquidity_source_ref=representative.liquidity_source_ref,
+        expiry_policy_ref=representative.expiry_policy_ref,
+        model_status=representative.model_status,
+        calibration_status=representative.calibration_status,
+        model_as_of=representative.model_as_of,
+        cost_status=representative.cost_status,
+        cost_as_of=representative.cost_as_of,
+        liquidity_status=representative.liquidity_status,
+        liquidity_as_of=representative.liquidity_as_of,
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -32,6 +33,22 @@ class StrategySignalContext:
     independence_group: str
     allowed_regimes: tuple[str, ...]
     data_snapshot_hash: str
+    direction_probability: float | None = None
+    model_ref: str | None = None
+    model_version: int | None = None
+    calibration_ref: str | None = None
+    valuation_currency: str | None = None
+    economics_ref: str | None = None
+    cost_source_ref: str | None = None
+    liquidity_source_ref: str | None = None
+    expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 def _distance(value: Any, field: str) -> Decimal:
@@ -86,6 +103,37 @@ def build_strategy_signal(
         raise ValueError("expires_at must be later than signal_ts")
     if not isinstance(context.allowed_regimes, tuple) or not context.allowed_regimes:
         raise ValueError("allowed_regimes must be a non-empty tuple")
+    if isinstance(context.direction_probability, bool) or not isinstance(
+        context.direction_probability, int | float
+    ):
+        raise ValueError("direction_probability from a calibrated Direction Model is required")
+    if (
+        not math.isfinite(float(context.direction_probability))
+        or not 0.0 <= context.direction_probability <= 1.0
+    ):
+        raise ValueError("direction_probability must be finite and between 0 and 1")
+    for field in (
+        "model_ref",
+        "calibration_ref",
+        "valuation_currency",
+        "economics_ref",
+        "cost_source_ref",
+        "liquidity_source_ref",
+        "expiry_policy_ref",
+    ):
+        value = getattr(context, field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{field} is required")
+    if type(context.model_version) is not int or context.model_version < 1:
+        raise ValueError("model_version must be a positive integer")
+    if context.model_status != "active" or context.calibration_status != "accepted":
+        raise ValueError("direction model must be active with accepted calibration")
+    if context.cost_status != "verified" or context.liquidity_status != "verified":
+        raise ValueError("verified cost and liquidity evidence are required")
+    for field in ("model_as_of", "cost_as_of", "liquidity_as_of"):
+        value = getattr(context, field)
+        if value is None or value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{field} must be timezone-aware")
     if (
         not isinstance(context.expected_value, Decimal)
         or not context.expected_value.is_finite()
@@ -108,6 +156,10 @@ def build_strategy_signal(
     if not isinstance(rationale_code, str) or not rationale_code.strip():
         raise ValueError("rationale_code must be a non-empty string")
 
+    assert context.model_as_of is not None
+    assert context.cost_as_of is not None
+    assert context.liquidity_as_of is not None
+
     identity = {
         "strategy_id": context.strategy_id,
         "strategy_version": context.strategy_version,
@@ -122,6 +174,22 @@ def build_strategy_signal(
         "stop_distance": str(stop_distance),
         "take_profit_distance": str(take_profit_distance),
         "data_snapshot_hash": context.data_snapshot_hash,
+        "direction_probability": context.direction_probability,
+        "model_ref": context.model_ref,
+        "model_version": context.model_version,
+        "calibration_ref": context.calibration_ref,
+        "valuation_currency": context.valuation_currency,
+        "economics_ref": context.economics_ref,
+        "cost_source_ref": context.cost_source_ref,
+        "liquidity_source_ref": context.liquidity_source_ref,
+        "expiry_policy_ref": context.expiry_policy_ref,
+        "model_status": context.model_status,
+        "calibration_status": context.calibration_status,
+        "model_as_of": context.model_as_of.isoformat(),
+        "cost_status": context.cost_status,
+        "cost_as_of": context.cost_as_of.isoformat(),
+        "liquidity_status": context.liquidity_status,
+        "liquidity_as_of": context.liquidity_as_of.isoformat(),
         "rationale_code": rationale_code,
     }
     signal_id = hashlib.sha256(
@@ -150,4 +218,20 @@ def build_strategy_signal(
         allowed_regimes=context.allowed_regimes,
         data_snapshot_hash=context.data_snapshot_hash,
         reason_codes=(rationale_code,),
+        direction_probability=context.direction_probability,
+        model_ref=context.model_ref,
+        model_version=context.model_version,
+        calibration_ref=context.calibration_ref,
+        valuation_currency=context.valuation_currency,
+        economics_ref=context.economics_ref,
+        cost_source_ref=context.cost_source_ref,
+        liquidity_source_ref=context.liquidity_source_ref,
+        expiry_policy_ref=context.expiry_policy_ref,
+        model_status=context.model_status,
+        calibration_status=context.calibration_status,
+        model_as_of=context.model_as_of,
+        cost_status=context.cost_status,
+        cost_as_of=context.cost_as_of,
+        liquidity_status=context.liquidity_status,
+        liquidity_as_of=context.liquidity_as_of,
     )

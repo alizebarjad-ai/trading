@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from decimal import Decimal
 from uuid import UUID
 
@@ -74,10 +75,53 @@ def to_coordinator_signal(
             raise ValueError(f"{name} must be a finite positive Decimal")
     if type(horizon_bars) is not int or horizon_bars < 1:
         raise ValueError("horizon_bars must be a positive integer")
-    if model_version is not None and (type(model_version) is not int or model_version < 1):
-        raise ValueError("model_version must be a positive integer")
-    if model_ref is not None and not model_ref.strip():
-        raise ValueError("model_ref cannot be empty")
+    required_evidence = (
+        aggregated.model_ref,
+        aggregated.calibration_ref,
+        aggregated.valuation_currency,
+        aggregated.economics_ref,
+        aggregated.cost_source_ref,
+        aggregated.liquidity_source_ref,
+        aggregated.expiry_policy_ref,
+    )
+    if any(not isinstance(value, str) or not value.strip() for value in required_evidence):
+        raise ValueError("aggregate is missing calibrated model or verified economic provenance")
+    if (
+        aggregated.direction_probability is None
+        or not math.isfinite(float(aggregated.direction_probability))
+        or not 0.0 <= aggregated.direction_probability <= 1.0
+    ):
+        raise ValueError("aggregate is missing a valid calibrated direction probability")
+    if type(aggregated.model_version) is not int or aggregated.model_version < 1:
+        raise ValueError("aggregate is missing a valid model version")
+    if (
+        aggregated.model_status != "active"
+        or aggregated.calibration_status != "accepted"
+        or aggregated.cost_status != "verified"
+        or aggregated.liquidity_status != "verified"
+        or aggregated.model_as_of is None
+        or aggregated.cost_as_of is None
+        or aggregated.liquidity_as_of is None
+    ):
+        raise ValueError(
+            "aggregate is missing active model, accepted calibration or verified timestamped cost/liquidity evidence"
+        )
+    if aggregated.model_as_of != aggregated.as_of:
+        raise ValueError("aggregate model evidence is not aligned to the decision as_of")
+    for timestamp, field in (
+        (aggregated.cost_as_of, "cost_as_of"),
+        (aggregated.liquidity_as_of, "liquidity_as_of"),
+    ):
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None or timestamp > aggregated.as_of:
+            raise ValueError(f"{field} must be timezone-aware and not later than decision as_of")
+        if (aggregated.as_of - timestamp).total_seconds() > 120:
+            raise ValueError(f"{field} is stale for the decision as_of")
+    if model_ref is not None and model_ref != aggregated.model_ref:
+        raise ValueError("caller model_ref conflicts with aggregate model provenance")
+    if model_version is not None and model_version != aggregated.model_version:
+        raise ValueError("caller model_version conflicts with aggregate model provenance")
+    model_ref = aggregated.model_ref
+    model_version = aggregated.model_version
 
     expires_after_s = int((aggregated.expires_at - aggregated.signal_ts).total_seconds())
     if expires_after_s <= 0:
@@ -110,6 +154,20 @@ def to_coordinator_signal(
         "horizon_bars": horizon_bars,
         "model_ref": model_ref,
         "model_version": model_version,
+        "direction_probability": aggregated.direction_probability,
+        "calibration_ref": aggregated.calibration_ref,
+        "valuation_currency": aggregated.valuation_currency,
+        "economics_ref": aggregated.economics_ref,
+        "cost_source_ref": aggregated.cost_source_ref,
+        "liquidity_source_ref": aggregated.liquidity_source_ref,
+        "expiry_policy_ref": aggregated.expiry_policy_ref,
+        "model_status": aggregated.model_status,
+        "calibration_status": aggregated.calibration_status,
+        "model_as_of": aggregated.model_as_of.isoformat(),
+        "cost_status": aggregated.cost_status,
+        "cost_as_of": aggregated.cost_as_of.isoformat(),
+        "liquidity_status": aggregated.liquidity_status,
+        "liquidity_as_of": aggregated.liquidity_as_of.isoformat(),
     }
     signal_id = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -129,6 +187,22 @@ def to_coordinator_signal(
         "expected_value": str(aggregated.expected_value),
         "expected_risk": str(aggregated.expected_risk),
         "reason_codes": list(aggregated.reason_codes),
+        "direction_probability": aggregated.direction_probability,
+        "model_ref": aggregated.model_ref,
+        "model_version": aggregated.model_version,
+        "calibration_ref": aggregated.calibration_ref,
+        "valuation_currency": aggregated.valuation_currency,
+        "economics_ref": aggregated.economics_ref,
+        "cost_source_ref": aggregated.cost_source_ref,
+        "liquidity_source_ref": aggregated.liquidity_source_ref,
+        "expiry_policy_ref": aggregated.expiry_policy_ref,
+        "model_status": aggregated.model_status,
+        "calibration_status": aggregated.calibration_status,
+        "model_as_of": aggregated.model_as_of.isoformat(),
+        "cost_status": aggregated.cost_status,
+        "cost_as_of": aggregated.cost_as_of.isoformat(),
+        "liquidity_status": aggregated.liquidity_status,
+        "liquidity_as_of": aggregated.liquidity_as_of.isoformat(),
     }
     return Signal(
         signal_id=signal_id,

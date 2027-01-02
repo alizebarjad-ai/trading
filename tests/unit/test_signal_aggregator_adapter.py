@@ -43,6 +43,22 @@ def _aggregate(direction: str = "long"):
         allowed_regimes=("trend",),
         data_snapshot_hash="a" * 64,
         reason_codes=("trend_confirmed",),
+        direction_probability=0.62,
+        model_ref="direction-model:v1",
+        model_version=1,
+        calibration_ref="calibration:v1",
+        valuation_currency="USD",
+        economics_ref="economics:fixture:v1",
+        cost_source_ref="cost:fixture:v1",
+        liquidity_source_ref="liquidity:fixture:v1",
+        expiry_policy_ref="expiry:fixture:v1",
+        model_status="active",
+        calibration_status="accepted",
+        model_as_of=AS_OF,
+        cost_status="verified",
+        cost_as_of=AS_OF,
+        liquidity_status="verified",
+        liquidity_as_of=AS_OF,
     )
     return aggregate_strategy_signals(
         [signal],
@@ -64,8 +80,8 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
         "asset_class": "forex",
         "market": "spot",
         "reference_price": Decimal("1.1050"),
-        "model_ref": "meta_learner:v1",
-        "model_version": 2,
+        "model_ref": "direction-model:v1",
+        "model_version": 1,
     }
 
     first = to_coordinator_signal(aggregate, **kwargs)
@@ -83,8 +99,8 @@ def test_aggregated_signal_converts_to_deterministic_coordinator_contract() -> N
     assert first.data_ts == AS_OF
     assert first.expires_after_s == 300
     assert first.data_snapshot_hash == "a" * 64
-    assert first.model_ref == "meta_learner:v1"
-    assert first.model_version == 2
+    assert first.model_ref == "direction-model:v1"
+    assert first.model_version == 1
     assert first.metadata["source_signal_ids"] == ["strategy-signal-1"]
     assert first.metadata["reason_codes"] == [
         "independent_group_weighting",
@@ -138,6 +154,22 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 independence_group="trend",
                 allowed_regimes=("trend",),
                 data_snapshot_hash="b" * 64,
+                direction_probability=0.62,
+                model_ref="direction-model:v1",
+                model_version=1,
+                calibration_ref="calibration:v1",
+                valuation_currency="USD",
+                economics_ref="economics:fixture:v1",
+                cost_source_ref="cost:fixture:v1",
+                liquidity_source_ref="liquidity:fixture:v1",
+                expiry_policy_ref="expiry:fixture:v1",
+                model_status="active",
+                calibration_status="accepted",
+                model_as_of=AS_OF,
+                cost_status="verified",
+                cost_as_of=AS_OF,
+                liquidity_status="verified",
+                liquidity_as_of=AS_OF,
             ),
             StrategySignal(
                 signal_id="short",
@@ -161,6 +193,22 @@ def test_short_aggregate_maps_to_sell_and_flat_aggregate_is_not_executable() -> 
                 independence_group="reversal",
                 allowed_regimes=("trend",),
                 data_snapshot_hash="b" * 64,
+                direction_probability=0.62,
+                model_ref="direction-model:v1",
+                model_version=1,
+                calibration_ref="calibration:v1",
+                valuation_currency="USD",
+                economics_ref="economics:fixture:v1",
+                cost_source_ref="cost:fixture:v1",
+                liquidity_source_ref="liquidity:fixture:v1",
+                expiry_policy_ref="expiry:fixture:v1",
+                model_status="active",
+                calibration_status="accepted",
+                model_as_of=AS_OF,
+                cost_status="verified",
+                cost_as_of=AS_OF,
+                liquidity_status="verified",
+                liquidity_as_of=AS_OF,
             ),
         ],
         SignalAggregationContext(

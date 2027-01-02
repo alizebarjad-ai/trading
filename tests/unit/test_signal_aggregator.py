@@ -59,6 +59,22 @@ def _signal(
         allowed_regimes=allowed_regimes,
         data_snapshot_hash=data_snapshot_hash,
         reason_codes=("tested_signal",),
+        direction_probability=0.62,
+        model_ref="direction-model:v1",
+        model_version=1,
+        calibration_ref="calibration:v1",
+        valuation_currency="USD",
+        economics_ref="economics:fixture:v1",
+        cost_source_ref="cost:fixture:v1",
+        liquidity_source_ref="liquidity:fixture:v1",
+        expiry_policy_ref="expiry:fixture:v1",
+        model_status="active",
+        calibration_status="accepted",
+        model_as_of=AS_OF,
+        cost_status="verified",
+        cost_as_of=AS_OF,
+        liquidity_status="verified",
+        liquidity_as_of=AS_OF,
     )
 
 
