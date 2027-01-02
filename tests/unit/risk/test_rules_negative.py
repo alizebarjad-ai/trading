@@ -206,6 +206,67 @@ def test_r012_signal_validity() -> None:
     assert_reject(evaluate_rules(intent, policy, make_ctx(now=now)), "R012")
 
 
+def test_signed_emergency_flatten_is_position_bound_and_survives_entry_halts() -> None:
+    position_id = __import__("uuid").uuid4()
+    intent = make_intent(
+        intent_type=IntentType.FLATTEN,
+        side=OrderSide.SELL,
+        stop_price=None,
+        requested_quantity=Decimal("1"),
+        position_id=position_id,
+        emergency_exit=True,
+    )
+    position = open_position(
+        position_id=position_id,
+        instrument_id=INSTRUMENT_ID,
+        strategy_id=STRATEGY_ID,
+        side="long",
+        quantity=Decimal("2"),
+    )
+    ctx = make_ctx(
+        open_positions=(position,),
+        kill_switches=(kill_switch("global", None),),
+        deployment_active=False,
+        last_bar_ts=None,
+    )
+    ev = evaluate_rules(intent, make_policy(), ctx)
+    assert ev.verdict is RiskVerdict.APPROVE
+    assert ev.approved_quantity == Decimal("1")
+    assert check_result(ev, "R006") == "pass"
+    assert check_result(ev, "R011") == "pass"
+    assert check_result(ev, "R012") == "pass"
+
+
+def test_flatten_rejects_wrong_position_side_and_excess_quantity() -> None:
+    position_id = __import__("uuid").uuid4()
+    base = {
+        "intent_type": IntentType.FLATTEN,
+        "side": OrderSide.SELL,
+        "stop_price": None,
+        "requested_quantity": Decimal("3"),
+        "position_id": position_id,
+    }
+    position = open_position(
+        position_id=position_id,
+        instrument_id=INSTRUMENT_ID,
+        strategy_id=STRATEGY_ID,
+        side="long",
+        quantity=Decimal("2"),
+    )
+    ev = evaluate_rules(make_intent(**base), make_policy(), make_ctx(open_positions=(position,)))
+    assert_reject(ev, "R013")
+
+    wrong_side = make_intent(**{**base, "side": OrderSide.BUY, "requested_quantity": Decimal("1")})
+    ev_side = evaluate_rules(wrong_side, make_policy(), make_ctx(open_positions=(position,)))
+    assert_reject(ev_side, "R013")
+
+    wrong_position = make_intent(
+        **{**base, "position_id": __import__("uuid").uuid4(), "requested_quantity": Decimal("1")}
+    )
+    ev_position = evaluate_rules(wrong_position, make_policy(), make_ctx(open_positions=(position,)))
+    assert_reject(ev_position, "R013")
+
+
 # ---------- R013 .. R017 ----------
 
 
