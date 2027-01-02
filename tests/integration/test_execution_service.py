@@ -325,6 +325,52 @@ def _body(intent: TradeIntent, decision: RiskDecision, **order: Any) -> dict[str
     }
 
 
+def _flatten_payload(
+    engine: Engine,
+    ids: dict[str, str],
+    position_id: str,
+    *,
+    attempt: int = 0,
+    emergency_exit: bool = False,
+) -> tuple[dict[str, Any], str]:
+    with engine.connect() as conn:
+        row = (
+            conn.execute(
+                text(
+                    "SELECT instrument_id, strategy_id, strategy_version, side, quantity "
+                    "FROM trading.positions WHERE position_id = :pid"
+                ),
+                {"pid": position_id},
+            )
+            .mappings()
+            .one()
+        )
+    quantity = Decimal(str(row["quantity"]))
+    intent = TradeIntent.model_validate(
+        {
+            "portfolio_id": ids["portfolio_id"],
+            "account_id": ids["account_id"],
+            "mode": "paper",
+            "strategy_id": str(row["strategy_id"]),
+            "strategy_version": int(row["strategy_version"]),
+            "instrument_id": str(row["instrument_id"]),
+            "side": "sell" if str(row["side"]) == "long" else "buy",
+            "intent_type": "flatten",
+            "signal_bar_ts": BAR_TS,
+            "entry_ref_price": "150",
+            "requested_quantity": str(quantity),
+            "position_id": position_id,
+            "flatten_attempt": attempt,
+            "emergency_exit": emergency_exit,
+            "signal": {"reason": "TEST_FLATTEN"},
+            "as_of": NOW,
+        }
+    )
+    order = OrderSpec(reduce_only=True)
+    decision = _decision_for(intent, quantity=str(quantity), order=order)
+    return _body(intent, decision, reduce_only=True), decision.decision_ref
+
+
 def _order_rows(engine: Engine, ids: dict[str, str]) -> list[dict[str, Any]]:
     with engine.connect() as conn:
         rows = (
