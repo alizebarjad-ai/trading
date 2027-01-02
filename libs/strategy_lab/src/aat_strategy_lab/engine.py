@@ -92,6 +92,63 @@ def _validate_signal(signal: Any) -> dict[str, Any]:
         "rationale_code": str(signal.get("rationale_code", "")),
     }
 
+def _validate_protective_prices(
+    direction: str,
+    entry_price: float,
+    stop_price: float,
+    take_profit_price: float | None,
+) -> None:
+    """Reject impossible protective prices before they reach risk sizing or fills."""
+    values = (entry_price, stop_price) if take_profit_price is None else (
+        entry_price, stop_price, take_profit_price
+    )
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        raise SandboxError("entry, stop and take-profit prices must be finite and positive")
+    if direction == "long":
+        valid = stop_price < entry_price and (
+            take_profit_price is None or take_profit_price > entry_price
+        )
+    elif direction == "short":
+        valid = stop_price > entry_price and (
+            take_profit_price is None or take_profit_price < entry_price
+        )
+    else:
+        raise SandboxError(f"invalid protective-price direction: {direction!r}")
+    if not valid:
+        raise SandboxError("stop and take-profit prices must be on the correct side of entry")
+
+
+def _session_context_for_bar(
+    contexts: dict[str, dict[datetime, dict[str, Any]]] | None,
+    symbol: str,
+    ts: datetime,
+) -> dict[str, Any] | None:
+    """Return only session context keyed to this exact closed-bar timestamp."""
+    if contexts is None:
+        return None
+    symbol_context = contexts.get(symbol)
+    if symbol_context is None:
+        return None
+    value = symbol_context.get(ts)
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise SandboxError("session_context must be a mapping")
+    as_of = value.get("as_of")
+    last_bar_at = value.get("last_bar_at")
+    if (
+        not isinstance(as_of, datetime)
+        or as_of.tzinfo is None
+        or as_of.utcoffset() is None
+        or as_of != ts
+        or not isinstance(last_bar_at, datetime)
+        or last_bar_at.tzinfo is None
+        or last_bar_at.utcoffset() is None
+        or last_bar_at > ts
+    ):
+        raise SandboxError("session_context must be point-in-time and contain no future bars")
+    return value
+
 
 def _run_symbol(
     symbol: str,
@@ -106,6 +163,7 @@ def _run_symbol(
     strategy_version: int,
     fx_rate: float = 1.0,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
 ) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
     state: dict[str, Any] = {}
     position: _Position | None = None
@@ -219,6 +277,7 @@ def _run_symbol(
                 entry_price = o * (1.0 - cost_rate)
                 stop = entry_price + stop_distance
                 tp = entry_price - sig["take_profit_distance"] if sig["take_profit_distance"] else None
+            _validate_protective_prices(sig["direction"], entry_price, stop, tp)
             # Evaluate the candidate through the production Risk Kernel rules.
             from aat_strategy_lab.risk_adapter import evaluate_backtest_entry
 
@@ -330,6 +389,7 @@ def _run_symbol(
             "in_position": position is not None,
             "side": position.side if position is not None else None,
             "bars_held": (i - position.entry_index) if position is not None else 0,
+            "session_context": _session_context_for_bar(session_context_by_symbol, symbol, bar.ts),
         }
         raw_signal = strategy.on_bar(ctx)
         if raw_signal is not None and position is None and not halted:
@@ -369,6 +429,7 @@ def run_backtest(
     max_dd_halt: float = DEFAULT_MAX_DD_HALT,
     fx_rate: float | dict[str, float] | None = None,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
 ) -> BacktestResult:
     if not isinstance(cost_model, CostModel):
         raise ValueError("cost_model is required for every backtest")
@@ -407,6 +468,7 @@ def run_backtest(
             max_dd_halt=max_dd_halt,
             fx_rate=fx_rate,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
     allocation = initial_equity
     code_hash = hashlib.sha256(strategy_code.encode("utf-8")).hexdigest()
@@ -443,6 +505,7 @@ def run_backtest(
             strategy_version=max(1, version),
             fx_rate=sym_fx,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         all_trades.extend(trades)
         per_symbol_curves[symbol] = curve
