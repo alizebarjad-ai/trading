@@ -116,7 +116,15 @@ def _validate_source_ref(
     observed_at: datetime,
     received_at: datetime,
 ) -> None:
-    required = ("source", "observation_id", "instrument_id", "venue", "data_version", "observed_at", "received_at")
+    required = (
+        "source",
+        "observation_id",
+        "instrument_id",
+        "venue",
+        "data_version",
+        "observed_at",
+        "received_at",
+    )
     if not isinstance(source_ref, dict) or any(source_ref.get(key) is None for key in required):
         raise TradeLearningError("cost source reference is incomplete")
     if (
@@ -162,19 +170,25 @@ def record_position_cost_event(
     _aware(received_at, "received_at")
     if received_at < occurred_at:
         raise TradeLearningError("received_at cannot precede occurred_at")
-    if not all(isinstance(v, str) and v.strip() for v in (currency, source, source_event_id, source_data_version)):
+    if not all(
+        isinstance(v, str) and v.strip() for v in (currency, source, source_event_id, source_data_version)
+    ):
         raise TradeLearningError("currency and source identity fields are required")
     if len(source_data_version) != 64 or any(ch not in "0123456789abcdef" for ch in source_data_version):
         raise TradeLearningError("source_data_version must be a lowercase SHA-256 digest")
     with engine.connect() as conn:
-        position = conn.execute(
-            text(
-                "SELECT p.instrument_id, p.opened_at, p.closed_at, lower(i.venue) AS venue "
-                "FROM trading.positions p JOIN market_data.instruments i USING (instrument_id) "
-                "WHERE p.position_id = :id"
-            ),
-            {"id": canonical_position_id},
-        ).mappings().first()
+        position = (
+            conn.execute(
+                text(
+                    "SELECT p.instrument_id, p.opened_at, p.closed_at, lower(i.venue) AS venue "
+                    "FROM trading.positions p JOIN market_data.instruments i USING (instrument_id) "
+                    "WHERE p.position_id = :id"
+                ),
+                {"id": canonical_position_id},
+            )
+            .mappings()
+            .first()
+        )
     if position is None:
         raise TradeLearningError("unknown position")
     if occurred_at < position["opened_at"] or (
@@ -266,20 +280,26 @@ def record_position_cost_coverage(
     if not isinstance(source, str) or not source.strip() or not isinstance(source_ref, dict):
         raise TradeLearningError("coverage source and source reference are required")
     with engine.connect() as conn:
-        position = conn.execute(
-            text(
-                "SELECT p.instrument_id, lower(i.venue) AS venue "
-                "FROM trading.positions p JOIN market_data.instruments i USING (instrument_id) "
-                "WHERE p.position_id = :id"
-            ),
-            {"id": canonical_position_id},
-        ).mappings().first()
+        position = (
+            conn.execute(
+                text(
+                    "SELECT p.instrument_id, lower(i.venue) AS venue "
+                    "FROM trading.positions p JOIN market_data.instruments i USING (instrument_id) "
+                    "WHERE p.position_id = :id"
+                ),
+                {"id": canonical_position_id},
+            )
+            .mappings()
+            .first()
+        )
     if position is None:
         raise TradeLearningError("unknown position")
     required = ("observation_id", "data_version", "observed_at", "received_at")
     if any(not isinstance(source_ref.get(key), str) or not source_ref[key].strip() for key in required):
         raise TradeLearningError("coverage source reference is incomplete")
-    if len(source_ref["data_version"]) != 64 or any(ch not in "0123456789abcdef" for ch in source_ref["data_version"]):
+    if len(source_ref["data_version"]) != 64 or any(
+        ch not in "0123456789abcdef" for ch in source_ref["data_version"]
+    ):
         raise TradeLearningError("coverage data_version must be a lowercase SHA-256 digest")
     observed_at = _timestamp(source_ref["observed_at"], "source_ref.observed_at")
     received_at = _timestamp(source_ref["received_at"], "source_ref.received_at")
@@ -296,7 +316,9 @@ def record_position_cost_coverage(
         or source_ref.get("status") != status
         or source_ref.get("verified") is not verified
     ):
-        raise TradeLearningError("coverage reference does not match position scope, period or verification status")
+        raise TradeLearningError(
+            "coverage reference does not match position scope, period or verification status"
+        )
     digest = _sha256(
         {
             "position_id": canonical_position_id,
@@ -364,23 +386,27 @@ def attribute_closed_position(
     except ValueError as exc:
         raise TradeLearningError("position_id must be a UUID") from exc
     with engine.connect() as conn:
-        position = conn.execute(
-            text(
-                """
-                SELECT p.position_id, p.account_id, p.instrument_id, p.strategy_id,
-                       p.strategy_version, p.side, p.avg_entry_price, p.opened_at,
-                       p.closed_at, p.quantity, p.state, p.entry_decision_id,
-                       i.symbol, i.asset_class, i.quote_ccy, i.contract_size, lower(i.venue) AS venue,
-                       d.as_of AS decision_as_of, d.created_at AS decision_created_at,
-                       d.meta_training_row_id, d.meta_inference_id, d.signal_bar_ts
-                FROM trading.positions p
-                JOIN market_data.instruments i USING (instrument_id)
-                LEFT JOIN trading.decisions d ON d.decision_id = p.entry_decision_id
-                WHERE p.position_id = :id
-                """
-            ),
-            {"id": canonical_position_id},
-        ).mappings().first()
+        position = (
+            conn.execute(
+                text(
+                    """
+                    SELECT p.position_id, p.account_id, p.instrument_id, p.strategy_id,
+                           p.strategy_version, p.side, p.avg_entry_price, p.opened_at,
+                           p.closed_at, p.quantity, p.state, p.entry_decision_id,
+                           i.symbol, i.asset_class, i.quote_ccy, i.contract_size, lower(i.venue) AS venue,
+                           d.as_of AS decision_as_of, d.created_at AS decision_created_at,
+                           d.meta_training_row_id, d.meta_inference_id, d.signal_bar_ts
+                    FROM trading.positions p
+                    JOIN market_data.instruments i USING (instrument_id)
+                    LEFT JOIN trading.decisions d ON d.decision_id = p.entry_decision_id
+                    WHERE p.position_id = :id
+                    """
+                ),
+                {"id": canonical_position_id},
+            )
+            .mappings()
+            .first()
+        )
         if position is None:
             raise TradeLearningError("unknown position")
         if (
@@ -396,47 +422,59 @@ def attribute_closed_position(
             ),
             {"account_id": position["account_id"]},
         ).scalar_one()
-        fills = conn.execute(
-            text(
-                """
-                SELECT f.fill_id, f.venue_fill_id, f.quantity, f.price, f.fee, f.fee_currency,
-                       f.fee_reported, f.slippage_bps, f.filled_at, f.received_at,
-                       pfl.role, d.decision_id, d.meta_training_row_id, d.meta_inference_id
-                FROM trading.position_fill_links pfl
-                JOIN trading.fills f ON f.fill_id = pfl.fill_id
-                JOIN trading.orders o ON o.order_id = f.order_id
-                JOIN trading.decisions d ON d.decision_id = o.decision_id
-                WHERE pfl.position_id = :position_id
-                ORDER BY f.filled_at, f.fill_id
-                """
-            ),
-            {"position_id": canonical_position_id},
-        ).mappings().all()
-        coverage = conn.execute(
-            text(
-                """
-                SELECT coverage_id, coverage_start, coverage_end, status, verified,
-                       source, source_ref, coverage_sha256, created_at
-                FROM trading.position_cost_coverage
-                WHERE position_id = :position_id AND component = 'financing'
-                ORDER BY created_at DESC
-                LIMIT 1
-                """
-            ),
-            {"position_id": canonical_position_id},
-        ).mappings().first()
-        cost_events = conn.execute(
-            text(
-                """
-                SELECT cost_event_id, component, amount, currency, occurred_at, received_at,
-                       source, source_event_id, source_data_version, verified, source_ref
-                FROM trading.position_cost_events
-                WHERE position_id = :position_id
-                ORDER BY occurred_at, cost_event_id
-                """
-            ),
-            {"position_id": canonical_position_id},
-        ).mappings().all()
+        fills = (
+            conn.execute(
+                text(
+                    """
+                    SELECT f.fill_id, f.venue_fill_id, f.quantity, f.price, f.fee, f.fee_currency,
+                           f.fee_reported, f.slippage_bps, f.filled_at, f.received_at,
+                           pfl.role, d.decision_id, d.meta_training_row_id, d.meta_inference_id
+                    FROM trading.position_fill_links pfl
+                    JOIN trading.fills f ON f.fill_id = pfl.fill_id
+                    JOIN trading.orders o ON o.order_id = f.order_id
+                    JOIN trading.decisions d ON d.decision_id = o.decision_id
+                    WHERE pfl.position_id = :position_id
+                    ORDER BY f.filled_at, f.fill_id
+                    """
+                ),
+                {"position_id": canonical_position_id},
+            )
+            .mappings()
+            .all()
+        )
+        coverage = (
+            conn.execute(
+                text(
+                    """
+                    SELECT coverage_id, coverage_start, coverage_end, status, verified,
+                           source, source_ref, coverage_sha256, created_at
+                    FROM trading.position_cost_coverage
+                    WHERE position_id = :position_id AND component = 'financing'
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """
+                ),
+                {"position_id": canonical_position_id},
+            )
+            .mappings()
+            .first()
+        )
+        cost_events = (
+            conn.execute(
+                text(
+                    """
+                    SELECT cost_event_id, component, amount, currency, occurred_at, received_at,
+                           source, source_event_id, source_data_version, verified, source_ref
+                    FROM trading.position_cost_events
+                    WHERE position_id = :position_id
+                    ORDER BY occurred_at, cost_event_id
+                    """
+                ),
+                {"position_id": canonical_position_id},
+            )
+            .mappings()
+            .all()
+        )
         meta_row = None
         if position["meta_training_row_id"] is not None:
             meta_row = conn.execute(
@@ -447,12 +485,16 @@ def attribute_closed_position(
             ).mappings().first()
         inference = None
         if position["meta_inference_id"] is not None:
-            inference = conn.execute(
-                text(
-                    "SELECT inference_id, row_id, status, created_at FROM ml.meta_inference_logs WHERE inference_id = :id"
-                ),
-                {"id": str(position["meta_inference_id"])},
-            ).mappings().first()
+            inference = (
+                conn.execute(
+                    text(
+                        "SELECT inference_id, row_id, status, created_at FROM ml.meta_inference_logs WHERE inference_id = :id"
+                    ),
+                    {"id": str(position["meta_inference_id"])},
+                )
+                .mappings()
+                .first()
+            )
 
     reasons: list[str] = []
     if position["entry_decision_id"] is None:
@@ -491,7 +533,10 @@ def attribute_closed_position(
     def _vwap(rows: list[Any]) -> tuple[Decimal, Decimal]:
         quantity = sum((_decimal(row["quantity"], "fill.quantity") for row in rows), Decimal("0"))
         notional = sum(
-            (_decimal(row["quantity"], "fill.quantity") * _decimal(row["price"], "fill.price") for row in rows),
+            (
+                _decimal(row["quantity"], "fill.quantity") * _decimal(row["price"], "fill.price")
+                for row in rows
+            ),
             Decimal("0"),
         )
         if quantity <= 0:
@@ -550,8 +595,10 @@ def attribute_closed_position(
                 received_at=coverage_received,
             )
             if (
-                _timestamp(coverage_ref.get("coverage_start"), "coverage.coverage_start") != coverage["coverage_start"]
-                or _timestamp(coverage_ref.get("coverage_end"), "coverage.coverage_end") != coverage["coverage_end"]
+                _timestamp(coverage_ref.get("coverage_start"), "coverage.coverage_start")
+                != coverage["coverage_start"]
+                or _timestamp(coverage_ref.get("coverage_end"), "coverage.coverage_end")
+                != coverage["coverage_end"]
                 or coverage_ref.get("status") != coverage["status"]
                 or coverage_ref.get("verified") is not coverage["verified"]
             ):
@@ -661,7 +708,10 @@ def attribute_closed_position(
         entry_ref = {
             "source": str(position["venue"]),
             "observation_id": _sha256(
-                [{"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])} for row in entry_fills]
+                [
+                    {"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])}
+                    for row in entry_fills
+                ]
             ),
             "instrument_id": str(position["instrument_id"]),
             "venue": str(position["venue"]),
@@ -674,7 +724,10 @@ def attribute_closed_position(
         exit_ref = {
             "source": str(position["venue"]),
             "observation_id": _sha256(
-                [{"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])} for row in exit_fills]
+                [
+                    {"venue_fill_id": row["venue_fill_id"], "decision_id": str(row["decision_id"])}
+                    for row in exit_fills
+                ]
             ),
             "instrument_id": str(position["instrument_id"]),
             "venue": str(position["venue"]),
@@ -685,8 +738,7 @@ def attribute_closed_position(
             "received_at": max(row["received_at"] for row in exit_fills).isoformat(),
         }
         cost_observed = max(
-            [row["filled_at"] for row in all_fills]
-            + [row["occurred_at"] for row in cost_events]
+            [row["filled_at"] for row in all_fills] + [row["occurred_at"] for row in cost_events]
         )
         cost_received = max(
             [row["received_at"] for row in all_fills]
@@ -731,7 +783,7 @@ def attribute_closed_position(
                 "weighted_slippage_bps": str(weighted_slippage) if weighted_slippage is not None else None,
                 "slippage_fill_count": len(slippage_rows),
                 "fill_count": len(all_fills),
-                        },
+            },            },
         }
         try:
             label_id = persist_meta_training_label(
@@ -806,7 +858,9 @@ def attribute_closed_position(
         "side": str(position["side"]),
         "entry_at": entry_at,
         "exit_at": exit_at,
-        "quantity": str(entry_qty if entry_qty > 0 else exit_qty) if (entry_qty > 0 or exit_qty > 0) else None,
+        "quantity": str(entry_qty if entry_qty > 0 else exit_qty)
+        if (entry_qty > 0 or exit_qty > 0)
+        else None,
         "entry_vwap": str(entry_vwap) if entry_vwap is not None else None,
         "exit_vwap": str(exit_vwap) if exit_vwap is not None else None,
         "gross_pnl": str(gross_pnl) if gross_pnl is not None else None,
@@ -884,30 +938,34 @@ def evaluate_trade_learning_drift(
     if isinstance(min_sample_size, bool) or not isinstance(min_sample_size, int) or min_sample_size < 20:
         raise TradeLearningError("min_sample_size must be an integer >= 20")
     with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                """
-                WITH latest AS (
-                  SELECT DISTINCT ON (position_id)
-                         attribution_id, position_id, status, net_return, exit_at
-                  FROM ml.trade_outcome_attributions
-                  WHERE instrument_id = :instrument_id
-                    AND strategy_id = :strategy_id
-                    AND created_at <= :as_of
-                  ORDER BY position_id, created_at DESC, attribution_id DESC
-                )
-                SELECT attribution_id, net_return, exit_at
-                FROM latest
-                WHERE status IN ('eligible','not_linked') AND net_return IS NOT NULL AND exit_at <= :as_of
-                ORDER BY exit_at, attribution_id
-                """
-            ),
-            {
-                "instrument_id": canonical_instrument_id,
-                "strategy_id": canonical_strategy_id,
-                "as_of": as_of,
-            },
-        ).mappings().all()
+        rows = (
+            conn.execute(
+                text(
+                    """
+                    WITH latest AS (
+                      SELECT DISTINCT ON (position_id)
+                             attribution_id, position_id, status, net_return, exit_at
+                      FROM ml.trade_outcome_attributions
+                      WHERE instrument_id = :instrument_id
+                        AND strategy_id = :strategy_id
+                        AND created_at <= :as_of
+                      ORDER BY position_id, created_at DESC, attribution_id DESC
+                    )
+                    SELECT attribution_id, net_return, exit_at
+                    FROM latest
+                    WHERE status IN ('eligible','not_linked') AND net_return IS NOT NULL AND exit_at <= :as_of
+                    ORDER BY exit_at, attribution_id
+                    """
+                ),
+                {
+                    "instrument_id": canonical_instrument_id,
+                    "strategy_id": canonical_strategy_id,
+                    "as_of": as_of,
+                },
+            )
+            .mappings()
+            .all()
+        )
     attribution_ids = [str(row["attribution_id"]) for row in rows]
     returns = [float(_decimal(row["net_return"], "net_return")) for row in rows]
     if len(returns) < 2 * min_sample_size:
@@ -974,7 +1032,9 @@ def evaluate_trade_learning_drift(
         ).scalar_one_or_none()
         if proposal_id is None:
             proposal_id = conn.execute(
-                text("SELECT proposal_id FROM ml.trade_learning_proposals WHERE evidence_sha256 = :evidence_sha256"),
+                text(
+                    "SELECT proposal_id FROM ml.trade_learning_proposals WHERE evidence_sha256 = :evidence_sha256"
+                ),
                 params,
             ).scalar_one()
     return TradeLearningProposal(
