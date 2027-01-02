@@ -316,7 +316,9 @@ class ExecutionEngine:
                 raise ExecutionError("ACCOUNT_LOCKED", locked, status=409)
             instrument = (
                 conn.execute(
-                    text("SELECT symbol, contract_size, quote_ccy FROM market_data.instruments WHERE instrument_id = :iid"),
+                    text(
+                        "SELECT symbol, contract_size, quote_ccy FROM market_data.instruments WHERE instrument_id = :iid"
+                    ),
                     {"iid": str(intent.instrument_id)},
                 )
                 .mappings()
@@ -359,18 +361,22 @@ class ExecutionEngine:
             meta_training_row_id = str(UUID(str(meta_training_row_id))) if meta_training_row_id else None
             meta_inference_id = str(UUID(str(meta_inference_id))) if meta_inference_id else None
         except ValueError as exc:
-            raise ExecutionError("META_EVIDENCE_ID_INVALID", "MetaLearner evidence IDs must be UUIDs") from exc
+            raise ExecutionError(
+                "META_EVIDENCE_ID_INVALID", "MetaLearner evidence IDs must be UUIDs"
+            ) from exc
         if meta_inference_id is not None and meta_training_row_id is None:
-            raise ExecutionError("META_EVIDENCE_LINK_MISSING", "meta inference requires its exact training row")
+            raise ExecutionError(
+                "META_EVIDENCE_LINK_MISSING", "meta inference requires its exact training row"
+            )
         if intent.intent_type is not IntentType.ENTRY and intent.position_id is None:
-            raise ExecutionError("POSITION_ID_REQUIRED", "exit/reduce/flatten decisions must bind an exact position")
+            raise ExecutionError(
+                "POSITION_ID_REQUIRED", "exit/reduce/flatten decisions must bind an exact position"
+            )
         with self._engine.begin() as conn:
             if meta_training_row_id is not None:
                 meta_row = (
                     conn.execute(
-                        text(
-                            "SELECT instrument_id, as_of FROM ml.meta_training_rows WHERE row_id = :row_id"
-                        ),
+                        text("SELECT instrument_id, as_of FROM ml.meta_training_rows WHERE row_id = :row_id"),
                         {"row_id": meta_training_row_id},
                     )
                     .mappings()
@@ -725,7 +731,9 @@ class ExecutionEngine:
                         "iid": str(instrument_id),
                         "sid": str(strategy_id),
                         "sv": strategy_version,
-                        "bound_position_id": str(row["position_id"]) if row["position_id"] is not None else None,
+                        "bound_position_id": str(row["position_id"])
+                        if row["position_id"] is not None
+                        else None,
                     },
                 )
                 .mappings()
