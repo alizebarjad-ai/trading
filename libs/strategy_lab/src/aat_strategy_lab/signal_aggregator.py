@@ -129,7 +129,12 @@ def _aware(value: datetime, field: str) -> None:
 
 
 def _unit_interval(value: float, field: str) -> None:
-    if isinstance(value, bool) or not math.isfinite(float(value)) or not 0.0 <= float(value) <= 1.0:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int | float)
+        or not math.isfinite(float(value))
+        or not 0.0 <= float(value) <= 1.0
+    ):
         raise ValueError(f"{field} must be finite and between 0 and 1")
 
 

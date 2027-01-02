@@ -116,6 +116,15 @@ def _validate_evidence(
     max_liquidity_age_s: int,
 ) -> tuple[str, ...]:
     reasons: list[str] = []
+    for value, field in (
+        (as_of, "decision_as_of"),
+        (candidate.signal_ts, "candidate_signal_ts"),
+        (candidate.data_ts, "candidate_data_ts"),
+    ):
+        try:
+            _aware(value, field)
+        except ValueError:
+            reasons.append(f"{field}_invalid")
     if evidence.candidate_id != candidate.candidate_id:
         reasons.append("candidate_id_mismatch")
     if evidence.direction != candidate.direction:

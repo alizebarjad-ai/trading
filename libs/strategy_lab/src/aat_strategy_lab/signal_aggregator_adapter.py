@@ -114,6 +114,8 @@ def to_coordinator_signal(
     ):
         if timestamp.tzinfo is None or timestamp.utcoffset() is None or timestamp > aggregated.as_of:
             raise ValueError(f"{field} must be timezone-aware and not later than decision as_of")
+        if (aggregated.as_of - timestamp).total_seconds() > 120:
+            raise ValueError(f"{field} is stale for the decision as_of")
     if model_ref is not None and model_ref != aggregated.model_ref:
         raise ValueError("caller model_ref conflicts with aggregate model provenance")
     if model_version is not None and model_version != aggregated.model_version:

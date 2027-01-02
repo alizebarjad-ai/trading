@@ -103,7 +103,10 @@ def build_strategy_signal(
         raise ValueError("expires_at must be later than signal_ts")
     if not isinstance(context.allowed_regimes, tuple) or not context.allowed_regimes:
         raise ValueError("allowed_regimes must be a non-empty tuple")
-    if context.direction_probability is None or isinstance(context.direction_probability, bool):
+    if (
+        isinstance(context.direction_probability, bool)
+        or not isinstance(context.direction_probability, int | float)
+    ):
         raise ValueError("direction_probability from a calibrated Direction Model is required")
     if (
         not math.isfinite(float(context.direction_probability))
