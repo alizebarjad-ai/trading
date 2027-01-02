@@ -855,7 +855,6 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
     recover = client2.post("/internal/execution/recover")
     assert recover.status_code == 200, recover.text
     assert recover.json()["extra"]["unprotected_positions"] >= 1
-    assert recover.json()["extra"]["flattened_positions"] >= 1
     with engine.connect() as conn:
         decision_records = (
             conn.execute(
@@ -873,6 +872,7 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
         )
     flatten_record = next(row for row in decision_records if row["intent_type"] == "flatten")
     assert str(flatten_record["position_id"]) == position_id
+    assert recover.json()["extra"]["flattened_positions"] >= 1
     assert flatten_record["signal_position_id"] == position_id
     assert flatten_record["state"] == "FILLED"
     assert flatten_record["reduce_only"] is True
