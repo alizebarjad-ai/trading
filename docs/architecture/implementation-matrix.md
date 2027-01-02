@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `eeea65309e3b20be55940e62c8636995df30db63`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`. Earlier dated sections below are historical snapshots; the final reconciliation section is authoritative for current main.
+**Snapshot:** main commit `805a3856e3ac79c950d34b468544782febb10f6e`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`. Earlier dated sections below are historical snapshots; the final reconciliation section is authoritative for current main.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.
@@ -333,13 +333,14 @@ model was trained or activated, and no backtest or deployment was run.
 
 
 
-## Current main reconciliation — PRs #152–#154 (2027-01-02)
+## Current main reconciliation — PRs #152–#156 (2027-01-02)
 
 | Capability | Main evidence | Status | Remaining boundary |
 |---|---|---|---|
 | Family-to-Regime risk eligibility | PR #152: DEFAULT_ALLOWED_FAMILIES_BY_REGIME and explicit append-only policy version helper | INTEGRATED | Exact user-approved matrix is in defaults. The version helper has not been executed against any user database; no policy row was changed. |
 | Paper reduce-only enforcement | PR #153: PaperBrokerAdapter._reduce_only_rejection and fill_resting revalidation | INTEGRATED, CI VERIFIED | Wrong-side, no-position and oversized reduce-only requests reject. Outstanding resting exits reserve quantity; immediate market exits can close against a protective stop reservation, after which the execution engine cancels the stop. This is in-memory Paper behavior, not venue certification. |
 | Read-only market-data audit | PR #154: tools/market_data/audit_deep_quality.sql and docs/11-market-data-quality-audit.md | IMPLEMENTED, CI VERIFIED | Adds bar receipt-time diagnostics, spread provenance/coverage, broker specification completeness and commission/swap unknown/verified coverage. The script has not been run against the user's local database. |
+| Paper average entry-price accounting | PR #156: PaperBrokerAdapter.positions | INTEGRATED, CI VERIFIED | Partial closes preserve the remaining position's entry basis; net reversals open at the reversal fill price. Existing test covers partial-close accounting. |
 | Runtime-to-Signal path | PR #146, existing bridge and synthetic E2E coverage | INTEGRATED, FAIL-CLOSED | Requires active calibrated model and fresh verified cost/liquidity evidence. The deferred backtest blocker remains authoritative. |
 | Backtest admission | GOVERNING_SPECIFICATION_v1.2.md G10/G11 | BLOCKED BY USER INSTRUCTION | No backtest, optimization, research batch or training on market data until local G10 is completed and the user explicitly resumes the deferred phase. |
 
@@ -350,4 +351,4 @@ model was trained or activated, and no backtest or deployment was run.
 - Verify licensed news and economic-data account entitlements, provider query coverage and actual/consensus/revision availability. No live provider connection is certified.
 - Verify local Paper isolation, startup/restart/reconciliation/recovery and end-to-end operational behavior before any Paper activation. No Paper activation is authorized here.
 - The active MetaLearner/Direction model and accepted calibration are not provisioned. No training or model activation was performed.
-- No Vercel deployment was created for PR #153 or #154. Root and dashboard vercel.json both set Git deploymentEnabled=false.
+- No Vercel deployment was created for PRs #153–#156. Root and dashboard vercel.json both set Git deploymentEnabled=false.
