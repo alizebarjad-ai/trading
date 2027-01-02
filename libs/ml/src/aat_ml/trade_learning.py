@@ -447,23 +447,26 @@ def attribute_closed_position(
             .mappings()
             .all()
         )
-        coverage = (
+        coverages = (
             conn.execute(
                 text(
                     """
-                    SELECT coverage_id, coverage_start, coverage_end, status, verified,
+                    SELECT DISTINCT ON (component)
+                           coverage_id, component, coverage_start, coverage_end, status, verified,
                            source, source_ref, coverage_sha256, created_at
                     FROM trading.position_cost_coverage
-                    WHERE position_id = :position_id AND component = 'financing'
-                    ORDER BY created_at DESC
-                    LIMIT 1
+                    WHERE position_id = :position_id
+                    ORDER BY component, created_at DESC
                     """
                 ),
                 {"position_id": canonical_position_id},
             )
             .mappings()
-            .first()
+            .all()
         )
+        coverage_by_component = {row["component"]: row for row in coverages}
+        financing_coverage = coverage_by_component.get("financing")
+        commission_coverage = coverage_by_component.get("commission")
         cost_events = (
             conn.execute(
                 text(
