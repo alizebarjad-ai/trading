@@ -44,6 +44,7 @@ class TradeIntent(Contract):
     requested_quantity: Decimal | None = Field(default=None, gt=0)
     position_id: UUID | None = None
     flatten_attempt: int = Field(default=0, ge=0)
+    emergency_exit: bool = False
 
     signal: dict[str, Any] = Field(default_factory=dict)
     as_of: datetime
@@ -62,6 +63,8 @@ class TradeIntent(Contract):
             raise ValueError("entry intent must not reference an open position")
         if self.intent_type is not IntentType.FLATTEN and self.flatten_attempt != 0:
             raise ValueError("flatten_attempt is only valid for flatten intents")
+        if self.emergency_exit and self.intent_type is not IntentType.FLATTEN:
+            raise ValueError("emergency_exit is only valid for flatten intents")
         return self
 
     @property
@@ -119,6 +122,7 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         else None,
         "position_id": str(intent.position_id) if intent.position_id is not None else None,
         "flatten_attempt": intent.flatten_attempt,
+        "emergency_exit": intent.emergency_exit,
         "as_of": intent.as_of.isoformat(),
         "order_type": order.order_type.value if order is not None else None,
         "limit_price": format(order.limit_price, "f")
