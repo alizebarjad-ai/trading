@@ -11,7 +11,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -935,24 +935,28 @@ def attribute_closed_position(
                 "fill_count": len(all_fills),
             },
         }
-        try:
-            label_id = persist_meta_training_label(
-                engine,
-                row_id=str(meta_row["row_id"]),
-                policy=policy,
-                entry_at=entry_at,
-                exit_at=exit_at,
-                entry_price=entry_vwap,
-                exit_price=exit_vwap,
-                side=str(position["side"]),
-                cost_return=cost_return,
-                outcome_refs=outcome_refs,
-                source_data_version=source_data_version,
-                label_recorded_at=label_recorded_at,
-            )
-        except MetaLabelError as exc:
-            reasons.append(f"meta_label_rejected:{exc}")
+        if exit_at > meta_row["as_of"] + timedelta(seconds=policy.horizon_seconds):
+            reasons.append("meta_label_horizon_exceeded")
             label_id = None
+        else:
+            try:
+                label_id = persist_meta_training_label(
+                    engine,
+                    row_id=str(meta_row["row_id"]),
+                    policy=policy,
+                    entry_at=entry_at,
+                    exit_at=exit_at,
+                    entry_price=entry_vwap,
+                    exit_price=exit_vwap,
+                    side=str(position["side"]),
+                    cost_return=cost_return,
+                    outcome_refs=outcome_refs,
+                    source_data_version=source_data_version,
+                    label_recorded_at=label_recorded_at,
+                )
+            except MetaLabelError as exc:
+                reasons.append(f"meta_label_rejected:{exc}")
+                label_id = None
     else:
         label_id = None
         source_data_version = _sha256(
@@ -1002,7 +1006,11 @@ def attribute_closed_position(
             "cost_event_ids": [str(row["cost_event_id"]) for row in cost_events],
         }
 
-    linkage_only_reasons = {"meta_training_row_unlinked", "multiple_entry_decisions_not_labelable"}
+    linkage_only_reasons = {
+        "meta_training_row_unlinked",
+        "multiple_entry_decisions_not_labelable",
+        "meta_label_horizon_exceeded",
+    }
     status = (
         "eligible"
         if not reasons and label_id is not None
