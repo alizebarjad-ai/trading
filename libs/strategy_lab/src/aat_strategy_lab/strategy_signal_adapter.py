@@ -42,6 +42,13 @@ class StrategySignalContext:
     cost_source_ref: str | None = None
     liquidity_source_ref: str | None = None
     expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 def _distance(value: Any, field: str) -> Decimal:
@@ -106,6 +113,14 @@ def build_strategy_signal(
             raise ValueError(f"{field} is required")
     if type(context.model_version) is not int or context.model_version < 1:
         raise ValueError("model_version must be a positive integer")
+    if context.model_status != "active" or context.calibration_status != "accepted":
+        raise ValueError("direction model must be active with accepted calibration")
+    if context.cost_status != "verified" or context.liquidity_status != "verified":
+        raise ValueError("verified cost and liquidity evidence are required")
+    for field in ("model_as_of", "cost_as_of", "liquidity_as_of"):
+        value = getattr(context, field)
+        if value is None or value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{field} must be timezone-aware")
     if (
         not isinstance(context.expected_value, Decimal)
         or not context.expected_value.is_finite()
@@ -151,6 +166,13 @@ def build_strategy_signal(
         "cost_source_ref": context.cost_source_ref,
         "liquidity_source_ref": context.liquidity_source_ref,
         "expiry_policy_ref": context.expiry_policy_ref,
+        "model_status": context.model_status,
+        "calibration_status": context.calibration_status,
+        "model_as_of": context.model_as_of.isoformat(),
+        "cost_status": context.cost_status,
+        "cost_as_of": context.cost_as_of.isoformat(),
+        "liquidity_status": context.liquidity_status,
+        "liquidity_as_of": context.liquidity_as_of.isoformat(),
         "rationale_code": rationale_code,
     }
     signal_id = hashlib.sha256(
@@ -188,4 +210,11 @@ def build_strategy_signal(
         cost_source_ref=context.cost_source_ref,
         liquidity_source_ref=context.liquidity_source_ref,
         expiry_policy_ref=context.expiry_policy_ref,
+        model_status=context.model_status,
+        calibration_status=context.calibration_status,
+        model_as_of=context.model_as_of,
+        cost_status=context.cost_status,
+        cost_as_of=context.cost_as_of,
+        liquidity_status=context.liquidity_status,
+        liquidity_as_of=context.liquidity_as_of,
     )

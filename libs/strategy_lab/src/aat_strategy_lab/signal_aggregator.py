@@ -58,6 +58,13 @@ class StrategySignal:
     cost_source_ref: str | None = None
     liquidity_source_ref: str | None = None
     expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +114,13 @@ class AggregatedSignal:
     cost_source_ref: str | None = None
     liquidity_source_ref: str | None = None
     expiry_policy_ref: str | None = None
+    model_status: str | None = None
+    calibration_status: str | None = None
+    model_as_of: datetime | None = None
+    cost_status: str | None = None
+    cost_as_of: datetime | None = None
+    liquidity_status: str | None = None
+    liquidity_as_of: datetime | None = None
 
 
 def _aware(value: datetime, field: str) -> None:
@@ -148,6 +162,18 @@ def _validate_signal(signal: StrategySignal) -> None:
             raise ValueError(f"{field} is required")
     if type(signal.model_version) is not int or signal.model_version < 1:
         raise ValueError("model_version must be a positive integer")
+    if signal.model_status != "active" or signal.calibration_status != "accepted":
+        raise ValueError("direction model must be active with accepted calibration")
+    if signal.cost_status != "verified" or signal.liquidity_status != "verified":
+        raise ValueError("verified cost and liquidity evidence are required")
+    for value, field in (
+        (signal.model_as_of, "model_as_of"),
+        (signal.cost_as_of, "cost_as_of"),
+        (signal.liquidity_as_of, "liquidity_as_of"),
+    ):
+        if value is None:
+            raise ValueError(f"{field} is required")
+        _aware(value, field)
     if (
         not isinstance(signal.stop_distance, Decimal)
         or not signal.stop_distance.is_finite()
@@ -540,4 +566,11 @@ def aggregate_strategy_signals(
         cost_source_ref=representative.cost_source_ref,
         liquidity_source_ref=representative.liquidity_source_ref,
         expiry_policy_ref=representative.expiry_policy_ref,
+        model_status=representative.model_status,
+        calibration_status=representative.calibration_status,
+        model_as_of=representative.model_as_of,
+        cost_status=representative.cost_status,
+        cost_as_of=representative.cost_as_of,
+        liquidity_status=representative.liquidity_status,
+        liquidity_as_of=representative.liquidity_as_of,
     )

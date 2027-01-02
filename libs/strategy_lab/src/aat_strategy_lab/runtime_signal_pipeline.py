@@ -238,10 +238,16 @@ def process_runtime_batch(
 
     candidate_ids = {item.candidate_id for item in batch.candidates}
     unexpected = set(evidence_by_candidate) - candidate_ids
+    evidence_resolved_blockers = {
+        "strategy_probability_not_validated",
+        "net_expected_value_not_calibrated",
+        "cost_liquidity_context_not_verified",
+        "signal_expiry_policy_not_defined",
+    }
     candidate_blockers: list[tuple[str, tuple[str, ...]]] = []
     prepared: list[StrategyOutputCandidate] = []
     for candidate in batch.candidates:
-        reasons = list(candidate.execution_blockers)
+        reasons = [item for item in candidate.execution_blockers if item not in evidence_resolved_blockers]
         evidence = evidence_by_candidate.get(candidate.candidate_id)
         if evidence is None:
             reasons.append("decision_evidence_missing")
@@ -297,6 +303,13 @@ def process_runtime_batch(
                 cost_source_ref=evidence.cost_source_ref,
                 liquidity_source_ref=evidence.liquidity_source_ref,
                 expiry_policy_ref=evidence.expiry_policy_ref,
+                model_status=evidence.model_status,
+                calibration_status=evidence.calibration_status,
+                model_as_of=evidence.model_as_of,
+                cost_status=evidence.cost_status,
+                cost_as_of=evidence.cost_as_of,
+                liquidity_status=evidence.liquidity_status,
+                liquidity_as_of=evidence.liquidity_as_of,
             )
             prepared.append(
                 StrategyOutputCandidate(

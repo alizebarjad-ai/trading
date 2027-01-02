@@ -90,6 +90,16 @@ def to_coordinator_signal(
         raise ValueError("aggregate is missing a valid calibrated direction probability")
     if type(aggregated.model_version) is not int or aggregated.model_version < 1:
         raise ValueError("aggregate is missing a valid model version")
+    if (
+        aggregated.model_status != "active"
+        or aggregated.calibration_status != "accepted"
+        or aggregated.cost_status != "verified"
+        or aggregated.liquidity_status != "verified"
+        or aggregated.model_as_of is None
+        or aggregated.cost_as_of is None
+        or aggregated.liquidity_as_of is None
+    ):
+        raise ValueError("aggregate is missing active model, accepted calibration or verified timestamped cost/liquidity evidence")
     if model_ref is not None and model_ref != aggregated.model_ref:
         raise ValueError("caller model_ref conflicts with aggregate model provenance")
     if model_version is not None and model_version != aggregated.model_version:
@@ -135,6 +145,13 @@ def to_coordinator_signal(
         "cost_source_ref": aggregated.cost_source_ref,
         "liquidity_source_ref": aggregated.liquidity_source_ref,
         "expiry_policy_ref": aggregated.expiry_policy_ref,
+        "model_status": aggregated.model_status,
+        "calibration_status": aggregated.calibration_status,
+        "model_as_of": aggregated.model_as_of.isoformat(),
+        "cost_status": aggregated.cost_status,
+        "cost_as_of": aggregated.cost_as_of.isoformat(),
+        "liquidity_status": aggregated.liquidity_status,
+        "liquidity_as_of": aggregated.liquidity_as_of.isoformat(),
     }
     signal_id = hashlib.sha256(
         json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -163,6 +180,13 @@ def to_coordinator_signal(
         "cost_source_ref": aggregated.cost_source_ref,
         "liquidity_source_ref": aggregated.liquidity_source_ref,
         "expiry_policy_ref": aggregated.expiry_policy_ref,
+        "model_status": aggregated.model_status,
+        "calibration_status": aggregated.calibration_status,
+        "model_as_of": aggregated.model_as_of.isoformat(),
+        "cost_status": aggregated.cost_status,
+        "cost_as_of": aggregated.cost_as_of.isoformat(),
+        "liquidity_status": aggregated.liquidity_status,
+        "liquidity_as_of": aggregated.liquidity_as_of.isoformat(),
     }
     return Signal(
         signal_id=signal_id,
