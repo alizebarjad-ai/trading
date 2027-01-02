@@ -855,6 +855,8 @@ def test_recover_on_startup_flattens_unprotected_position(engine: Engine) -> Non
     recover = client2.post("/internal/execution/recover")
     assert recover.status_code == 200, recover.text
     assert recover.json()["extra"]["unprotected_positions"] >= 1
+    assert recover.json()["extra"]["flatten_attempts"] >= 1
+    assert recover.json()["extra"]["flatten_failures"] == []
     with engine.connect() as conn:
         decision_records = (
             conn.execute(
