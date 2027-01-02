@@ -157,6 +157,8 @@ def test_non_dev_environment_refuses_implicit_paper_adapter() -> None:
         DATABASE_URL=TEST_DB_URL,
         RISK_SIGNING_KEY=KEY.decode(),
         INTERNAL_SERVICE_TOKEN="integration-service-token",
+        RISK_KERNEL_URL="http://risk-kernel.internal",
+        RISK_KERNEL_SERVICE_TOKEN="risk-kernel-service-token",
     )
 
     with pytest.raises(RuntimeError, match="explicit broker adapter is required"):
