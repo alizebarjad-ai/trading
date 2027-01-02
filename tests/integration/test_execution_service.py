@@ -761,8 +761,14 @@ def test_flatten_does_not_resubmit_unknown_submit(engine: Engine) -> None:
     assert placed.status_code == 202
     position_id = str(_positions(engine, ids)[0]["position_id"])
 
-    first = client.post(f"/internal/execution/positions/{position_id}/flatten")
-    second = client.post(f"/internal/execution/positions/{position_id}/flatten")
+    flatten_body, flatten_key = _flatten_payload(engine, ids, position_id)
+    headers = {"Idempotency-Key": flatten_key}
+    first = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
+    second = client.post(
+        f"/internal/execution/positions/{position_id}/flatten", json=flatten_body, headers=headers
+    )
     assert first.status_code == second.status_code == 202
     assert first.json()["state"] == "UNKNOWN_SUBMIT"
     assert second.json()["state"] == "UNKNOWN_SUBMIT"
