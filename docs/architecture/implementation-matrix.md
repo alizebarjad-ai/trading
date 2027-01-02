@@ -1,6 +1,6 @@
 # AAT Implementation Matrix
 
-**Snapshot:** main commit `92bf221c6e57752aad193a514782b3ab14a4ac6d`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
+**Snapshot:** main commit `cc90ffc0226bfe7d7d124e37059dba043514d165`, inspected 2027-01-02. Governing authority: `GOVERNING_SPECIFICATION_v1.2.md`.
 **Important:** statuses below describe source-level evidence only. They do not certify local database state, running deployment, or current market connectivity.
 
 Status vocabulary: `NOT_STARTED`, `DESIGNED`, `IMPLEMENTED`, `IN_REVIEW`, `INTEGRATED`, `VERIFIED`, `PRODUCTION_READY`, `BLOCKED`.

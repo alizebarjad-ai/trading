@@ -506,5 +506,5 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - چهار blocker قابل‌رفع فقط پس از دریافت شواهد معتبر کنار گذاشته می‌شوند. blocker مستقل `backtest_validation_deferred` عمداً باقی می‌ماند؛ بنابراین candidateهای فعلی Runtime هنوز به coordinator نمی‌رسند.
 - تست انتها‌به‌انتها با fixture مصنوعی، مسیر Runtime → Aggregator → SignalCoordinator → Risk Kernel → PaperBrokerAdapter را بررسی می‌کند. در آن تست، blocker بک‌تست فقط روی fixture حذف شده و این کار در مسیر تولید مجاز نیست.
 - محدودیت عملیاتی: این تغییر هیچ Direction Model فعال، provider هزینه یا منبع نقدشوندگی جدیدی فعال نکرده است. بدون شواهد واقعی از این منابع، پل fail-closed باقی می‌ماند. Paper readiness و live readiness تأیید نشده‌اند.
-- PR CI run 1289 در هر سه گروه checks، integration و dashboard موفق شد. CI پس از merge و CI این به‌روزرسانی مستندات جداگانه در حال اعتبارسنجی هستند.
+- PR CI run 1289، post-merge CI run 1290 و مستندات CI run 1291 در هر سه گروه checks، integration و dashboard موفق شدند.
 - هیچ داده‌ای دریافت نشد؛ migration دیتابیس اجرا نشد؛ بک‌تست یا آموزش مدل انجام نشد؛ هیچ سفارش واقعی یا deployment ایجاد نشد.

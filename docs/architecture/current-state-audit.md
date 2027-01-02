@@ -237,3 +237,6 @@ PR #38 and PR #40 were merged by another process after the pause request. Those 
 - No live or active Direction Model was provisioned, trained or activated. No cost or liquidity provider was connected. The bridge is implemented but cannot pass without real upstream evidence.
 - Current runtime candidates still carry `backtest_validation_deferred`; no candidate can be handed to the coordinator in production before the separately deferred backtest gate.
 - No Paper readiness or live readiness is claimed. No user DB migration, market-data download, backtest, model-training job, real broker order or deployment was performed.
+
+
+**Documentation follow-up:** implementation matrix, STATUS, current-state audit, docs index and ADR-0010 were updated in main commit `cc90ffc0226bfe7d7d124e37059dba043514d165`. Documentation CI run 1291 completed successfully in checks, integration and dashboard.
