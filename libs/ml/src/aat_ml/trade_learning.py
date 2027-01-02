@@ -1070,14 +1070,39 @@ def attribute_closed_position(
             params,
         ).scalar_one_or_none()
         if attribution_id is None:
-            attribution_id = conn.execute(
-                text(
-                    "SELECT attribution_id FROM ml.trade_outcome_attributions "
-                    "WHERE position_id = :position_id AND source_data_version = :source_data_version "
-                    "AND policy_name = :policy_name AND policy_version = :policy_version"
-                ),
-                params,
-            ).scalar_one()
+            existing = (
+                conn.execute(
+                    text(
+                        "SELECT attribution_id, status, meta_training_row_id, fees, financing, cost_return, "
+                        "net_pnl, net_return, label, reason_codes, outcome_refs "
+                        "FROM ml.trade_outcome_attributions "
+                        "WHERE position_id = :position_id AND source_data_version = :source_data_version "
+                        "AND policy_name = :policy_name AND policy_version = :policy_version"
+                    ),
+                    params,
+                )
+                .mappings()
+                .one()
+            )
+            comparisons = (
+                existing["status"] == status,
+                str(existing["meta_training_row_id"]) if existing["meta_training_row_id"] else None
+                == params["meta_training_row_id"],
+                existing["fees"] == (Decimal(params["fees"]) if params["fees"] is not None else None),
+                existing["financing"]
+                == (Decimal(params["financing"]) if params["financing"] is not None else None),
+                existing["cost_return"]
+                == (Decimal(params["cost_return"]) if params["cost_return"] is not None else None),
+                existing["net_pnl"] == (Decimal(params["net_pnl"]) if params["net_pnl"] is not None else None),
+                existing["net_return"]
+                == (Decimal(params["net_return"]) if params["net_return"] is not None else None),
+                existing["label"] == params["label"],
+                list(existing["reason_codes"]) == params["reason_codes"],
+                _canonical(existing["outcome_refs"]) == params["outcome_refs"],
+            )
+            if not all(comparisons):
+                raise TradeLearningError("identical source evidence produced conflicting immutable attribution")
+            attribution_id = existing["attribution_id"]
     return TradeAttributionReport(
         position_id=canonical_position_id,
         attribution_id=str(attribution_id),
