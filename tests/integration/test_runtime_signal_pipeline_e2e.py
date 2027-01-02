@@ -4,14 +4,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
-from sqlalchemy import Engine, text
-
 from aat_core.config.constants import Mode
 from aat_data.canonical import Bar
 from aat_strategy_lab.runtime_signal_pipeline import process_runtime_batch
 from aat_strategy_lab.signal_aggregator import SignalAggregationContext
 from aat_strategy_lab.signal_coordinator import SignalCoordinator
 from aat_strategy_runtime import StrategyMarketProfile, evaluate_strategy_runtime
+from sqlalchemy import Engine, text
 
 
 def test_real_runtime_candidate_cannot_bypass_deferred_backtest_gate(engine: Engine) -> None:
