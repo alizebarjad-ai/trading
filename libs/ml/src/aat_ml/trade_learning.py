@@ -156,7 +156,7 @@ def record_position_cost_event(
     verified: bool,
     source_ref: dict[str, Any],
 ) -> str:
-    """Append one sourced swap/funding/borrow cost; duplicates are idempotent."""
+    """Append one sourced commission or financing cost; duplicates are idempotent."""
     try:
         canonical_position_id = str(UUID(position_id))
     except ValueError as exc:
@@ -265,7 +265,7 @@ def record_position_cost_coverage(
     source: str,
     source_ref: dict[str, Any],
 ) -> str:
-    """Append explicit financing coverage; zero is accepted only as verified not-applicable evidence."""
+    """Append commission/financing coverage; zero requires verified not-applicable evidence."""
     try:
         canonical_position_id = str(UUID(position_id))
     except ValueError as exc:
@@ -382,9 +382,9 @@ def attribute_closed_position(
 ) -> TradeAttributionReport:
     """Reconstruct one fully closed position from immutable fills and persist its outcome.
 
-    Eligibility requires exact entry-decision/meta-row lineage, complete fee
-    reporting in quote currency, and verified financing coverage for the full
-    holding period. Unknown fees or financing never become zero.
+    Eligibility requires exact entry-decision/meta-row lineage, reported
+    quote-currency fees or a verified commission ledger, and verified
+    financing coverage for the full holding period. Unknown costs never become zero.
     """
     try:
         canonical_position_id = str(UUID(position_id))
@@ -928,6 +928,16 @@ def attribute_closed_position(
                     "strategy_version": int(position["strategy_version"]),
                     "contract_size": str(contract_size),
                     "quote_currency": quote_ccy,
+                    "side": str(position["side"]),
+                    "entry_decision_id": str(position["entry_decision_id"])
+                    if position["entry_decision_id"]
+                    else None,
+                    "meta_training_row_id": str(position["meta_training_row_id"])
+                    if position["meta_training_row_id"]
+                    else None,
+                    "meta_inference_id": str(position["meta_inference_id"])
+                    if position["meta_inference_id"]
+                    else None,
                     "reconciliation_issue_ids": [str(row["issue_id"]) for row in reconciliation_issues],
                 },
                 "coverage": {
