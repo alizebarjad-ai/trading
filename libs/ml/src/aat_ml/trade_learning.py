@@ -420,13 +420,18 @@ def attribute_closed_position(
             or _decimal(position["quantity"], "position.quantity") != 0
         ):
             raise TradeLearningError("only a fully closed position can be attributed")
-        recon_open = conn.execute(
-            text(
-                "SELECT count(*) FROM ops.reconciliation_issues "
-                "WHERE account_id = :account_id AND resolved_at IS NULL"
-            ),
-            {"account_id": position["account_id"]},
-        ).scalar_one()
+        reconciliation_issues = (
+            conn.execute(
+                text(
+                    "SELECT issue_id, severity, issue_type FROM ops.reconciliation_issues "
+                    "WHERE account_id = :account_id AND resolved_at IS NULL ORDER BY issue_id"
+                ),
+                {"account_id": position["account_id"]},
+            )
+            .mappings()
+            .all()
+        )
+        recon_open = len(reconciliation_issues)
         fills = (
             conn.execute(
                 text(
@@ -758,10 +763,38 @@ def attribute_closed_position(
             }
             for row in cost_events
         ]
-        coverage_payload = dict(coverage) if coverage else {}
+        coverage_payload = {
+            component: dict(record) for component, record in coverage_by_component.items()
+        }
+        attribution_context = {
+            "position_id": canonical_position_id,
+            "instrument_id": str(position["instrument_id"]),
+            "strategy_id": str(position["strategy_id"]),
+            "strategy_version": int(position["strategy_version"]),
+            "side": str(position["side"]),
+            "contract_size": str(contract_size),
+            "quote_currency": quote_ccy,
+            "entry_decision_id": str(position["entry_decision_id"])
+            if position["entry_decision_id"]
+            else None,
+            "meta_training_row_id": str(position["meta_training_row_id"])
+            if position["meta_training_row_id"]
+            else None,
+            "meta_inference_id": str(position["meta_inference_id"])
+            if position["meta_inference_id"]
+            else None,
+            "reconciliation_issues": [
+                {
+                    "issue_id": str(row["issue_id"]),
+                    "severity": str(row["severity"]),
+                    "issue_type": str(row["issue_type"]),
+                }
+                for row in reconciliation_issues
+            ],
+        }
         source_data_version = _sha256(
             {
-                "position_id": canonical_position_id,
+                "context": attribution_context,
                 "fills": fill_payload,
                 "cost_events": cost_payload,
                 "coverage": coverage_payload,
@@ -800,12 +833,15 @@ def attribute_closed_position(
             "received_at": max(row["received_at"] for row in exit_fills).isoformat(),
         }
         cost_observed = max(
-            [row["filled_at"] for row in all_fills] + [row["occurred_at"] for row in cost_events]
+            [row["filled_at"] for row in all_fills]
+            + [row["occurred_at"] for row in cost_events]
+            + coverage_observations
         )
         cost_received = max(
             [row["received_at"] for row in all_fills]
             + [row["received_at"] for row in cost_events]
-            + [coverage["created_at"]]
+            + coverage_receipts
+            + [record["created_at"] for record in coverages]
         )
         slippage_rows = [row for row in all_fills if row["slippage_bps"] is not None]
         weighted_slippage = (
@@ -830,7 +866,9 @@ def attribute_closed_position(
                     {
                         "fill_ids": [row["venue_fill_id"] for row in all_fills],
                         "cost_event_ids": [str(row["cost_event_id"]) for row in cost_events],
-                        "coverage_id": str(coverage["coverage_id"]),
+                        "coverage_ids": [
+                            str(record["coverage_id"]) for record in coverages
+                        ],
                     }
                 ),
                 "instrument_id": str(position["instrument_id"]),
@@ -884,7 +922,17 @@ def attribute_closed_position(
                     }
                     for row in fills
                 ],
-                "coverage": dict(coverage) if coverage else None,
+                "context": {
+                    "instrument_id": str(position["instrument_id"]),
+                    "strategy_id": str(position["strategy_id"]),
+                    "strategy_version": int(position["strategy_version"]),
+                    "contract_size": str(contract_size),
+                    "quote_currency": quote_ccy,
+                    "reconciliation_issue_ids": [str(row["issue_id"]) for row in reconciliation_issues],
+                },
+                "coverage": {
+                    component: dict(record) for component, record in coverage_by_component.items()
+                },
                 "cost_events": [dict(row) for row in cost_events],
             }
         )
@@ -892,7 +940,7 @@ def attribute_closed_position(
         exit_at = max((row["filled_at"] for row in exit_fills), default=position["closed_at"])
         outcome_refs = {
             "fills": [str(row["venue_fill_id"]) for row in fills],
-            "coverage_id": str(coverage["coverage_id"]) if coverage else None,
+            "coverage_ids": [str(record["coverage_id"]) for record in coverages],
             "cost_event_ids": [str(row["cost_event_id"]) for row in cost_events],
         }
 
