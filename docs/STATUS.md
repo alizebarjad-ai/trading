@@ -1,8 +1,8 @@
-> **Current verified snapshot — 2027-01-02:** main 805a3856e3ac79c950d34b468544782febb10f6e. PRs #147, #148, #149, #151, #152, #153, #154, #155 and #156 are merged; PR #150 is closed without merge. PR #153 enforces Paper reduce-only behavior and passed PR/post-merge CI runs 1364/1365. PR #154 extends the read-only market-data audit and passed PR/post-merge CI runs 1369/1370. PR #155 reconciles readiness documentation and passed PR CI run 1374. PR #156 corrects Paper average entry-price accounting after partial closes and passed PR CI run 1377; post-merge CI run 1378 passed all three groups.
+> **Current verified snapshot — 2027-01-02:** main `d0021319aa708063bc3282415b9e0517c308a510`. PR #158 (Meta-Learner Phase 6 candidate runner and append-only inference audit) is merged. PRs #147–#149 and #151–#158 are merged; PR #150 is closed without merge. No open PRs were present at this snapshot.
 >
-> **Remaining gates:** source-level implementation is not equivalent to G0–G10 acceptance. G10 still requires the actual local PostgreSQL/Forexer/Bybit inventory; the expanded audit script has not been run against the user's local data. Licensed provider credentials, entitlements and actual/consensus coverage remain unverified. No active calibrated MetaLearner/Direction model or verified live cost/liquidity provider has been provisioned. Paper operational readiness, local restart/recovery and end-to-end environment readiness are not certified. Backtest-engine correction/validation and strategy research remain deferred under the user's instruction.
+> **Remaining gates:** source-level implementation is not equivalent to G0–G10 acceptance. Local G10 read-only inventory has now been reviewed in the user's `aat_dev` database, but the complete expanded audit script and every gate criterion have not been formally certified. Professional provider credentials/entitlements and Actual/Consensus coverage remain unverified. No active calibrated MetaLearner/Direction model or verified live cost/liquidity provider has been provisioned. Paper operational readiness, local restart/recovery and end-to-end environment readiness are not certified. Backtest-engine correction/validation and strategy research remain deferred under the user's instruction.
 >
-> **Safety:** no new test function or suite was added. Existing in-plan CI ran for actual PRs. No user DB migration/write, market-data extraction, model training, backtest, research batch, Paper activation or real broker order was performed. No Vercel deployment was created for PRs #153–#156; repository Git deployment is disabled in both root and dashboard vercel.json.
+> **Safety:** PR #158 did not execute model training, walk-forward evaluation, research, data extraction, migration application, backtest, Paper activation or broker orders. No user DB writes or Vercel deployments were performed. Existing in-plan CI was used for merged PRs; no new test suite was added.
 >
 > ---
 >
@@ -360,15 +360,37 @@ HMM برای هر ۱۰ نماد آموزش دید و active است. LightGBM ب�
 - The authoritative v1.1 specification now forbids all Vercel deployments while dashboard work is inactive, including preview/test deployments and deployments for backend, API, library, data, migration, test or documentation changes. No Vercel deployment was created for these PRs.
 - No new market data was extracted, no Neon upload or migration was performed, and no backtest/research, Paper or Live order was run.
 
-## Remaining non-backtest execution work
+## Remaining non-backtest execution work — reconciled after PR #158 (2027-01-02)
 
-1. Complete multi-market strategy runtime and registry for Forexer FX, Forexer Gold and Bybit Crypto; current Session strategy candidates are FX/Gold only and remain non-tradable.
-2. Wire the real candidate/runtime path into opportunity ranking, calibrated StrategySignal aggregation, risk coordination and auditable rejection states. Do not invent probability, expected value, cost or expiry.
-3. Complete the Meta-Learner lifecycle: PR #124 makes automatic graph snapshot capture observable and adds exact-scope active-model advisory inference; trusted outcome labels, OOF training and economic/walk-forward promotion evidence remain outstanding and activation stays blocked.
-4. Complete professional news-source adapters and event-impact coverage. Bloomberg and Reuters/LSEG are in scope, subject to valid user credentials/subscription and provider terms.
-5. Re-verify execution safety H1/H5 and complete a continuous Paper cycle only after the preceding non-backtest gates; keep Live disabled.
-6. After all non-backtest phases pass, remind the user to resume backtest-engine correction and validation. Until then, no backtest runs, research-batch changes or backtest-engine edits.
+The older numbered list is superseded by this reconciled sequence. Do not reopen already-integrated work merely because older entries remain in the historical log.
 
+1. **Opportunity production wiring:** complete the real path from exact-instrument Strategy Runtime candidates through opportunity ranking, calibrated StrategySignal aggregation, economic validation, SignalCoordinator and Risk Kernel. The remaining gap is not the existence of the individual components; it is proof of production orchestration and coherent candidate-to-decision lineage. Preserve fail-closed behavior for missing probability, expiry, cost/liquidity evidence or model provenance.
+2. **Trade outcome attribution and learning loop:** complete outcome-to-origin attribution, execution-cost capture, immutable labels, drift monitoring and retraining proposals. Keep candidate models inactive unless later authorized validation and promotion gates pass.
+3. **Fundamental/provider coverage:** gold ETF-flow and physical supply/demand contracts are implemented, but no entitled provider is connected. Actual/Consensus release ingestion is also not connected. Reuters/LSEG and Bloomberg adapters are code-integrated but operational entitlements and account-specific requests are unverified. No provider connection or data extraction before the non-backtest coding freeze is lifted.
+4. **Market-context coverage:** Bybit derivatives observations/agent, FX relative momentum, and position-based currency exposure map are implemented at source level. Actual stored coverage, broader FX pair sufficiency and source freshness remain to be verified only after the coding freeze; no new data extraction now.
+5. **Paper operational readiness:** complete broker-independent reconciliation, restart/recovery, monitoring and continuous Paper evidence only after the preceding code gates. Keep Live disabled; no Paper activation without explicit approval.
+6. **Backtest resumption:** only after every non-backtest development phase is complete, remind the user to resume backtest-engine correction and validation. Until then, do not run backtests, research batches, optimizers or walk-forward jobs, and do not edit the backtest engine.
+
+### Local read-only data evidence recorded on 2027-01-02
+
+The user supplied read-only query output from local PostgreSQL `aat_dev`; no database writes or migrations were performed.
+
+- Inventory contained 54 venue/symbol/asset/timeframe groups. Forexer has historical EUR-USD, GBP-USD, USD-JPY and XAU-USD bars; Bybit BTC-USD and ETH-USD histories are present. The local audit summary records Forexer M1 histories at approximately 5.9–6.24 million bars per instrument and Bybit M1 at approximately 1.58 million bars per instrument. These are inventory facts, not proof of uninterrupted tradable coverage.
+- Structural OHLCV checks for the reviewed Forexer and Bybit series found no null OHLC, non-positive OHLC, invalid OHLC relationships or negative volume. Gap candidates must still be interpreted with venue calendars; weekends and session closures are not automatically missing data.
+- Yahoo FX history contains invalid OHLC anomalies and must not replace Forexer as the primary FX source.
+- The four Forexer instrument specification and cost records remain `verified=false`. Their imported commission fields are NULL; the captured `swap_mode` is `disabled_unverified`, and reported long/short values are 0.0. These are not broker-verified facts.
+- User-approved temporary modeling assumption: for EUR-USD, GBP-USD, USD-JPY and XAU-USD, commission = 0 and swap = 0; the provisional broker cost model includes spread only. This is an operational assumption for current development, not a verified broker tariff or historical financing record. Revisit only if the user supplies contrary evidence or requests verification.
+- The stored `market_data.spreads` sample contains 20,518 observations: EUR-USD 3,817; GBP-USD 4,602; USD-JPY 2,730; XAU-USD 9,369. Visible coverage is 2026-12-29 14:23:56 through 16:32:13 at the stored `+03:30` offset, about 2h08m rather than a full three hours.
+- Mean / median / p95 / p99 spread in bps: EUR-USD 0.9376 / 0.9372 / 0.9379 / 0.9379; GBP-USD 1.6001 / 1.5642 / 1.7206 / 1.7984; USD-JPY 0.6148 / 0.6145 / 0.6145 / 0.6146; XAU-USD 1.4514 / 1.3930 / 1.6720 / 1.7829. This short sample is useful as a captured spread profile, not a full historical/session-conditioned spread model.
+- No new market data was extracted, no migration was applied, and no backtest or research run was performed.
+
+### PR #158 — Meta-Learner Phase 6 implementation (merged)
+
+- Adds explicit operator-invoked candidate training using only trusted fee-adjusted labels and exact persisted OOF evidence; candidate artifacts remain inactive.
+- Adds append-only `ml.meta_inference_logs` with exact model identity and hashes for canonical feature row, ordered schema and inference vector; analysis service returns the log ID.
+- Adds migration `0037_meta_inference_logs` to the repository only. It has not been applied to any user database.
+- This completes the candidate-runner and inference-audit code path, not model training, model activation, walk-forward evaluation or economic validation.
+- Merge commit: `d0021319aa708063bc3282415b9e0517c308a510`.
 ## PR #123 — multi-market session-day semantics
 
 - Crypto is a 24/7 market and must use UTC calendar-day boundaries for ADR, not the Forexer 17:00 New York trading-day rollover.
