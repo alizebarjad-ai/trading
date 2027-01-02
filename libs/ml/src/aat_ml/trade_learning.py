@@ -401,23 +401,16 @@ def attribute_closed_position(
                 """
                 SELECT f.fill_id, f.venue_fill_id, f.quantity, f.price, f.fee, f.fee_currency,
                        f.fee_reported, f.slippage_bps, f.filled_at, f.received_at,
-                       o.reduce_only, d.decision_id, d.position_id
-                FROM trading.fills f
+                       pfl.role, d.decision_id, d.meta_training_row_id, d.meta_inference_id
+                FROM trading.position_fill_links pfl
+                JOIN trading.fills f ON f.fill_id = pfl.fill_id
                 JOIN trading.orders o ON o.order_id = f.order_id
                 JOIN trading.decisions d ON d.decision_id = o.decision_id
-                WHERE (
-                  (:entry_decision_id IS NOT NULL AND d.decision_id = :entry_decision_id AND o.reduce_only = FALSE)
-                  OR (d.position_id = :position_id AND o.reduce_only = TRUE)
-                )
+                WHERE pfl.position_id = :position_id
                 ORDER BY f.filled_at, f.fill_id
                 """
             ),
-            {
-                "entry_decision_id": str(position["entry_decision_id"])
-                if position["entry_decision_id"] is not None
-                else None,
-                "position_id": canonical_position_id,
-            },
+            {"position_id": canonical_position_id},
         ).mappings().all()
         coverage = conn.execute(
             text(
@@ -466,8 +459,11 @@ def attribute_closed_position(
         reasons.append("entry_decision_lineage_missing")
     if recon_open:
         reasons.append("account_reconciliation_open")
-    entry_fills = [row for row in fills if not row["reduce_only"]]
-    exit_fills = [row for row in fills if row["reduce_only"]]
+    entry_fills = [row for row in fills if row["role"] == "entry"]
+    exit_fills = [row for row in fills if row["role"] == "exit"]
+    entry_decision_ids = {str(row["decision_id"]) for row in entry_fills}
+    if len(entry_decision_ids) > 1:
+        reasons.append("multiple_entry_decisions_not_labelable")
     if not entry_fills or not exit_fills:
         reasons.append("entry_or_exit_fills_missing")
     if (
