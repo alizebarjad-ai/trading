@@ -244,7 +244,7 @@ class ExecutionEngine:
                         text(
                             "SELECT d.idempotency_key, COALESCE((d.signal ->> 'flatten_attempt')::integer, 0) AS attempt, "
                             "o.state FROM trading.decisions d JOIN trading.orders o ON o.decision_id = d.decision_id "
-                            "WHERE d.intent_type = 'flatten' AND d.signal ->> 'position_id' = :pid "
+                            "WHERE d.intent_type = 'flatten' AND COALESCE(d.position_id::text, d.signal ->> 'position_id') = :pid "
                             "ORDER BY attempt DESC, d.created_at DESC"
                         ),
                         {"pid": str(intent.position_id)},
