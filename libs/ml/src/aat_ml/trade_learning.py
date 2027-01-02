@@ -518,7 +518,6 @@ def attribute_closed_position(
     fees = None
     financing = None
     cost_return = net_pnl = net_return = None
-    label = None
     if fee_complete and fee_currencies == {quote_ccy}:
         fees = sum((_decimal(row["fee"], "fill.fee") for row in all_fills), Decimal("0"))
     if financing_complete:
@@ -601,7 +600,6 @@ def attribute_closed_position(
         cost_observed = max(
             [row["filled_at"] for row in all_fills]
             + [row["occurred_at"] for row in cost_events]
-            + [coverage["coverage_end"]]
         )
         cost_received = max(
             [row["received_at"] for row in all_fills]
@@ -789,19 +787,24 @@ def evaluate_trade_learning_drift(
     except ValueError as exc:
         raise TradeLearningError("instrument_id and strategy_id must be UUIDs") from exc
     _aware(as_of, "as_of")
-    if isinstance(min_sample_size, bool) or min_sample_size < 20:
+    if isinstance(min_sample_size, bool) or not isinstance(min_sample_size, int) or min_sample_size < 20:
         raise TradeLearningError("min_sample_size must be an integer >= 20")
     with engine.connect() as conn:
         rows = conn.execute(
             text(
                 """
+                WITH latest AS (
+                  SELECT DISTINCT ON (position_id)
+                         attribution_id, position_id, status, net_return, exit_at
+                  FROM ml.trade_outcome_attributions
+                  WHERE instrument_id = :instrument_id
+                    AND strategy_id = :strategy_id
+                    AND created_at <= :as_of
+                  ORDER BY position_id, created_at DESC, attribution_id DESC
+                )
                 SELECT attribution_id, net_return, exit_at
-                FROM ml.trade_outcome_attributions
-                WHERE status = 'eligible'
-                  AND instrument_id = :instrument_id
-                  AND strategy_id = :strategy_id
-                  AND exit_at <= :as_of
-                  AND created_at <= :as_of
+                FROM latest
+                WHERE status = 'eligible' AND exit_at <= :as_of
                 ORDER BY exit_at, attribution_id
                 """
             ),
