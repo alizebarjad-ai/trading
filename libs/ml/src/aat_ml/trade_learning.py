@@ -1274,14 +1274,34 @@ def run_trade_learning_cycle(
     activates a model. Candidate training remains a separate explicit action.
     """
     _aware(as_of, "as_of")
-    reports = tuple(
-        attribute_closed_position(engine, position_id=position_id, policy=policy)
-        for position_id in position_ids
-    )
+    try:
+        canonical_instrument_id = str(UUID(instrument_id))
+        canonical_strategy_id = str(UUID(strategy_id))
+    except ValueError as exc:
+        raise TradeLearningError("instrument_id and strategy_id must be UUIDs") from exc
+    reports_list: list[TradeAttributionReport] = []
+    for position_id in position_ids:
+        with engine.connect() as conn:
+            scope = conn.execute(
+                text(
+                    "SELECT instrument_id, strategy_id FROM trading.positions WHERE position_id = :position_id"
+                ),
+                {"position_id": str(UUID(position_id))},
+            ).mappings().first()
+        if (
+            scope is None
+            or str(scope["instrument_id"]) != canonical_instrument_id
+            or str(scope["strategy_id"]) != canonical_strategy_id
+        ):
+            raise TradeLearningError("all cycle positions must match the requested instrument and strategy scope")
+        reports_list.append(
+            attribute_closed_position(engine, position_id=position_id, policy=policy)
+        )
+    reports = tuple(reports_list)
     proposal = evaluate_trade_learning_drift(
         engine,
-        instrument_id=instrument_id,
-        strategy_id=strategy_id,
+        instrument_id=canonical_instrument_id,
+        strategy_id=canonical_strategy_id,
         as_of=as_of,
         min_sample_size=min_sample_size,
     )
