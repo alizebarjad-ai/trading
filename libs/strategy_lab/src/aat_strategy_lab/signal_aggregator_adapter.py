@@ -100,6 +100,14 @@ def to_coordinator_signal(
         or aggregated.liquidity_as_of is None
     ):
         raise ValueError("aggregate is missing active model, accepted calibration or verified timestamped cost/liquidity evidence")
+    if aggregated.model_as_of != aggregated.as_of:
+        raise ValueError("aggregate model evidence is not aligned to the decision as_of")
+    for timestamp, field in (
+        (aggregated.cost_as_of, "cost_as_of"),
+        (aggregated.liquidity_as_of, "liquidity_as_of"),
+    ):
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None or timestamp > aggregated.as_of:
+            raise ValueError(f"{field} must be timezone-aware and not later than decision as_of")
     if model_ref is not None and model_ref != aggregated.model_ref:
         raise ValueError("caller model_ref conflicts with aggregate model provenance")
     if model_version is not None and model_version != aggregated.model_version:

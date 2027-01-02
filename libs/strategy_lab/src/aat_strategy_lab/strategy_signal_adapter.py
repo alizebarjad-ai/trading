@@ -143,6 +143,10 @@ def build_strategy_signal(
     if not isinstance(rationale_code, str) or not rationale_code.strip():
         raise ValueError("rationale_code must be a non-empty string")
 
+    assert context.model_as_of is not None
+    assert context.cost_as_of is not None
+    assert context.liquidity_as_of is not None
+
     identity = {
         "strategy_id": context.strategy_id,
         "strategy_version": context.strategy_version,
