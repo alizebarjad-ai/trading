@@ -187,6 +187,7 @@ class PaperBrokerAdapter:
             quantity=request.quantity,
             price=price,
             fee=self._fee(price, request.quantity),
+            fee_reported=True,
         )
         ack = VenueAck(venue_order_id=venue_order_id, state="FILLED", fill=fill)
         self._orders[request.client_order_id] = _RestingOrder(
@@ -224,6 +225,7 @@ class PaperBrokerAdapter:
             quantity=remaining,
             price=price,
             fee=self._fee(price, remaining),
+            fee_reported=True,
         )
         order.state = "FILLED"
         order.filled_quantity = order.request.quantity
