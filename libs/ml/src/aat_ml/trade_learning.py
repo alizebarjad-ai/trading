@@ -703,8 +703,7 @@ def attribute_closed_position(
         and all(str(row["currency"]).upper() == quote_ccy for row in commission_events)
     ):
         reported_nonzero_fill_fees = any(
-            bool(row["fee_reported"]) and _decimal(row["fee"], "fill.fee") != 0
-            for row in all_fills
+            bool(row["fee_reported"]) and _decimal(row["fee"], "fill.fee") != 0 for row in all_fills
         )
         if (
             commission_coverage is not None
