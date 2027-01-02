@@ -1026,6 +1026,8 @@ def attribute_closed_position(
         "reason_codes": reasons,
         "outcome_refs": _canonical(outcome_refs),
         "source_data_version": source_data_version,
+        "policy_name": policy.name,
+        "policy_version": policy.version,
     }
     with engine.begin() as conn:
         attribution_id = conn.execute(
@@ -1036,7 +1038,7 @@ def attribute_closed_position(
                   instrument_id, strategy_id, strategy_version, venue, side, entry_at, exit_at,
                   quantity, entry_vwap, exit_vwap, gross_pnl, gross_return, fees, financing,
                   cost_return, net_pnl, net_return, label, status, reason_codes, outcome_refs,
-                  source_data_version
+                  source_data_version, policy_name, policy_version
                 ) VALUES (
                   :position_id, :entry_decision_id, :meta_training_row_id, :meta_inference_id,
                   :instrument_id, :strategy_id, :strategy_version, :venue, :side, :entry_at, :exit_at,
@@ -1054,7 +1056,8 @@ def attribute_closed_position(
             attribution_id = conn.execute(
                 text(
                     "SELECT attribution_id FROM ml.trade_outcome_attributions "
-                    "WHERE position_id = :position_id AND source_data_version = :source_data_version"
+                    "WHERE position_id = :position_id AND source_data_version = :source_data_version "
+                    "AND policy_name = :policy_name AND policy_version = :policy_version"
                 ),
                 params,
             ).scalar_one()
