@@ -119,7 +119,7 @@ def _validate_protective_prices(
 
 
 def _session_context_for_bar(
-    contexts: dict[str, dict[datetime, dict[str, Any]]] | None,
+    contexts: dict[str, dict[datetime | str, dict[str, Any]]] | None,
     symbol: str,
     ts: datetime,
 ) -> dict[str, Any] | None:
@@ -167,7 +167,7 @@ def _run_symbol(
     strategy_version: int,
     fx_rate: float = 1.0,
     market_context: BacktestMarketContext | None = None,
-    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
+    session_context_by_symbol: dict[str, dict[datetime | str, dict[str, Any]]] | None = None,
 ) -> tuple[list[Trade], list[tuple[datetime, float]], bool]:
     state: dict[str, Any] = {}
     position: _Position | None = None
@@ -434,7 +434,7 @@ def run_backtest(
     max_dd_halt: float = DEFAULT_MAX_DD_HALT,
     fx_rate: float | dict[str, float] | None = None,
     market_context: BacktestMarketContext | None = None,
-    session_context_by_symbol: dict[str, dict[datetime, dict[str, Any]]] | None = None,
+    session_context_by_symbol: dict[str, dict[datetime | str, dict[str, Any]]] | None = None,
 ) -> BacktestResult:
     if not isinstance(cost_model, CostModel):
         raise ValueError("cost_model is required for every backtest")
