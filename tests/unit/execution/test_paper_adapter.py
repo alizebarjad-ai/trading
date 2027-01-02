@@ -131,6 +131,7 @@ def test_fee_is_applied_when_configured() -> None:
     ack = adapter.submit(_request(), now=NOW)
     assert ack.fill is not None
     # 150 * 10 * 10bps = 1.5
+    assert ack.fill.fee_reported is True
     assert ack.fill.fee == Decimal("1.5")
 
 
