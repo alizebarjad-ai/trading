@@ -176,7 +176,9 @@ class ExecutionEngine:
             )
         if intent.intent_type is IntentType.FLATTEN:
             if intent.position_id is None:
-                raise ExecutionError("FLATTEN_POSITION_REQUIRED", "flatten intent must bind an exact position")
+                raise ExecutionError(
+                    "FLATTEN_POSITION_REQUIRED", "flatten intent must bind an exact position"
+                )
             if order.order_type is not OrderType.MARKET:
                 raise ExecutionError("FLATTEN_MARKET_ONLY", "flatten orders must use market execution")
 
@@ -218,7 +220,9 @@ class ExecutionEngine:
                     .first()
                 )
                 if position is None or str(position["state"]) == PositionState.CLOSED.value:
-                    raise ExecutionError("FLATTEN_POSITION_NOT_OPEN", "flatten position is not open", status=409)
+                    raise ExecutionError(
+                        "FLATTEN_POSITION_NOT_OPEN", "flatten position is not open", status=409
+                    )
                 expected_side = closing_side_for_position(str(position["side"]))
                 if (
                     str(position["portfolio_id"]) != str(intent.portfolio_id)
@@ -233,7 +237,9 @@ class ExecutionEngine:
                         "signed flatten intent does not match the selected position",
                         status=422,
                     )
-                if decision.approved_quantity is None or decision.approved_quantity > Decimal(str(position["quantity"])):
+                if decision.approved_quantity is None or decision.approved_quantity > Decimal(
+                    str(position["quantity"])
+                ):
                     raise ExecutionError(
                         "FLATTEN_QUANTITY_EXCEEDS_POSITION",
                         "risk-approved quantity exceeds the currently open position",
@@ -253,10 +259,10 @@ class ExecutionEngine:
                     .all()
                 )
                 active = [
-                    row for row in attempts
-                    if str(row["state"]) in {
-                        "RISK_APPROVED", "SUBMITTING", "UNKNOWN_SUBMIT", "ACKNOWLEDGED", "PARTIALLY_FILLED"
-                    }
+                    row
+                    for row in attempts
+                    if str(row["state"])
+                    in {"RISK_APPROVED", "SUBMITTING", "UNKNOWN_SUBMIT", "ACKNOWLEDGED", "PARTIALLY_FILLED"}
                 ]
                 if active:
                     raise ExecutionError(
