@@ -330,9 +330,24 @@ def aggregate_strategy_signals(
     source_ids = tuple(item.signal_id for item in ordered)
     strategy_ids = tuple(sorted({item.strategy_id for item in ordered}))
     evidence_identities = {
-        (item.direction_probability, item.model_ref, item.model_version, item.calibration_ref,
-         item.valuation_currency, item.economics_ref, item.cost_source_ref,
-         item.liquidity_source_ref, item.expiry_policy_ref)
+        (
+            item.direction_probability,
+            item.model_ref,
+            item.model_version,
+            item.calibration_ref,
+            item.valuation_currency,
+            item.economics_ref,
+            item.cost_source_ref,
+            item.liquidity_source_ref,
+            item.expiry_policy_ref,
+            item.model_status,
+            item.calibration_status,
+            item.model_as_of,
+            item.cost_status,
+            item.cost_as_of,
+            item.liquidity_status,
+            item.liquidity_as_of,
+        )
         for item in ordered
     }
     if len(evidence_identities) != 1:
