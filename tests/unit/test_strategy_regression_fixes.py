@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -34,7 +35,7 @@ def test_volatility_stress_scales_log_returns_and_preserves_ohlc_invariants() ->
 
     stressed = scale_volatility({"TEST": bars}, factor=2.0)["TEST"]
 
-    original_log_return = __import__("math").log(float(bars[1].close) / float(bars[0].close))
+    original_log_return = math.log(float(bars[1].close) / float(bars[0].close))
     stressed_log_return = __import__("math").log(float(stressed[1].close) / float(stressed[0].close))
     assert stressed_log_return == pytest.approx(original_log_return * 2.0)
     for bar in stressed:
