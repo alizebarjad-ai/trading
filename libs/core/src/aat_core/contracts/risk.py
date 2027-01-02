@@ -55,8 +55,8 @@ class TradeIntent(Contract):
             raise ValueError("entry intent requires stop_price (risk rule R020)")
         if self.requested_quantity is not None and self.requested_quantity <= 0:
             raise ValueError("requested_quantity must be positive")
-        if self.intent_type is IntentType.FLATTEN and self.position_id is None:
-            raise ValueError("flatten intent requires position_id")
+        if self.intent_type is not IntentType.ENTRY and self.position_id is None:
+            raise ValueError("exit/reduce/flatten intent requires position_id")
         if self.intent_type is IntentType.FLATTEN and self.requested_quantity is None:
             raise ValueError("flatten intent requires requested_quantity")
         if self.intent_type is IntentType.ENTRY and self.position_id is not None:
