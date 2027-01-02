@@ -448,6 +448,7 @@ def test_executions_returns_paginated_individual_bybit_fills() -> None:
     assert [fill.price for fill in fills] == [Decimal("49900"), Decimal("50100")]
     assert [fill.fee for fill in fills] == [Decimal("0.01"), Decimal("0.02")]
     assert all(fill.fee_currency == "USDT" for fill in fills)
+    assert all(fill.fee_reported for fill in fills)
     assert any("cursor=next-page" in url for url in calls)
 
 

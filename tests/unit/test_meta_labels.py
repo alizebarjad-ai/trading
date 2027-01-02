@@ -126,7 +126,7 @@ def test_price_reference_must_match_instrument_venue_and_exact_observation_time(
             venue="forexer",
             source_data_version="bars-sha256",
         )
-    with pytest.raises(MetaLabelError, match="stale"):
+    with pytest.raises(MetaLabelError, match="not observed and received by the label timestamp"):
         _validate_price_ref(
             {"entry": {**ref, "observed_at": observed_at - timedelta(seconds=1)}},
             key="entry",
@@ -159,7 +159,7 @@ def test_cost_reference_must_be_point_in_time_scoped_and_match_cost_value() -> N
         as_of=as_of,
         source_data_version="bars-sha256",
     )
-    with pytest.raises(MetaLabelError, match="not known at decision time"):
+    with pytest.raises(MetaLabelError, match="not received by the label timestamp"):
         _validate_cost_ref(
             {**ref, "received_at": as_of + timedelta(seconds=1)},
             instrument_id="instrument-eurusd",

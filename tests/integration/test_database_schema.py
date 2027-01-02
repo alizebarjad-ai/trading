@@ -97,7 +97,25 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
                 )
             )
         }
-    assert rev == "0037_meta_inference_logs"
+        fill_columns = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'trading' AND table_name = 'fills'"
+                )
+            )
+        }
+        position_columns = {
+            r[0]
+            for r in conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_schema = 'trading' AND table_name = 'positions'"
+                )
+            )
+        }
+    assert rev == "0038_trade_outcome_learning"
     assert {
         "market_data.derivatives_observations",
         "market_data.order_book_snapshots",
@@ -109,7 +127,9 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
     } <= tables
     assert "message_envelope" in agent_columns
     assert {"source", "version"} <= spread_columns
-    assert "position_id" in decision_columns
+    assert {"position_id", "meta_training_row_id", "meta_inference_id"} <= decision_columns
+    assert {"fee_reported", "received_at"} <= fill_columns
+    assert "entry_decision_id" in position_columns
     assert {
         "core.investors",
         "core.portfolios",
@@ -142,6 +162,11 @@ def test_schema_and_tables_exist(engine: Engine) -> None:
         "ml.oof_predictions",
         "ml.oof_prediction_batches",
         "ml.meta_inference_logs",
+        "ml.trade_outcome_attributions",
+        "ml.trade_learning_proposals",
+        "trading.position_fill_links",
+        "trading.position_cost_events",
+        "trading.position_cost_coverage",
         "strategy.strategies",
         "strategy.strategy_versions",
         "strategy.backtest_runs",
@@ -281,7 +306,7 @@ def test_api_status_reads_real_database(engine: Engine) -> None:
     assert status.status_code == 200
     body = status.json()
     assert body["database"]["reachable"] is True
-    assert body["database"]["schema_revision"] == "0037_meta_inference_logs"
+    assert body["database"]["schema_revision"] == "0038_trade_outcome_learning"
     assert any(s["service"].startswith("pytest-") for s in body["services"])
     assert body["kill_switch"] is None
 

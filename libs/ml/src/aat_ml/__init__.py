@@ -1,1 +1,1 @@
-"""ML models for market regime (HMM) and direction (calibrated LightGBM)."""
+"""ML models for market regime (HMM), direction and MetaLearner workflows."""

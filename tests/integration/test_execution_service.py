@@ -965,7 +965,13 @@ def test_request_validation_errors(engine: Engine) -> None:
     assert rejected_resp.status_code == 422
     assert "risk-rejected" in rejected_resp.json()["type"]
 
-    exit_intent = _intent(ids, intent_type="exit", side="sell", signal_bar_ts=BAR_TS + timedelta(hours=4))
+    exit_intent = _intent(
+        ids,
+        intent_type="exit",
+        side="sell",
+        position_id=str(uuid4()),
+        signal_bar_ts=BAR_TS + timedelta(hours=4),
+    )
     exit_decision = _decision_for(exit_intent)
     exit_resp = client.post(
         "/internal/execution/orders",

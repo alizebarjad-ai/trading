@@ -55,8 +55,8 @@ class TradeIntent(Contract):
             raise ValueError("entry intent requires stop_price (risk rule R020)")
         if self.requested_quantity is not None and self.requested_quantity <= 0:
             raise ValueError("requested_quantity must be positive")
-        if self.intent_type is IntentType.FLATTEN and self.position_id is None:
-            raise ValueError("flatten intent requires position_id")
+        if self.intent_type is not IntentType.ENTRY and self.position_id is None:
+            raise ValueError("exit/reduce/flatten intent requires position_id")
         if self.intent_type is IntentType.FLATTEN and self.requested_quantity is None:
             raise ValueError("flatten intent requires requested_quantity")
         if self.intent_type is IntentType.ENTRY and self.position_id is not None:
@@ -79,12 +79,16 @@ class TradeIntent(Contract):
             side=self.side,
             intent_type=self.intent_type,
         )
-        if self.intent_type == IntentType.FLATTEN and self.position_id is not None:
+        if self.intent_type is IntentType.FLATTEN and self.position_id is not None:
             import hashlib
 
             return hashlib.sha256(
                 f"{base_key}:position:{self.position_id}:attempt:{self.flatten_attempt}".encode()
             ).hexdigest()
+        if self.intent_type is not IntentType.ENTRY and self.position_id is not None:
+            import hashlib
+
+            return hashlib.sha256(f"{base_key}:position:{self.position_id}".encode()).hexdigest()
         return base_key
 
 
@@ -109,6 +113,7 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         "strategy_id": str(intent.strategy_id),
         "strategy_version": intent.strategy_version,
         "instrument_id": str(intent.instrument_id),
+        "position_id": str(intent.position_id) if intent.position_id is not None else None,
         "side": intent.side.value,
         "intent_type": intent.intent_type.value,
         "signal_bar_ts": intent.signal_bar_ts.isoformat(),
@@ -121,6 +126,8 @@ def trade_intent_hash(intent: TradeIntent, order: OrderSpec | None = None) -> st
         if intent.requested_quantity is not None
         else None,
         "as_of": intent.as_of.isoformat(),
+        "flatten_attempt": intent.flatten_attempt,
+        "emergency_exit": intent.emergency_exit,
         "order_type": order.order_type.value if order is not None else None,
         "limit_price": format(order.limit_price, "f")
         if order is not None and order.limit_price is not None

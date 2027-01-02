@@ -147,6 +147,7 @@ def test_submit_market_filled_returns_fill_without_using_position_stop_as_order_
     assert ack.fill.price == Decimal("1.08500")
     assert ack.fill.fee == Decimal("0.05")
     assert ack.fill.fee_currency == "USD"
+    assert ack.fill.fee_reported is True
     assert ack.fill.filled_at == NOW
 
 
