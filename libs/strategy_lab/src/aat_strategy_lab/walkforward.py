@@ -56,6 +56,7 @@ def run_walk_forward(
     max_holding_period: int = 0,
     purge_bars: int | None = None,
     market_context: BacktestMarketContext | None = None,
+    session_context_by_symbol: dict[str, dict[Any, dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     # Preserve the canonical family identity in every result. Older callers that
     # only supplied a template are resolved through the one-to-one registry.
@@ -147,6 +148,7 @@ def run_walk_forward(
             seed=seed + fold,
             initial_equity=initial_equity,
             market_context=market_context,
+            session_context_by_symbol=session_context_by_symbol,
         )
         # Validation: parameter selection / overfit prevention (no optimization on test).
         val_result = run_backtest(
