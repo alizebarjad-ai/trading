@@ -558,7 +558,7 @@ def test_exit_uses_open_position_quantity_when_not_requested() -> None:
         strategy_id=STRATEGY_ID,
         quantity=Decimal("5"),
     )
-    intent = make_intent(intent_type=IntentType.EXIT, stop_price=None)
+    intent = make_intent(intent_type=IntentType.EXIT, stop_price=None, position_id=pos.position_id)
     ev = evaluate_rules(intent, make_policy(), make_ctx(open_positions=(pos,)))
     assert ev.verdict is RiskVerdict.APPROVE
     assert ev.approved_quantity == Decimal("5")
